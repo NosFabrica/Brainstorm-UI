@@ -242,7 +242,7 @@ describe("AdminSupportCards (against the fake server)", () => {
 
     const input = (await screen.findByTestId("admin-reply-input")) as HTMLTextAreaElement;
     const { listCanned } = await import("@/lib/cannedReplies");
-    const starter = listCanned()[0]; // seeded "Acknowledge — on it"
+    const starter = listCanned()[0]; // seeded "Acknowledge the ticket"
 
     fireEvent.change(screen.getByTestId("canned-select"), { target: { value: starter.id } });
     expect(input.value).toBe(starter.body);

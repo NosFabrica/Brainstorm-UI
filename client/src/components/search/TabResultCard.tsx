@@ -285,6 +285,7 @@ export function TabResultCard({
         event={event as MinimalEvent}
         author={profiles.get(event.pubkey)}
         trustScore01={scoreOf(event.pubkey) ?? null}
+        answers
       />,
     );
   }

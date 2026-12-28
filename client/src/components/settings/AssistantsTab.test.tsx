@@ -194,7 +194,7 @@ describe("the Duties view", () => {
   it("opens an unassigned duty to who offers it and where to assign it", () => {
     show({ duties: treasureMapDuties({ tags: [] }, offered) });
     fireEvent.click(within(row("30392")).getByRole("button"));
-    expect(row("30392")).toHaveTextContent("No entry on your Treasure Map gives this duty to an Assistant");
+    expect(row("30392")).toHaveTextContent("You haven’t given this duty to an Assistant");
     expect(row("30392")).toHaveTextContent("Local Helper offers it by default.");
     expect(within(row("30392")).getByRole("link", { name: /Assign it on Treasure Map/ })).toBeInTheDocument();
   });

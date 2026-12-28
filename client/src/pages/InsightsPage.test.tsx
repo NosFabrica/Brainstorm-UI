@@ -38,6 +38,7 @@ vi.mock("@/hooks/useActiveAccountDisplay", () => ({
 }));
 vi.mock("@/hooks/useSelf", () => ({
   useSelfOverview: () => ({ data: { data: { counts: {} } } }),
+  useSelfFlaggedCount: () => undefined,
   useSelfStats: () => ({ data: { data: {} } }),
   useSelfHistory: () => ({ data: { data: selfHistory } }),
 }));

@@ -11,6 +11,7 @@ import type { NostrEvent } from "nostr-tools";
 import { activeAccount, signAs, signingFailure, type PublishOutcome } from "@/accounts/signing";
 import { publishToRelays } from "@/services/nostr";
 import { relayHintFor, tagWithHint } from "@/lib/relayRouting";
+import { eventStore } from "@/lib/eventStore";
 import { searchOnce } from "@/lib/searchOnce";
 import { isNewerVersion } from "@/lib/newestPerAddress";
 import { capMap } from "@/lib/boundedMap";
@@ -23,8 +24,22 @@ export interface MyRsvp {
   id: string;
   d: string;
   status: RsvpStatus;
+  /** When it was given, in seconds. */
+  at: number;
 }
-export type RsvpOutcome = PublishOutcome & { event?: NostrEvent };
+export type RsvpOutcome = PublishOutcome & { mine?: MyRsvp };
+
+const tagOf = (event: NostrEvent, name: string) => event.tags.find((t) => t[0] === name)?.[1];
+const statusOf = (event: NostrEvent) => (tagOf(event, "status")?.toLowerCase() || "accepted") as RsvpStatus;
+const readRsvp = (event: NostrEvent): MyRsvp => ({
+  id: event.id,
+  d: tagOf(event, "d") ?? "",
+  status: statusOf(event),
+  at: event.created_at,
+});
+
+/** Two relays with it is enough to say so: waiting for every one takes up to half a minute. */
+const ENOUGH = { need: 2, timeoutMs: 8000 };
 
 /** The event's addressable coordinate, `kind:pubkey:d`. */
 export function calendarAddress(event: CalendarLike): string {
@@ -40,8 +55,12 @@ function randomId(): string {
   }
 }
 
-/** Publish the reader's RSVP (accepted by default). */
-export async function publishRsvp(event: CalendarLike, status: RsvpStatus = "accepted"): Promise<RsvpOutcome> {
+/** Publish the reader's RSVP (accepted by default), in the place of `was`, the one they gave before. */
+export async function publishRsvp(
+  event: CalendarLike,
+  status: RsvpStatus = "accepted",
+  was?: MyRsvp | null,
+): Promise<RsvpOutcome> {
   const account = activeAccount();
   if (!account) return { success: false, error: "Not logged in" };
   if (account.pubkey === event.pubkey) return { success: false, error: "You can't RSVP to your own event" };
@@ -52,18 +71,19 @@ export async function publishRsvp(event: CalendarLike, status: RsvpStatus = "acc
   try {
     const signed = await signAs(account, {
       kind: RSVP_KIND,
+      created_at: Math.max(Math.floor(Date.now() / 1000), (was?.at ?? 0) + 1),
       tags: [
         tagWithHint("a", calendarAddress(event), hint),
         tagWithHint("e", event.id, hint),
-        ["d", randomId()],
+        ["d", was?.d || randomId()],
         ["status", status],
         tagWithHint("p", event.pubkey, hint),
         ["alt", `RSVP: ${status}`],
       ],
       content: "",
     });
-    const res = await publishToRelays(signed);
-    return { ...res, event: signed };
+    const res = await publishToRelays(signed, [], ENOUGH);
+    return { ...res, mine: readRsvp(signed) };
   } catch (e) {
     return signingFailure(e);
   }
@@ -89,7 +109,7 @@ export async function withdrawRsvp(rsvp: { id: string; d: string }, hostPubkey?:
       ],
       content: "RSVP withdrawn",
     });
-    return await publishToRelays(signed);
+    return await publishToRelays(signed, [], ENOUGH);
   } catch (e) {
     return signingFailure(e);
   }
@@ -121,18 +141,39 @@ export function fetchMyRsvp(event: CalendarLike, me: string, timeoutMs = 5000): 
       if (!e.tags.some((t) => t[0] === "a" && t[1] === address)) continue;
       if (isNewerVersion(e, newest)) newest = e;
     }
-    if (!newest) return null;
-    const tag = (k: string) => newest!.tags.find((t) => t[0] === k)?.[1];
-    return { id: newest.id, d: tag("d") ?? "", status: (tag("status") ?? "accepted") as RsvpStatus };
+    return newest ? readRsvp(newest) : null;
   });
   cache.set(key, p);
   capMap(cache, MAX_REMEMBERED);
   return p;
 }
 
-/** After a publish or withdrawal the memo is stale — forget it. */
-export function forgetMyRsvp(event: CalendarLike, me: string): void {
-  cache.delete(`${me}|${calendarAddress(event)}`);
+/** What the reader has just answered, or taken back (null): known here before the relay has it. */
+export function rememberMyRsvp(event: CalendarLike, me: string, mine: MyRsvp | null): void {
+  cache.set(`${me}|${calendarAddress(event)}`, Promise.resolve(mine));
+}
+
+/** As many as are read of a person's answers, the newest first. */
+const ANSWERS_MOST = 200;
+
+/** The reader's newest answer to each event they answered, by its address. Not `answered`: there may be more. */
+export async function fetchMyRsvps(
+  me: string,
+  timeoutMs = 5000,
+): Promise<{ answered: boolean; byAddress: Map<string, RsvpStatus> }> {
+  const mine = { kinds: [RSVP_KIND], authors: [me] };
+  const { events, answered } = await searchOnce(
+    { ...mine, search: "include:spam", limit: ANSWERS_MOST },
+    { timeoutMs },
+  );
+  const newest = new Map<string, NostrEvent>();
+  // With those the store has: one given a moment ago isn't on the relay yet.
+  for (const e of [...events, ...(eventStore.getByFilters(mine) as NostrEvent[])]) {
+    const address = tagOf(e, "a");
+    if (e.kind === RSVP_KIND && e.pubkey === me && address && isNewerVersion(e, newest.get(address)))
+      newest.set(address, e);
+  }
+  return { answered, byAddress: new Map([...newest].map(([address, e]) => [address, statusOf(e)])) };
 }
 
 /** Test seam. */

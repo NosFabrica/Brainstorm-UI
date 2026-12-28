@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
+import { useUrlParam } from "@/hooks/useUrlParam";
+import { useEntryState } from "@/hooks/useEntryState";
 import { CompromisedFollowsAlert } from "@/components/compromised/CompromisedFollowsAlert";
-import { useLocation, useSearch } from "wouter";
+import { useLocation } from "wouter";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { useGoBack } from "@/hooks/useGoBack";
 import { ArrowLeft, ShieldAlert, ShieldCheck, Loader2, Search, Eye, EyeOff } from "lucide-react";
@@ -92,14 +94,11 @@ export default function AlertsPage() {
   } = useAlertActions(observer, flagged);
   // Seeded from `?scope=`, defaulting to your follows. The dashboard's extended
   // footnote has always linked to /alerts?scope=extended, but nothing read the
-  // param, so that deliberate step silently landed on the wrong list. Read-on-
-  // mount with no writeback matches SettingsPage/EventPage/SharePage, and means
-  // a plain /alerts always opens on the population you can actually act on.
-  const scopeParam = new URLSearchParams(useSearch()).get("scope");
-  const initialScope: Scope = scopeParam === "extended" || scopeParam === "ignored" ? scopeParam : "follows";
-  const [scope, setScope] = useState<Scope>(initialScope);
-  const [sort, setSort] = useState<SortKey>("reports");
-  const [query, setQuery] = useState("");
+  // param, so that deliberate step silently landed on the wrong list. A plain
+  // /alerts always opens on the population you can actually act on.
+  const [scope, setScope] = useUrlParam<Scope>("scope", ["follows", "extended", "ignored"], "follows");
+  const [sort, setSort] = useEntryState<SortKey>("alerts.sort", "reports");
+  const [query, setQuery] = useEntryState("alerts.query", "");
   const [confirmBulk, setConfirmBulk] = useState(false);
   const ignoreSync = useIgnoreSyncState();
 
@@ -207,7 +206,7 @@ export default function AlertsPage() {
             className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            Network Alerts
+            Network alerts
           </h1>
         </div>
         <p className="mb-6 text-sm text-slate-500 dark:text-slate-400">
@@ -306,8 +305,8 @@ export default function AlertsPage() {
                 "Climb sharply" was vaguer than the rule; "a lot more people" is
                 plain and stays true for both halves of it (double, or +5). */}
             <p className="mt-2 text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
-              Ignoring just hides them from your alerts. It doesn't report them, mute them, or tell anyone. If a lot
-              more people report them, they'll show up again.
+              Ignoring an account hides it from your alerts. It doesn't mute or report the account, and nobody is told.
+              It shows up again if a lot more people report it.
             </p>
             {/* Standing correction, shown wherever the list is described. The
                 toast says this once at the moment it happens; this is for
@@ -318,8 +317,8 @@ export default function AlertsPage() {
                 className="mt-1 text-[11px] leading-relaxed text-amber-600 dark:text-amber-500"
                 data-testid="alerts-local-only"
               >
-                Saved on this device only — we couldn't save your ignore list to your account, so it won't follow you to
-                your other devices.
+                Saved on this device only. We couldn't save your ignore list to your account, so your other devices
+                don't have it.
               </p>
             )}
           </div>
@@ -355,7 +354,7 @@ export default function AlertsPage() {
                 : viewingIgnored
                   ? "You haven't ignored anyone."
                   : ignoredCount > 0
-                    ? `Nothing needs your attention — ${ignoredCount} ignored ${ignoredCount === 1 ? "account is" : "accounts are"} in the Ignored tab.`
+                    ? `Nothing needs your attention. ${ignoredCount} ignored ${ignoredCount === 1 ? "account is" : "accounts are"} in the Ignored tab.`
                     : scope === "extended"
                       ? "Nothing flagged in your extended reach."
                       : "None of the people you follow are flagged."}
@@ -368,7 +367,7 @@ export default function AlertsPage() {
                 data-testid="alerts-empty-extended-link"
               >
                 <Eye className="h-3.5 w-3.5" />
-                {extendedCount} flagged further out — we're watching →
+                {extendedCount} flagged further out →
               </button>
             )}
           </div>
@@ -419,9 +418,9 @@ export default function AlertsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Ignore {rows.length} accounts?</AlertDialogTitle>
             <AlertDialogDescription>
-              This batch includes accounts you follow. Ignoring just hides them from your alerts — it doesn't report
-              them, mute them, or tell anyone, and they'll show up again if a lot more people report them. You can undo
-              right after.
+              This batch includes accounts you follow. Ignoring hides them from your alerts. It doesn't mute or report
+              them, and nobody is told. They'll show up again if a lot more people report them. You can undo this right
+              after.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

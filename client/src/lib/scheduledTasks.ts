@@ -460,7 +460,7 @@ const BEHIND = 13 * HOUR;
  * time a daylight-saving change repeats is its first occurrence, and a time it skips is
  * the first instant after it (the moment the clocks jump).
  */
-function zonedInstant(y: number, m: number, d: number, hh: number, mm: number, tz: string): number {
+export function zonedInstant(y: number, m: number, d: number, hh: number, mm: number, tz: string): number {
   const asUtc = Date.UTC(y, m - 1, d, hh, mm);
   const offsets = [zoneOffset(asUtc - AHEAD, tz), zoneOffset(asUtc, tz), zoneOffset(asUtc + BEHIND, tz)];
   const candidates = [...new Set(offsets.map((o) => asUtc - o))].sort((a, b) => a - b);

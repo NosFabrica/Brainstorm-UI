@@ -383,7 +383,7 @@ async function updateNow(
       return {
         success: false,
         error:
-          "Your relay list names no write relays, so there's nowhere your devices would see this. Add write relays to your relay list, then try again.",
+          "Your relay list has no write relays, so your other devices wouldn't get this. Add write relays to your relay list, then try again.",
       };
     }
     const relays = found.relays;
@@ -458,7 +458,7 @@ async function updateNow(
           ...(refusing.length > 0 ? { refusing } : {}),
           error:
             rest === 0
-              ? `None of your ${relays.length} write relays take this kind of event, so there's nowhere your devices would see this. Add a general relay to your relay list, then try again.`
+              ? `None of your ${relays.length} write relays take this kind of event, so your other devices wouldn't get this. Add a general relay to your relay list, then try again.`
               : refusing.length > 0
                 ? `Your last change is on only ${total} of the ${rest} write relays that take this kind of event (${refusing.length} of your ${relays.length} never do), so your devices may not see it. Try again.`
                 : `Your last change is on only ${total} of your ${relays.length} write relays, so your devices may not see it. Try again.`,
@@ -519,7 +519,7 @@ async function updateNow(
           accepted: 0,
           total: relays.length,
           refusing,
-          error: `None of your ${relays.length} write relays take this kind of event, so there's nowhere your devices would see this. Add a general relay to your relay list, then try again.`,
+          error: `None of your ${relays.length} write relays take this kind of event, so your other devices wouldn't get this. Add a general relay to your relay list, then try again.`,
         };
       }
       const short = failed.find((f) => !refusesForGood(f));

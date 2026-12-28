@@ -83,4 +83,4 @@ export {
   type GoalProgress,
 } from "./search/sideAsks";
 export { searchListItems, type ListAsk, type ListAnswer } from "./search/lists";
-export { suggestProfiles, suggestProfileHits, suggestListings } from "./search/suggest";
+export { suggestProfiles, suggestProfileHits, suggestListings, suggestionsHeld } from "./search/suggest";

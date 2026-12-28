@@ -66,8 +66,10 @@ If the header is a version of another list (a `b` tag naming another address), f
 into the same file too (`>>`): items are filed under it, and `brief` says so. A `b` tag naming
 the header's own address marks a concept: nothing more to fetch.
 
-Done when you can say what one item is, which fields it may carry and which it must, and what
-the `d`s of the items already there look like.
+Done when you can say what one item is, which fields it may carry and which it must, which
+fields take several values as one tag each (`brief`'s "Repeats"; if the list means one to and no
+item shows it yet, pass `--repeat <field>` to `brief` and `fit`), and what the `d`s of the items
+already there look like.
 
 ### 2. Look at the material
 

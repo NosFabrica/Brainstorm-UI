@@ -1,6 +1,7 @@
 # Brainstorm AI is the model a reader uses until they bring their own
 
-**Status:** accepted, 2026-12-15; amended 2026-12-16 (chosen by name, and the schedule's reserved `key`).
+**Status:** accepted, 2026-12-15; amended 2026-12-16 (chosen by name, and the schedule's reserved `key`),
+2026-12-18 (the chat takes no key of its own) and 2026-12-23 (a model for each job).
 Replaces the "no house model" line of
 [the Assistant spec](../assistant/BRAINSTORM-ASSISTANT-SPEC.md) (team, 2026-12-01).
 
@@ -12,19 +13,24 @@ needs no key of their own for either: Brainstorm AI thinks for them, and they do
 ## Decisions
 
 - **Brainstorm AI answers wherever the reader hasn't chosen a model of their own.** A key saved in Settings ›
-  Assistants › AI model wins. So does a key typed for a session, once it's asked for, and a keyless model they
-  chose on their own computer (Ollama). It answers only where nothing of the reader's own is saved, or what is
-  can't be read by this account. A key that is there but locked, or whose signer didn't answer, keeps its Unlock
-  or Retry row, in the chat, on the front page and in Settings alike: it is never passed over for the plan
-  unless the reader presses "Use Brainstorm AI", and pressing it on a keyless model forgets that model, so the
-  next visit is Brainstorm AI's too. Before choosing, the chat waits for the saved keys to be read and for the
+  Assistants › AI model wins, a keyless model on their own computer (Ollama) saved there included. It answers
+  only where nothing of the reader's own is saved, or what is can't be read by this account. A key that is there
+  but locked, or whose signer didn't answer, keeps its Unlock or Retry row, in the chat, on the front page and in
+  Settings alike: it is never passed over for the plan unless the reader presses "Use Brainstorm AI". Before choosing, the chat waits for the saved keys to be read and for the
   server to say whether it offers Brainstorm AI, so nothing flashes "bring a key" for a moment
   (`components/items/assistant/modelSource.ts`, `hooks/useHouseModel.ts`).
+- **The chat asks for no key** (2026-12-18). It no longer has a box to type a key, a provider or an address into
+  for one session, nor remembers one typed there: a model of the reader's own is added in Settings › AI model,
+  once, for every app that reads it, and the chat's card only chooses between Brainstorm AI and those saved keys,
+  and names the model asked of a saved key (the saved event holds keys only). Where Brainstorm AI isn't offered
+  and nothing is saved, the card points to Settings; while the saved keys are read, "Use Brainstorm AI instead"
+  is the way on. A provider, model or key typed into the chat before is no longer read: Brainstorm AI answers in
+  its place (`components/items/assistant/modelSource.ts`).
 - **It can be chosen by name, over saved keys.** A reader with keys saved (for other apps, or a Claude or OpenRouter
   account they connected) can still name Brainstorm AI as their model. The choice is per account and local to the
   device, like the other remembered choices (`brainstorm_house_chosen`, read in one place: `lib/houseChoice.ts`,
   `hooks/useHouseChoice.ts`), so the chat, the front page and Settings give the same answer. Named, and offered,
-  it answers over every saved key; a key typed for a session still wins while it is typed. Picking one of the
+  it answers over every saved key. Picking one of the
   reader's keys, anywhere (the chat's "Use your saved key", a key in Settings, the front page's "Print with your
   key"), lets the choice go. Their keys stay saved and listed: Settings lists Brainstorm AI beside them, says it
   comes with the plan and counts against its tokens, and marks it "In use" when named. Where Brainstorm AI isn't
@@ -34,6 +40,20 @@ needs no key of their own for either: Brainstorm AI thinks for them, and they do
   is off, and the reader is where they were before, with a key to bring (`lib/houseModel.ts` `readHouseModel`).
   It is asked once per session and account and held 10 minutes; the front page prints with the model it
   answered, and doesn't ask for the list again.
+- **It has a model for each job** (2026-12-23). GetSoundAI makes one for Observer pages and others for chats. The
+  server lists the pages' first, then, where it holds the chat key, the chat models, each with its `use`
+  (brainstorm_server ADR ai-gateway/0003). The chat, which works by tools, asks `agent`'s; help with the words of a
+  reply or quote asks `chat`'s; the front page asks the first (`lib/houseModel.ts` `houseModelFor`). A job whose
+  model isn't listed is done by the first, so an older server works as before; one
+  the server has since stopped offering (a 422, the list read before) is asked of the first too. Photos stay with the first until
+  GetSoundAI says which chat models see images. The names are the
+  server's: none is written here.
+- **"Think longer" is `reasoning`'s model** (2026-12-23), a button in the message box, there where Brainstorm AI
+  answers and the server lists that model. It is for the chat only, and lasts until the page is reloaded, since a
+  reasoning answer is expected to take longer and count for more. Staging only (`FEATURES.chatReasoning`):
+  GetSoundAI names it for "chat with reasoning" and names tools only for `agent`'s, and the chat reads and drafts by
+  tools. Before the host check goes, see on staging that it calls them, that its thinking isn't in its answer's text,
+  and what it costs a plan beside `agent`'s (`ai_usage`, by model).
 - **It is spoken of as a key with no key.** Its address is an `AgentKey` `{url: <API>/user/ai/v1, key: ""}`, told
   apart by `isHouse(url)`, so the code that asks a model for a draft or a page is the same code. What differs:
   - **How it is reached:** with the reader's session (`houseFetch`, `services/api/core`'s `authenticatedFetch`),
@@ -50,8 +70,8 @@ needs no key of their own for either: Brainstorm AI thinks for them, and they do
     Routstr balance does.
 - **The reader is told who runs it, where they'd look.** The chat's line reads "Brainstorm AI, by GetSoundAI";
   its details say it counts against their plan and that GetSoundAI sees what they send it. The model line reads
-  "counts toward your plan". The front page says "Printed by Brainstorm AI, counted against your plan", with a
-  link to add a key. Settings shows "Using Brainstorm AI" while no key is saved.
+  "counts toward your plan". The front page's settings name it under "Who writes it", as
+  included in the reader's plan up to a limit, beside "My own AI". Settings shows "Using Brainstorm AI" while no key is saved.
 - **The schedule names it by a reserved `key` value.** The schedule's `key` param names the NIP-FA key to print with
   by its URL and last four characters. Brainstorm AI is named there by the single value `https://brainstorm.world/ai`
   (`HOUSE_KEY_URL`, `lib/frontPage/observerSchedule.ts`): no suffix, nothing is ever called at that URL, and no key
@@ -63,16 +83,15 @@ needs no key of their own for either: Brainstorm AI thinks for them, and they do
     Brainstorm AI is to be the schedule's writer, rather than leaving the `key` param out.
   - **Read as "Brainstorm's service prints it":** `pickObserverKey` gives no key for it (the front page prints with
     Brainstorm AI, and no remembered model migrates), and `holdsObserverKey` says the runner holds it (the
-    Assistant needs no key), so the schedule card says "Brainstorm AI writes your paper, once a day, counted against
-    your plan. GetSoundAI runs it and sees what goes into it", not "your Assistant doesn't have this key".
+    Assistant needs no key), so the Morning paper screen doesn't say "your Assistant doesn't have this AI key".
   - **Written only where the reader picks it for the schedule**, and only where `VITE_FEATURE_OBSERVER_FALLBACK` is
-    on: the front page's "Print with Brainstorm AI" (which also drops the schedule's `model`, Brainstorm AI having
-    one), its "Schedule Brainstorm AI too", the schedule card's "Use Brainstorm AI" beside the warning that the
+    on: Brainstorm AI saved under "Who writes it" (which also drops the schedule's `model`, Brainstorm AI having
+    one), its "Use Brainstorm AI for them too", the Morning paper screen's "Use Brainstorm AI" beside the warning that the
     Assistant has no key, and the questions before a first paper, which start on the Assistant and Brainstorm AI,
     show both with a Change, and write them only once the reader has agreed to a public Observer and founds the paper. Naming Brainstorm AI in Settings or the chat never rewrites the schedule; the front page
-    says, then, that scheduled papers still print with the key the schedule names. A schedule not made yet isn't
+    says, then, that morning papers still use the reader's own AI. A schedule not made yet isn't
     made for it. The schedule's `model` is still never read for Brainstorm AI, and no model picker is shown for it.
-  - **Offered on that flag alone** (2026-12-16): the schedule card's "Use Brainstorm AI" no longer waits for
+  - **Offered on that flag alone** (2026-12-16): the Morning paper screen's "Use Brainstorm AI" no longer waits for
     Brainstorm AI to answer the reader in the tab (`useHouseModel`, the server's reader route). The scheduled print
     goes through observer-service and the service-key route, so a deployment with readers off still offers it.
 

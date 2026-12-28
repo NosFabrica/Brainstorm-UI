@@ -60,6 +60,15 @@ describe("BillingReturnPage outcomes", () => {
     expect(screen.getByText("Priority is on")).toBeInTheDocument();
   });
 
+  it("keeps the refreshed answer when a read begun before it answers later", async () => {
+    api.getSubscription.mockImplementation(() => new Promise((r) => setTimeout(() => r(FREE), 30)));
+    api.refreshSubscription.mockResolvedValue(PAID);
+    renderAt("?status=active&subscriptionId=x&ref=y");
+    await waitFor(() => expect(screen.getByTestId("billing-return-success")).toBeInTheDocument());
+    await new Promise((r) => setTimeout(r, 60));
+    expect(screen.getByText("Priority is on")).toBeInTheDocument();
+  });
+
   it("keeps confirming when the redirect says paid but the server has not caught up", async () => {
     renderAt("?status=active&subscriptionId=x&ref=y");
     await waitFor(() => expect(screen.getByTestId("billing-return-pending")).toBeInTheDocument());

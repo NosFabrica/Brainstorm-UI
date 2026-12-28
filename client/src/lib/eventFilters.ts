@@ -48,7 +48,7 @@ const DAY = 86_400;
 
 /** Start and end, so an event still in progress (an all-day event today, a
  *  conference that started yesterday) counts as upcoming, not past. */
-function spanOf(hit: SearchHit): { start: number; end: number } {
+function spanOf(hit: Pick<SearchHit, "event">): { start: number; end: number } {
   const cal = parseCalendarEvent(hit.event);
   return { start: cal.startSec, end: cal.startSec ? eventEndSec(cal) : 0 };
 }
@@ -77,11 +77,11 @@ function inWindow(span: { start: number; end: number }, when: EventWhen, now: nu
 }
 
 /** The hits that fall in the window, in calendar order. */
-export function filterEventsByWhen(
-  hits: SearchHit[],
+export function filterEventsByWhen<H extends Pick<SearchHit, "event">>(
+  hits: H[],
   when: EventWhen,
   now: number = Math.floor(Date.now() / 1000),
-): SearchHit[] {
+): H[] {
   const dated = hits.map((hit) => ({ hit, ...spanOf(hit) })).filter((d) => inWindow(d, when, now));
   const upcoming = dated.filter((d) => d.start && d.end > now).sort((a, b) => a.start - b.start);
   const past = dated.filter((d) => d.start && d.end <= now).sort((a, b) => b.start - a.start);

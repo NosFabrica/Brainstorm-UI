@@ -239,7 +239,7 @@ function FileList({ files }: { files: { path: string; hash: string }[] }) {
         open={files.length <= FILES_FOLD}
       >
         <summary className="cursor-pointer select-none px-4 py-2.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
-          {files.length <= FILES_FOLD ? "Every file this site is made of" : `Show all ${files.length} files`}
+          {files.length <= FILES_FOLD ? "All of this site's files" : `Show all ${files.length} files`}
         </summary>
         <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto border-t border-slate-100 dark:divide-slate-800 dark:border-slate-800">
           {files.map((f, i) => (

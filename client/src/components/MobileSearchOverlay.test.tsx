@@ -94,7 +94,7 @@ describe("typing in the mobile search sheet", () => {
     for (const prefix of ["v", "vi", "vit", "vito", "vitor"]) {
       type(prefix);
       act(() => {
-        vi.advanceTimersByTime(200);
+        vi.advanceTimersByTime(100);
       });
     }
     act(() => {

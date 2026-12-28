@@ -211,3 +211,35 @@ describe("the author queue and what the relay sends", () => {
     expect(got.filter(Boolean)).toEqual([]);
   });
 });
+
+describe("when the author queue asks", () => {
+  const pk = (c: string) => c.repeat(64);
+  const askedOf = () => reqMock.mock.calls.map(([filter]) => (filter as { authors: string[] }).authors);
+
+  it("asks at the end of the turn, for everyone wanted in it", async () => {
+    wantProfile(pk("a"), () => {});
+    wantProfile(pk("b"), () => {});
+    expect(reqMock).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(askedOf()).toEqual([[pk("a"), pk("b")]]);
+  });
+
+  it("gathers names that keep coming, fifty milliseconds at a time", async () => {
+    wantProfile(pk("a"), () => {});
+    await vi.advanceTimersByTimeAsync(10);
+    wantProfile(pk("b"), () => {});
+    await vi.advanceTimersByTimeAsync(30);
+    wantProfile(pk("c"), () => {});
+    expect(askedOf()).toEqual([[pk("a")]]);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(askedOf()).toEqual([[pk("a")], [pk("b"), pk("c")]]);
+  });
+
+  it("asks at once again after a quiet spell", async () => {
+    wantProfile(pk("a"), () => {});
+    await vi.advanceTimersByTimeAsync(1100);
+    wantProfile(pk("b"), () => {});
+    await vi.advanceTimersByTimeAsync(1);
+    expect(askedOf()).toEqual([[pk("a")], [pk("b")]]);
+  });
+});

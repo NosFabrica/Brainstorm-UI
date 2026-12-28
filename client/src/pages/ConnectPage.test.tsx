@@ -88,7 +88,7 @@ describe("ConnectPage: the request", () => {
     expect(screen.getByTestId("page-connect")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Claude wants to use Brainstorm as you");
     expect(screen.getByText(/Read your trust graph and Brainstorm account as you/)).toBeInTheDocument();
-    expect(screen.getByText(/Nothing is published or signed with your keys/)).toBeInTheDocument();
+    expect(screen.getByText(/can't publish or sign anything with your keys/)).toBeInTheDocument();
     const site = screen.getByRole("link", { name: /claude\.ai/ });
     expect(site).toHaveAttribute("href", "https://claude.ai/");
     expect(site).toHaveAttribute("rel", expect.stringContaining("noopener"));
@@ -469,8 +469,8 @@ describe("ConnectPage: an app on this device with a scheme of its own", () => {
     fireEvent.click(await screen.findByTestId("connect-deny"));
     const denied = await screen.findByTestId("connect-denied");
     expect(api.decideOAuthRequest).toHaveBeenCalledWith(ID, false);
-    expect(denied).toHaveTextContent("You said no. You can close this page.");
-    expect(denied).toHaveTextContent("Cursor wasn't given access.");
+    expect(denied).toHaveTextContent("Cursor wasn't given access");
+    expect(denied).toHaveTextContent("You can close this page.");
     expect(assign).not.toHaveBeenCalled();
     expect(screen.queryByTestId("connect-redirecting")).toBeNull();
     act(() => vi.advanceTimersByTime(APP_OPEN_GRACE_MS));
@@ -630,7 +630,7 @@ describe("ConnectPage: what a screen reader hears", () => {
     const announcer = await screen.findByTestId("connect-announce");
     expect(announcer).toHaveAttribute("role", "status");
     expect(announcer).toBeEmptyDOMElement();
-    fireEvent.click(screen.getByTestId("connect-allow"));
+    fireEvent.click(await screen.findByTestId("connect-allow"));
     await waitFor(() => expect(assign).toHaveBeenCalled());
     expect(screen.getByTestId("connect-announce")).toBe(announcer);
     expect(announcer).toHaveTextContent("It can now use Brainstorm as you.");
@@ -658,6 +658,6 @@ describe("ConnectPage: what a screen reader hears", () => {
     renderAt(`?request=${ID}`);
     fireEvent.click(await screen.findByTestId("connect-deny"));
     await screen.findByTestId("connect-denied");
-    expect(document.activeElement).toHaveTextContent("You said no. You can close this page.");
+    expect(document.activeElement).toHaveTextContent("wasn't given access");
   });
 });

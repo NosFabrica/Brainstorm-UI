@@ -13,7 +13,10 @@ import { sweepMap } from "@/lib/boundedMap";
  * until the relay answers, and only a few open at a time.
  */
 
-const FLUSH_MS = 150;
+/** While names keep coming, those that arrive this close together go out as one ask. */
+const FLUSH_MS = 50;
+/** After this long without an ask, the next goes at the end of the turn: nothing is streaming in to wait for. */
+const IDLE_MS = 1000;
 const MAX_OPEN = 4;
 const MAX_AUTHORS_PER_REQ = 200;
 /** A half-open socket never sends EOSE; don't let it hold a slot forever. */
@@ -40,6 +43,12 @@ const retried = new Set<string>();
 /** Authors shown from an old device copy and being asked after it. */
 const refreshing = new Set<string>();
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
+let lastFlush = -Infinity;
+
+/** The names wanted in one turn always share an ask: a page of cards mounts, and asks, in one. */
+function flushSoon(): void {
+  flushTimer ??= setTimeout(flush, Date.now() - lastFlush < IDLE_MS ? FLUSH_MS : 0);
+}
 
 function release(lookup: Lookup): boolean {
   if (!open.delete(lookup)) return false;
@@ -230,7 +239,9 @@ async function ask(authors: string[]): Promise<void> {
 }
 
 function flush(): void {
+  clearTimeout(flushTimer);
   flushTimer = undefined;
+  if (queued.size) lastFlush = Date.now();
   while (queued.size && open.size + reading < MAX_OPEN) {
     const authors = [...queued].slice(0, MAX_AUTHORS_PER_REQ);
     authors.forEach((a) => queued.delete(a));
@@ -252,7 +263,7 @@ export function wantProfile(pubkey: string, onProfile: Listener): () => void {
       refreshing.add(pubkey);
       if (!inFlight.has(pubkey)) {
         queued.add(pubkey);
-        flushTimer ??= setTimeout(flush, FLUSH_MS);
+        flushSoon();
       }
     }
     onProfile(held);
@@ -269,7 +280,7 @@ export function wantProfile(pubkey: string, onProfile: Listener): () => void {
   set.add(onProfile);
   if (!inFlight.has(pubkey)) {
     queued.add(pubkey);
-    flushTimer ??= setTimeout(flush, FLUSH_MS);
+    flushSoon();
   }
   return () => {
     const waiting = listeners.get(pubkey);
@@ -295,4 +306,5 @@ export function __resetAuthorProfileQueue(): void {
   refreshing.clear();
   clearTimeout(flushTimer);
   flushTimer = undefined;
+  lastFlush = -Infinity;
 }

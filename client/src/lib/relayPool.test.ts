@@ -34,6 +34,9 @@ import { PROFILE_RELAYS, SEARCH_RELAY } from "./relays";
 type Script = (id: string, send: (frame: unknown[]) => void, socket: FakeSocket, filters: unknown[]) => void;
 const scripts = new Map<string, Script>();
 
+/** Later than the relay library's own 10 s. */
+const SLOW_OK_MS = 12_000;
+
 class FakeSocket {
   static CONNECTING = 0;
   static OPEN = 1;
@@ -73,6 +76,10 @@ class FakeSocket {
       const auth = frame[1] as { id: string };
       this.authed = true;
       setTimeout(() => reply(["OK", auth.id, true, ""]), 0);
+      return;
+    }
+    if (frame[0] === "EVENT") {
+      setTimeout(() => reply(["OK", (frame[1] as { id: string }).id, true, ""]), SLOW_OK_MS);
       return;
     }
     if (frame[0] !== "REQ") return;
@@ -347,6 +354,59 @@ describe("purplepag.es, the profile index", () => {
     expect(took).toBeLessThan(STRAGGLER_GRACE_MS);
   });
 
+  /** On a slow link: `connectMs` to open a socket, then `answerMs` for its answer. */
+  const slowLink = (connectMs: number, answerMs: number) =>
+    class extends FakeSocket {
+      override onopen: ((e: unknown) => void) | null = null;
+      constructor(url: string) {
+        super(url);
+        let opened: typeof this.onopen = null;
+        Object.defineProperty(this, "onopen", {
+          get: () => opened && ((e: unknown) => setTimeout(() => opened?.(e), connectMs)),
+          set: (handler: typeof opened) => (opened = handler),
+        });
+      }
+      override send(data: string) {
+        setTimeout(() => super.send(data), answerMs);
+      }
+    } as unknown as typeof WebSocket;
+
+  // 1000 ms to connect and 300 ms to answer is past the grace: the skip, there at once, used to start it.
+  it("doesn't start the other relays' grace when it is skipped: a slow link still gets its events", async () => {
+    const pool = createPool({ WebSocket: slowLink(1000, 300) });
+    const { value: events, took } = await onFakeTime(() =>
+      firstValueFrom(
+        pool.request([PURPLE, OPEN], { kinds: [1], authors: ["a".repeat(64)] }, { eventStore: null }).pipe(toArray()),
+      ),
+    );
+    expect(events.map((e) => e.id)).toEqual([EVENT.id]);
+    expect(took).toBeGreaterThanOrEqual(1300);
+    expect(took).toBeLessThan(1300 + STRAGGLER_GRACE_MS);
+  });
+
+  it("ends a read at once when it is the only relay asked", async () => {
+    const pool = createPool({ WebSocket: FakeSocket as unknown as typeof WebSocket });
+    const { value: events, took } = await onFakeTime(() =>
+      firstValueFrom(pool.request([PURPLE], { kinds: [1] }, { eventStore: null }).pipe(toArray())),
+    );
+    expect(events).toEqual([]);
+    expect(took).toBeLessThan(100);
+  });
+
+  it("leaves a live subscription open, with the other relays' events", async () => {
+    const pool = createPool({ WebSocket: slowLink(1000, 300) });
+    let ended = false;
+    const seen: string[] = [];
+    vi.useFakeTimers();
+    const live = pool
+      .subscription([PURPLE, OPEN], { kinds: [1], authors: ["a".repeat(64)] }, { eventStore: null })
+      .subscribe({ next: (e) => seen.push(e.id), complete: () => (ended = true) });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(seen).toEqual([EVENT.id]);
+    expect(ended).toBe(false);
+    live.unsubscribe();
+  });
+
   it("gets only the filters it can answer from a mixed read", async () => {
     received.length = 0;
     const pool = createPool({ WebSocket: RecordingSocket as unknown as typeof WebSocket });
@@ -363,6 +423,30 @@ describe("purplepag.es, the profile index", () => {
         .pipe(toArray()),
     );
     expect(received).toEqual([[{ kinds: [0], authors: ["a".repeat(64)] }]]);
+  }, 4000);
+});
+
+describe("a read that asks each relay for its own (requestAllByRelay)", () => {
+  const PURPLE = "wss://purplepag.es/";
+  const received = new Map<string, unknown[]>();
+  scripts.set(SEARCH_RELAY, (id, send) => send(["EOSE", id]));
+  class RecordingSocket extends FakeSocket {
+    override send(data: string) {
+      const frame = JSON.parse(data) as unknown[];
+      if (frame[0] === "REQ") received.set(normalizeURL(this.url), frame.slice(2));
+      super.send(data);
+    }
+  }
+
+  it("asks our search relay and the profile index for that, and never for everything they hold", async () => {
+    const pool = createPool({ WebSocket: RecordingSocket as unknown as typeof WebSocket });
+    const theirs = (relay: { url: string }) => ({
+      kinds: [3],
+      authors: [(normalizeURL(relay.url) === PURPLE ? "a" : "b").repeat(64)],
+    });
+    await firstValueFrom(pool.request([SEARCH_RELAY, PURPLE], theirs, { eventStore: null }).pipe(toArray()));
+    expect(received.get(SEARCH_RELAY)).toEqual([{ kinds: [3], authors: ["b".repeat(64)], search: "include:spam" }]);
+    expect(received.get(PURPLE)).toEqual([{ kinds: [3], authors: ["a".repeat(64)] }]);
   }, 4000);
 });
 
@@ -446,5 +530,23 @@ describe("the app coming back", () => {
     relayWake$.next();
     expect(fired).toBe(true);
     sub.unsubscribe();
+  });
+});
+
+describe("publishing", () => {
+  it("waits for a slow OK as long as the caller asked, and no longer for one who didn't", async () => {
+    vi.useFakeTimers();
+    try {
+      const pool = createPool({ WebSocket: FakeSocket as unknown as typeof WebSocket });
+      const relay = pool.relay("wss://slow.example");
+      const event = { id: "1".repeat(64), kind: 1 } as never;
+      const patient = relay.publish(event, { timeout: 30_000 });
+      const usual = relay.publish(event);
+      await vi.advanceTimersByTimeAsync(13_000);
+      expect(await patient).toMatchObject({ ok: true });
+      expect(await usual).toMatchObject({ ok: false, message: "Timeout" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

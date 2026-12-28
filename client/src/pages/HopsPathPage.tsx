@@ -1,4 +1,5 @@
 import { useMemo, useState, type MouseEvent } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { PublicPageHeader } from "@/components/PublicPageHeader";
 import { useMyFollows } from "@/hooks/useMyFollows";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
@@ -12,7 +13,8 @@ import { Loader2, ShieldAlert, Flag, UserPlus, Check, ChevronDown } from "lucide
 import { decodeShareId, npubFromPubkey } from "@/lib/shareId";
 import { useLiveProfile } from "@/hooks/useLiveProfile";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
-import { reportUser, followUser } from "@/services/socialActions";
+import { useFollowEdit } from "@/hooks/useUnfollow";
+import { reportUser } from "@/services/socialActions";
 import { useToast } from "@/hooks/use-toast";
 import { apiClient } from "@/services/api";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
@@ -84,7 +86,7 @@ export default function HopsPathPage() {
   // Which risk group the reader narrowed to, and where they are. Keyed to
   // from/to: the page stays mounted across targets, so a stale pick resets.
   const networkKey = `${fromPubkey}/${toPubkey}`;
-  const [picked, setPicked] = useState<{ of: string; group: RiskKind | null; pos: number }>({
+  const [picked, setPicked] = useEntryState<{ of: string; group: RiskKind | null; pos: number }>("hops.picked", {
     of: networkKey,
     group: null,
     pos: 0,
@@ -244,8 +246,8 @@ export default function HopsPathPage() {
             {reach?.hops === 0
               ? "That's you."
               : originPov === "personalized"
-                ? `Not connected — ${subjectName} can't be reached through the people you follow.`
-                : `Not connected — ${subjectName} can't be reached through the accounts Brainstorm follows.`}
+                ? `Not connected. ${subjectName} can't be reached through the people you follow.`
+                : `Not connected. ${subjectName} can't be reached through the accounts Brainstorm follows.`}
           </p>
         ) : (
           <>
@@ -253,7 +255,7 @@ export default function HopsPathPage() {
               className="mt-3 text-[15px] leading-relaxed text-slate-600 dark:text-slate-300"
               data-testid="hops-degree"
             >
-              <span className="font-semibold text-slate-900 dark:text-slate-100">{ordinal(reach.hops)} degree</span> —{" "}
+              <span className="font-semibold text-slate-900 dark:text-slate-100">{ordinal(reach.hops)} degree</span>:{" "}
               {reach.hops === 1 ? (
                 originPov === "personalized" ? (
                   <>you follow {subjectName} directly.</>
@@ -485,7 +487,7 @@ export default function HopsPathPage() {
                             Report belongs to the personalized promise only. */}
                               {!isOrigin && !isMe && signedIn && (
                                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                                  <NodeFollow pubkey={pk} name={name} alreadyFollowing={myFollows?.has(pk) ?? false} />
+                                  <NodeFollow pubkey={pk} alreadyFollowing={myFollows?.has(pk) ?? false} />
                                   {originPov === "personalized" && (
                                     <NodeReport pubkey={pk} name={name} emphasize={isEntryBad} />
                                   )}
@@ -518,18 +520,17 @@ export default function HopsPathPage() {
               <p className="mt-1.5">
                 Your degree shows how closely you're connected to someone.{" "}
                 <span className="font-medium text-slate-700 dark:text-slate-200">1st degree</span> means you follow them
-                directly. <span className="font-medium text-slate-700 dark:text-slate-200">2nd degree</span> means
-                someone you follow, follows them — and so on. Being connected, even a few steps out, means they're part
-                of your trusted network.
+                directly. <span className="font-medium text-slate-700 dark:text-slate-200">2nd degree</span> means you
+                follow someone who follows them, and so on.
               </p>
               <p className="mt-2">
-                It's also a safety tool. Scam accounts usually get into your network because{" "}
+                It also shows how a scam account got in, usually because{" "}
                 <span className="font-medium text-slate-700 dark:text-slate-200">
                   one person you trust followed them
-                </span>{" "}
-                — often by mistake. That person is the{" "}
+                </span>
+                , often by mistake. That person is the{" "}
                 <span className="font-medium text-slate-700 dark:text-slate-200">weak link</span>. Report the scam
-                account itself and it — plus everything hiding behind it — drops out of your network.
+                account itself to lower its score, along with the score of anyone who got in only through it.
               </p>
             </>
           ) : (
@@ -537,7 +538,7 @@ export default function HopsPathPage() {
               The degree shows how closely Brainstorm's network reaches someone.{" "}
               <span className="font-medium text-slate-700 dark:text-slate-200">1st degree</span> means Brainstorm
               follows them directly. <span className="font-medium text-slate-700 dark:text-slate-200">2nd degree</span>{" "}
-              means someone Brainstorm follows, follows them — and so on. Sign in and run your own calculation to
+              means Brainstorm follows someone who follows them, and so on. Sign in and run your own calculation to
               measure this from your account instead.
             </p>
           )}
@@ -573,10 +574,10 @@ function WeakLinkNote({ scammerName }: { scammerName: string }) {
           className="mt-2 text-[12.5px] leading-relaxed text-amber-900 dark:text-amber-200/90"
           data-testid="hops-weaklink-detail"
         >
-          This is an account you trust, but it follows <span className="font-semibold">{scammerName}</span> — a
-          low-trust account. Likely an honest mistake, but it's how {scammerName} got into your network.{" "}
-          <span className="font-semibold">Report {scammerName}</span> below to remove it — and anything hiding behind it
-          — from your network.
+          You trust this account, but it follows <span className="font-semibold">{scammerName}</span>, a low-trust
+          account. It's probably an honest mistake, but it's how {scammerName} got into your network.{" "}
+          <span className="font-semibold">Report {scammerName}</span> below to lower its score, along with the score of
+          anyone who got in only through it.
         </p>
       )}
     </div>
@@ -593,8 +594,8 @@ function DirectFollowNote({ name }: { name: string }) {
       <p className="flex items-start gap-1.5 text-[12.5px] leading-relaxed text-rose-800 dark:text-rose-300">
         <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         <span>
-          You follow <span className="font-semibold">{name}</span> directly — this low-trust account is in your network
-          through your own follow. Review it, and if it's a scammer, report it (or unfollow) to cut it off.
+          You follow <span className="font-semibold">{name}</span> directly, which puts this low-trust account in your
+          network. Check it, and if it's a scammer, report it or unfollow it.
         </span>
       </p>
     </div>
@@ -606,28 +607,11 @@ function DirectFollowNote({ name }: { name: string }) {
  * a quiet "Following" indicator if you already do (unfollow lives on the profile,
  * to avoid an accidental one-tap unfollow here). Click-through preserved.
  */
-function NodeFollow({ pubkey, name, alreadyFollowing }: { pubkey: string; name: string; alreadyFollowing: boolean }) {
-  const { toast } = useToast();
-  const [justFollowed, setJustFollowed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const following = justFollowed || alreadyFollowing;
+function NodeFollow({ pubkey, alreadyFollowing }: { pubkey: string; alreadyFollowing: boolean }) {
+  // Reads "Following" from the press; back to the button if it fails.
+  const { state, follow } = useFollowEdit(pubkey);
 
-  const follow = async (e: MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setBusy(true);
-    const res = await followUser(pubkey);
-    setBusy(false);
-    if (res.cancelled) return;
-    if (res.success) {
-      setJustFollowed(true);
-      toast({ title: `Following ${name}` });
-    } else {
-      toast({ variant: "destructive", title: "Couldn't follow", description: res.error || "Try again." });
-    }
-  };
-
-  if (following) {
+  if (state !== "idle" || alreadyFollowing) {
     return (
       <span
         className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400"
@@ -640,12 +624,15 @@ function NodeFollow({ pubkey, name, alreadyFollowing }: { pubkey: string; name: 
   return (
     <button
       type="button"
-      onClick={(e) => void follow(e)}
-      disabled={busy}
-      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-brand-accent/40 bg-white px-2 py-1 text-[11px] font-semibold text-brand-deep transition-colors hover:bg-brand-accent/[0.06] disabled:opacity-50 dark:bg-slate-900"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void follow();
+      }}
+      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-brand-accent/40 bg-white px-2 py-1 text-[11px] font-semibold text-brand-deep transition-colors hover:bg-brand-accent/[0.06] dark:bg-slate-900"
       data-testid="hops-follow"
     >
-      {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <UserPlus className="h-3 w-3" />} Follow
+      <UserPlus className="h-3 w-3" /> Follow
     </button>
   );
 }
@@ -672,7 +659,8 @@ function NodeReport({ pubkey, name, emphasize }: { pubkey: string; name: string;
       setDone(true);
       toast({
         title: `Reported ${name}`,
-        description: "Their score drops in your network — so does anyone whose standing came only through them.",
+        description:
+          "Their score in your network will drop, and so will the score of anyone who got in only through them.",
       });
     } else {
       toast({ variant: "destructive", title: "Couldn't report", description: res.error || "Try again." });

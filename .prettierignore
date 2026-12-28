@@ -12,3 +12,6 @@ client/src/lib/frontPage/editorial.md
 # Built from client/src/lib/listTools.ts by `npm run build:dlist-skill`, and copied whole into dlist-items.
 skills/dlist-builder/scripts/lib
 skills/dlist-items/scripts
+
+# A test writes this byte for byte: what the Assistant's model is told (addAgent.prompt.characterisation.test.ts).
+client/src/lib/assistant/prompt.snapshot.md

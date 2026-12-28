@@ -304,6 +304,8 @@ titles, `aria-label`, toasts, OS notifications, share images) keep the
 
 - `ui/badge.tsx` — brand/success/warning variants (rounded-full).
 - `ui/alert.tsx` — info / success / warning / destructive (matches p17 Alerts).
+- `settings/TabRow.tsx`: a page's tabs (`main`) and the views inside one (`sub`). One line at every
+  width: it scrolls, fades where there is more, and keeps the open tab in sight.
 - `ui/tabs.tsx` (rounded-full pill), `ui/button.tsx` (Primary/Secondary/ghost/destructive).
 
 ## Not migrated (intentionally bespoke)

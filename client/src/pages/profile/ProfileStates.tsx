@@ -77,7 +77,7 @@ export function ProfileErrorCard({ loadError }: { loadError: string }) {
                 className="h-10 rounded-xl bg-brand-primary px-4 text-xs font-bold tracking-wide text-white shadow-sm hover:bg-brand-primary-hover"
                 data-testid="button-profile-new-search"
               >
-                New Search
+                New search
               </Button>
             </div>
           </div>

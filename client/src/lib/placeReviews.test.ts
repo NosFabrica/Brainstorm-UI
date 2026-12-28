@@ -52,7 +52,7 @@ const regulars = (e: Partial<Ev> = {}) =>
     ...e,
   });
 
-/** The section 3 record in full, as Brainstorm writes it. */
+/** The section 3 record in full, as Brainstorm adds it for you. */
 const full = (e: Partial<Ev> = {}) =>
   regulars({
     content: `Get the bolo de caco with garlic butter.\n${PHOTO}`,

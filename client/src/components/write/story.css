@@ -1,0 +1,123 @@
+/* The story as it is written: the reader's own typography, and what is drawn over it. */
+.story {
+  min-height: 14rem;
+  padding-bottom: 4rem;
+  outline: none;
+}
+.story-empty::before {
+  content: attr(data-invite);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: rgb(100 116 139);
+}
+.story-old {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+.story-new {
+  margin: 0.75rem -0.75rem 1.25rem;
+  padding: 0.25rem 0.75rem 0.75rem;
+  border-radius: 0.75rem;
+  background: rgb(16 185 129 / 0.12);
+}
+.story-choice {
+  display: flex;
+  gap: 0.5rem;
+}
+.story-choice button {
+  height: 2.25rem;
+  padding: 0 1rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 999px;
+  background: hsl(var(--card));
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.story-choice button[data-main] {
+  border-color: #047857;
+  background: #047857;
+  color: #fff;
+}
+.story-choice button:focus-visible {
+  outline: 2px solid #047857;
+  outline-offset: 2px;
+}
+/* A list's items stand together, as they are published. */
+.story li > p,
+.story-new li > p {
+  margin: 0;
+}
+.story-kept {
+  white-space: pre-wrap;
+}
+.story-kept::before {
+  content: "Kept as it is: this part can't be changed here";
+  display: block;
+  margin-bottom: 0.5rem;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.75rem;
+  opacity: 0.75;
+}
+/* A photo, as an article shows it, and its parts to be changed. */
+.story-photo {
+  display: block;
+  margin: 1.75rem 0;
+}
+/* The space is the photo's own, not its line's as well. */
+p:has(> .story-photo) {
+  margin: 0;
+}
+.ProseMirror-separator:has(+ .story-photo),
+.story-photo ~ .ProseMirror-separator,
+.story-photo ~ .ProseMirror-trailingBreak {
+  /* The editor's own spacers, which it shows with !important. */
+  display: none !important;
+}
+.story-photo img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 80vh;
+  margin: 0 auto;
+  border-radius: 0.75rem;
+}
+.story-caption {
+  display: block;
+  width: 100%;
+  margin-top: 0.5rem;
+  padding: 0.25rem 0;
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+  /* Smaller, and a phone zooms in to it. */
+  font-size: 1rem;
+  text-align: center;
+  outline: none;
+}
+.story-photo .story-choice {
+  justify-content: center;
+  margin-top: 0.25rem;
+}
+.story-coming img {
+  opacity: 0.45;
+}
+.story-says {
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+  text-align: center;
+  color: hsl(var(--muted-foreground));
+}
+.story-coming[data-failed] .story-says {
+  color: rgb(220 38 38);
+}
+.dark .story-coming[data-failed] .story-says {
+  color: rgb(248 113 113);
+}
+.story-photo.ProseMirror-selectednode {
+  outline: none;
+}
+.story-photo.ProseMirror-selectednode img {
+  outline: 3px solid hsl(var(--ring));
+  outline-offset: 3px;
+}

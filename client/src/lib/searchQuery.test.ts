@@ -363,3 +363,11 @@ describe("kindNoun — what a kind: pill says", () => {
     expect(kindNoun(31999)).toBe("31999");
   });
 });
+
+describe("a window the caller gives", () => {
+  it("stands over the query's own days, at both ends", () => {
+    expect(buildFilters("cats until:2026-01-02", { limit: 5, since: 10, until: 20 })).toMatchObject([
+      { since: 10, until: 20 },
+    ]);
+  });
+});

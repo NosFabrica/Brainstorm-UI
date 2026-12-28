@@ -1,10 +1,46 @@
 /** The typeahead's asks: people and products, a stream turned into one answer. */
+import { capMap } from "@/lib/boundedMap";
 import type { SearchResult } from "@/lib/profileSearch";
 import { typeaheadWords } from "@/lib/searchSyntax";
 import { isListed, parseListing } from "@/lib/listing";
 import { familyOf } from "@/lib/listingVariants";
 import type { SearchHandle, SearchHit, SearchParams } from "./types";
 import { searchStream } from "./stream";
+
+interface SuggestOptions {
+  limit?: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  /** Asked on the side socket, never in front of the page's own search (services/search/sideSocket). */
+  beside?: boolean;
+}
+
+/**
+ * What the relay answered, so a word typed again, or back to with Backspace, shows at once. Only
+ * finished answers that found someone, and by who is looking: a perspective's people are its own.
+ */
+const answered = new Map<string, { hits: SearchHit[]; at: number }>();
+const ANSWER_MS = 5 * 60_000;
+const MAX_ANSWERS = 100;
+/** How many an ask is for, unless it says. */
+const SUGGESTIONS = 10;
+
+/** Test seam: forget the answers. */
+export const __resetSuggestions = () => answered.clear();
+
+const answerKey = (
+  query: string,
+  { tab, pov, userPubkey }: Pick<SearchParams, "pov" | "userPubkey" | "tab">,
+  limit: number,
+) => [tab, pov, userPubkey ?? "", limit, query.trim().replace(/\s+/g, " ")].join("\u0000");
+const heldAnswer = (key: string): SearchHit[] | undefined => {
+  const held = answered.get(key);
+  return held && Date.now() - held.at < ANSWER_MS ? held.hits : undefined;
+};
+
+/** Whether `suggestProfileHits` would answer these words from memory: nothing to wait out a pause in typing for. */
+export const suggestionsHeld = (query: string, params: Pick<SearchParams, "pov" | "userPubkey">): boolean =>
+  !!heldAnswer(answerKey(query, { ...params, tab: "people" }, SUGGESTIONS));
 
 /**
  * Cheap kind-0 typeahead: resolves at EOSE or the deadline with whatever
@@ -13,7 +49,7 @@ import { searchStream } from "./stream";
 export function suggestProfiles(
   query: string,
   params: Pick<SearchParams, "pov" | "userPubkey">,
-  opts?: { limit?: number; timeoutMs?: number; signal?: AbortSignal },
+  opts?: SuggestOptions,
 ): Promise<SearchResult[]> {
   return suggestProfileHits(query, params, opts).then((hits) =>
     hits.map((hit) => hit.author).filter((author): author is SearchResult => !!author),
@@ -30,7 +66,7 @@ export function suggestProfiles(
 export function suggestProfileHits(
   query: string,
   params: Pick<SearchParams, "pov" | "userPubkey">,
-  opts?: { limit?: number; timeoutMs?: number; signal?: AbortSignal },
+  opts?: SuggestOptions,
 ): Promise<SearchHit[]> {
   return collectHits(query, { ...params, tab: "people" }, opts, (hit) => (hit.author ? hit.event.pubkey : null));
 }
@@ -44,7 +80,7 @@ export function suggestProfileHits(
 export function suggestListings(
   query: string,
   params: Pick<SearchParams, "pov" | "userPubkey">,
-  opts?: { limit?: number; timeoutMs?: number; signal?: AbortSignal },
+  opts?: SuggestOptions,
 ): Promise<SearchHit[]> {
   const words = (typeaheadWords(query) ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return Promise.resolve([]);
@@ -69,13 +105,16 @@ export function suggestListings(
 function collectHits(
   query: string,
   params: Pick<SearchParams, "pov" | "userPubkey" | "tab">,
-  opts: { limit?: number; timeoutMs?: number; signal?: AbortSignal } | undefined,
+  opts: SuggestOptions | undefined,
   keyOf: (hit: SearchHit) => string | null,
 ): Promise<SearchHit[]> {
-  const limit = opts?.limit ?? 10;
+  const limit = opts?.limit ?? SUGGESTIONS;
   const timeoutMs = opts?.timeoutMs ?? 4000;
   const signal = opts?.signal;
   if (signal?.aborted) return Promise.resolve([]);
+  const key = answerKey(query, params, limit);
+  const held = heldAnswer(key);
+  if (held) return Promise.resolve(held);
   return new Promise((resolve) => {
     const seen = new Map<string, SearchHit>();
     // Declared before the stream opens. A stream that answers synchronously — an unconfigured
@@ -94,11 +133,16 @@ function collectHits(
     }
     cancel = searchStream(
       query,
-      { tab: params.tab, pov: params.pov, userPubkey: params.userPubkey, limit },
+      { tab: params.tab, pov: params.pov, userPubkey: params.userPubkey, limit, beside: opts?.beside },
       (snapshot) => {
         for (const hit of snapshot.hits) {
           const key = keyOf(hit);
           if (key !== null && !seen.has(key)) seen.set(key, hit);
+        }
+        if (snapshot.eose && !snapshot.error && seen.size > 0) {
+          answered.delete(key);
+          answered.set(key, { hits: [...seen.values()].slice(0, limit), at: Date.now() });
+          capMap(answered, MAX_ANSWERS);
         }
         if (snapshot.eose || snapshot.error) finish();
       },

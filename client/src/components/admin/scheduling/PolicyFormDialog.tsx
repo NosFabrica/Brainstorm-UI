@@ -41,6 +41,7 @@ const schema = z.object({
   is_default: z.boolean(),
   is_public: z.boolean(),
   support_included: z.boolean(),
+  score_tuning_included: z.boolean(),
   manual_quota_limit: z.number().int().min(0, "Quota must be zero or more"),
   manual_quota_window_seconds: z.number().int().positive("Window must be at least 1 second"),
   ai_token_limit: z
@@ -76,6 +77,7 @@ export function PolicyFormDialog({ open, mode, initial, submitting, onOpenChange
     is_default: false,
     is_public: false,
     support_included: false,
+    score_tuning_included: false,
     manual_quota_limit: 20,
     manual_quota_window_seconds: 604800,
     ai_token_limit: null,
@@ -87,6 +89,7 @@ export function PolicyFormDialog({ open, mode, initial, submitting, onOpenChange
     ...initial,
     is_public: initial?.is_public ?? false,
     support_included: initial?.support_included ?? false,
+    score_tuning_included: initial?.score_tuning_included ?? false,
     // A server older than the AI gateway reports neither: show the defaults,
     // which the diff then sends only if the admin changes them.
     ai_token_limit: initial?.ai_token_limit ?? null,
@@ -110,6 +113,7 @@ export function PolicyFormDialog({ open, mode, initial, submitting, onOpenChange
   const [isDefault, setIsDefault] = useState(seed.is_default);
   const [isPublic, setIsPublic] = useState(seed.is_public);
   const [supportIncluded, setSupportIncluded] = useState(seed.support_included);
+  const [scoreTuningIncluded, setScoreTuningIncluded] = useState(seed.score_tuning_included);
   const [errors, setErrors] = useState<Partial<Record<keyof Body, string>>>({});
 
   function buildBody(): Body {
@@ -121,6 +125,7 @@ export function PolicyFormDialog({ open, mode, initial, submitting, onOpenChange
       is_default: isDefault,
       is_public: isPublic,
       support_included: supportIncluded,
+      score_tuning_included: scoreTuningIncluded,
       manual_quota_limit: Number(quotaLimit),
       manual_quota_window_seconds: Math.round(Number(windowValue) * Number(windowUnit)),
       // Empty is no limit. `Number("")` would be 0, which is no AI: the opposite.
@@ -344,6 +349,22 @@ export function PolicyFormDialog({ open, mode, initial, submitting, onOpenChange
             </div>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               Users on this policy can file support tickets. Without it they can still read the ones they have.
+            </p>
+          </div>
+
+          <div>
+            <div className="flex items-center gap-2">
+              <input
+                id="policy-score-tuning"
+                type="checkbox"
+                checked={scoreTuningIncluded}
+                onChange={(e) => setScoreTuningIncluded(e.target.checked)}
+              />
+              <Label htmlFor="policy-score-tuning">Includes score tuning</Label>
+            </div>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Users on this policy can choose their score algorithm and edit their weights. Without it their runs use
+              the built-in presets.
             </p>
           </div>
           {showDefaultWarning && (

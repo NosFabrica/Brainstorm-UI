@@ -216,7 +216,10 @@ export function retryNow(scope: "api" | "search"): void {
     scheduleProbe(0);
     return;
   }
-  set({ search: "ok" });
+  // Down behind a relay that is connected (an index that isn't answering), this store never said so:
+  // the page did, and its stream restarts on a recovery all the same.
+  if (status.search === "ok") set({ recovery: status.recovery + 1 });
+  else set({ search: "ok" });
 }
 
 // --- the search relay ---

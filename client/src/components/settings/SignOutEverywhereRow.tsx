@@ -18,7 +18,7 @@ export function SignOutEverywhereRow({ onSignedOut }: { onSignedOut: () => void 
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 transition-colors hover:text-red-600 dark:text-slate-300 dark:hover:text-red-400"
+        className="inline-flex min-h-9 items-center gap-2 text-sm font-semibold text-slate-600 transition-colors hover:text-red-600 dark:text-slate-300 dark:hover:text-red-400"
         data-testid="button-account-logout-everywhere"
       >
         <LogOut className="h-4 w-4" /> Sign out everywhere
@@ -30,7 +30,7 @@ export function SignOutEverywhereRow({ onSignedOut }: { onSignedOut: () => void 
         open={open}
         onOpenChange={setOpen}
         title="Sign out everywhere?"
-        description="Every device signed in as you, this one included, is signed out. Your account and keys stay where they are; signing back in works as usual."
+        description="This signs you out on every device, including this one. Your account and keys aren't affected, and you can sign back in as usual."
         confirmLabel="Sign out everywhere"
         onConfirm={signOutEverywhere}
         testId="logout-everywhere-confirm"

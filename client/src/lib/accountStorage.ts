@@ -55,17 +55,40 @@ const NAMESPACES = {
   brainstorm_invite_cta_dismissed: "device",
   brainstorm_activate_seen: "device",
   brainstorm_nip85_dismissed_at: "device",
+  // Follows are published and their scores not started yet (services/scoringDue): the next visit starts them.
+  brainstorm_scoring_due: "device",
   brainstorm_nip85_consent: "device",
   brainstorm_assistant: "device",
   // What was said to the Brainstorm Assistant, and the drafts it holds (components/items/assistant).
   brainstorm_assistant_chat: "session",
+  // Answers and quotes begun where a post is read, not published yet (lib/answerDrafts).
+  brainstorm_answer_drafts: "session",
+  // Articles being written (lib/articles/drafts): days of work, so signing out doesn't end them.
+  brainstorm_article_drafts: "device",
+  // And posts (lib/postDrafts): they say they are saved.
+  brainstorm_post_drafts: "device",
+  // What this device last met of their shared copies, and whether an outside signer may sync them
+  // (lib/articles/drafts `SyncRow`).
+  brainstorm_article_sync: "device",
   // Which of the account's saved AI model keys it last used there, and the model picked for each
   // provider (components/items/assistant/modelSource). Never a key.
   brainstorm_assistant_model: "device",
   // Whether the account named Brainstorm AI as its model, over any key it saved (lib/houseChoice):
   // the chat, the paper and the AI model settings read the same answer.
   brainstorm_house_chosen: "device",
+  // Marks of what the account saved (lib/saves `markOf`), to show it as saved without asking their signer.
+  // They say nothing by themselves, but go at sign-out all the same: what was saved is private.
+  brainstorm_saved: "session",
+  // The searches on the account's dashboard and when each was last looked at here (services/savedSearches):
+  // what someone looks for is private, so it goes at sign-out, and comes back from their own locked copy.
+  brainstorm_saved_searches: "session",
+  // The screens the account kept from the chat: their programs (lib/assistant/screens/kept).
+  brainstorm_screens: "device",
+  // When they last looked at their notifications here, and whether this device shows them (lib/noticePrefs).
+  brainstorm_notices: "device",
   brainstorm_relay_auth: "device",
+  // Who the articles on the dashboard come from: the reader's follows' follows, tallied (hooks/useNetworkArticles).
+  brainstorm_article_authors: "session",
   // What the reader read, accepted, pinned and hid in Messages, and their timers.
   // Keyed by the people they talk to, so it goes at sign-out with the sealed
   // message cache (lib/dm/cache): a shared device keeps no trace of who. Pinned,
@@ -76,6 +99,8 @@ const NAMESPACES = {
   // has seen (and accepted) the notice that the Observer is public.
   "frontPage:publish": "device",
   "frontPage:observerNotice": "device",
+  // The look their schedule last named for the paper, for while the schedule is locked.
+  "frontPage:look": "device",
   // Whether this account has been through, or left, the Observer's first-run questions.
   "frontPage:firstRun": "device",
   // The runner (their Brainstorm Assistant) the account's own schedule last named: whose
@@ -87,6 +112,8 @@ const NAMESPACES = {
   // The papers this account printed in this browser (day, lead headline, the Kitchen's
   // recipe): the next edition's number, recent headlines and recipes not to run again.
   "frontPage:prints": "device",
+  // How this browser's own prints were made (tokens, time, people), for "About this edition".
+  "frontPage:facts": "device",
   // The papers this account printed here whose published copy leaves out what the reader
   // keeps private (services/printJob `readWhole`), whole. Signing out ends them: a shared
   // device keeps no copy of what was kept off the public site.

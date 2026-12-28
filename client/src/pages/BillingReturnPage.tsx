@@ -68,8 +68,10 @@ export default function BillingReturnPage() {
     if (!signedIn || ran.current) return;
     ran.current = true;
     void refreshSubscription(claimedId)
-      .then((sub) => {
+      .then(async (sub) => {
         const { verification, ...subscription } = sub;
+        // A read begun before the refresh answered would put the old answer back.
+        await qc.cancelQueries({ queryKey: ["/user/subscription"] });
         qc.setQueryData(["/user/subscription"], subscription);
         if (sub.policy && !sub.policy.isDefault && sub.status !== "pending") {
           setPhase("done");
@@ -114,10 +116,9 @@ export default function BillingReturnPage() {
       <Card className="w-full max-w-md p-6 sm:p-7" data-testid="billing-return">
         {needsSession ? (
           <>
-            <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">Almost there</h1>
+            <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">Reconnect to confirm your payment</h1>{" "}
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-300" data-testid="billing-return-needs-session">
-              Your account needs to reconnect before we can confirm your payment. Nothing is lost — it's checked the
-              moment you're back.
+              We'll check the payment as soon as your account is connected again.
             </p>
             <div className="mt-4">
               <ReconnectButton testId="billing-return-reconnect" />
@@ -125,9 +126,10 @@ export default function BillingReturnPage() {
           </>
         ) : !signedIn ? (
           <>
-            <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">Almost there</h1>
+            <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">Sign in to finish</h1>{" "}
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-              Sign in to finish connecting your payment to your account.
+              {" "}
+              We'll connect your payment to your account.
             </p>
             <Button className="mt-4 w-full gap-1.5" asChild data-testid="billing-return-signin">
               <Link href="/login">
@@ -142,7 +144,7 @@ export default function BillingReturnPage() {
               <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">{planName} is on</h1>
             </div>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-300" data-testid="billing-return-success">
-              Payment received. Your scores now refresh on the {planName} schedule — nothing else to do.
+              Payment received. Your scores now refresh on the {planName} schedule.
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               <Button asChild className="gap-1.5" data-testid="billing-return-insights">
@@ -161,9 +163,8 @@ export default function BillingReturnPage() {
               This payment belongs to a different account
             </h1>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-300" data-testid="billing-return-mismatch">
-              The subscription this link names is connected to another account, so it can't be applied here. If you paid
-              while signed in elsewhere, switch to that account and it will be waiting. If you're sure it should be this
-              one, get in touch with the payment id and we'll sort it out.
+              This subscription is connected to another account, so we can't apply it here. If you paid while signed in
+              to that account, switch to it. If it should be on this one, send us the payment id and we'll sort it out.
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               <Button asChild className="gap-1.5" data-testid="billing-return-switch-account">
@@ -185,7 +186,7 @@ export default function BillingReturnPage() {
             <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">We couldn't find that payment</h1>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-300" data-testid="billing-return-unknown">
               Our payment provider has no subscription matching this link, so nothing has changed on your account. If
-              the checkout was interrupted, starting again from pricing is safe.
+              the checkout was interrupted, you can safely start again from pricing.
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               <Button asChild className="gap-1.5" data-testid="billing-return-retry">
@@ -202,7 +203,7 @@ export default function BillingReturnPage() {
           <>
             <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">No payment was made</h1>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-300" data-testid="billing-return-none">
-              That's fine — nothing was charged. You can subscribe any time.
+              Nothing was charged. You can subscribe any time.
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               <Button asChild className="gap-1.5">
@@ -222,10 +223,9 @@ export default function BillingReturnPage() {
               <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">Confirming your payment</h1>
             </div>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-300" data-testid="billing-return-pending">
-              We haven't seen your payment land yet — usually this takes a minute or two, though Lightning can take
-              about ten. This page updates on its own for ten minutes, and it's safe to leave; your plan switches the
-              moment it clears. After that, reload to check again — if it still hasn't cleared, the payment didn't go
-              through, nothing was charged, and it's safe to try again.
+              We haven't seen your payment yet. It usually takes a minute or two, or about ten with Lightning. This page
+              keeps checking for ten minutes; after that, reload it. You can leave, and your plan will still switch when
+              the payment clears. If it doesn't clear, get in touch before you pay again and we'll sort it out.
             </p>
             {flashUnavailable && (
               <p className="mt-2 text-xs text-slate-400 dark:text-slate-500" data-testid="billing-return-unavailable">

@@ -120,7 +120,7 @@ export function ShareNavProvider({ children }: { children: ReactNode }) {
                     className="text-base font-bold leading-snug tracking-tight text-slate-900 dark:text-slate-100"
                     style={{ fontFamily: "var(--font-display)" }}
                   >
-                    {isProfile ? "View this profile on Brainstorm?" : "Explore on Brainstorm?"}
+                    {isProfile ? "View this profile on Brainstorm?" : "Search on Brainstorm?"}
                   </DialogTitle>
                   <DialogDescription className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400 sm:text-sm">
                     {isProfile ? (

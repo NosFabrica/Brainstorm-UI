@@ -176,7 +176,7 @@ export function TagConfirmPanel({
       </div>
 
       <p className="mt-3 border-t border-slate-100 pt-2.5 text-[11px] leading-relaxed text-slate-500 dark:border-slate-800 dark:text-slate-400">
-        {reach}. A tag can't be deleted, only disagreed with later.
+        {reach}. You can't delete a tag, but you can disagree with it later.
       </p>
       <div className="mt-3 flex justify-end gap-2">
         <button

@@ -14,9 +14,12 @@
  * Brainstorm's own: a paper printed by Amethyst or by the Assistant carries no such parts.
  */
 import { INTERESTS_DESK, type Corpus } from "./corpus";
+import { SECTION_SPLIT } from "./edition";
 import { flowFold } from "./flow";
-import { mightSpan, setGrid } from "./grid";
+import { setGrid } from "./grid";
 import type { InterestKind } from "./interests";
+import { setLayout } from "./layout";
+import { HEADED, HEADINGS, plain, sectionsOf, takeOut } from "./ownSections";
 import { PERSONAL_ATTR, PERSONAL_SECTIONS, type PersonalSection } from "./readerSettings";
 
 export { PERSONAL_ATTR };
@@ -24,59 +27,35 @@ import { anyCitedEvent, parsePage, serialize } from "./validate";
 
 export { PERSONAL_SECTIONS, type PersonalSection };
 
-const isSection = (word: string): word is PersonalSection => (PERSONAL_SECTIONS as readonly string[]).includes(word);
-
-/** The sections an element is marked as part of. */
-function sectionsOf(el: Element): PersonalSection[] {
-  return (el.getAttribute(PERSONAL_ATTR) ?? "").toLowerCase().split(/\s+/).filter(isSection);
-}
-
-/** How the writer was asked to head each section, for a paper that carries no marks. */
-const HEADED: Record<PersonalSection, RegExp> = {
-  weather: /^(your )?weather\b/i,
-  teams: /^your teams\b/i,
-  topics: /^your topics\b/i,
-  outlets: /^your outlets\b/i,
-};
-
-/** A heading, or a line set as one: where a section says what it is. */
-const HEADINGS = "h1, h2, h3, h4, h5, h6, .box-head, .band-head, .kicker";
 /** What a section is set in: the element that goes when its heading names it. */
 const CONTAINERS = ".box, .band, section, aside, article";
-
-const plain = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
-
-/** An element, and the shells it leaves empty: a rail that held only this box goes with it. */
-function takeOut(el: Element): void {
-  let parent = el.parentElement;
-  el.remove();
-  while (parent && parent.localName !== "body" && parent.childElementCount === 0 && plain(parent) === "") {
-    const next = parent.parentElement;
-    parent.remove();
-    parent = next;
-  }
-}
 
 /**
  * [html] as it is published: every element marked as part of a section in [keptPrivate]
  * taken out, with whatever that leaves empty, and a front page left with a gap beside its
  * lead set across the page (./flow). For a section the paper marks nowhere, the
- * element its heading sits in. A column across a width the house stylesheet has no rule for
- * gets one (./grid). `removed` names the sections something was taken out for; with none and
- * no such column, `html` is the paper itself, unchanged.
+ * element its heading sits in. A paper not yet set by ./grid and ./layout is set by them.
+ * The comment listing the paper's sections no longer names what was taken out.
+ * `removed` names the sections something was taken out for; with none, and nothing to set,
+ * `html` is the paper itself, unchanged.
  */
 export function publishedCopy(
   html: string,
   keptPrivate: readonly PersonalSection[],
 ): { html: string; removed: PersonalSection[] } {
-  if (keptPrivate.length === 0 && !mightSpan(html)) return { html, removed: [] };
   const doc = parsePage(html);
-  // A paper printed before ./grid goes out with the rule for any width the house sheet lacks.
+  // A paper printed before ./grid or ./layout goes out set as one printed now.
   const gridded = setGrid(doc);
+  const laidOut = setLayout(doc);
   const removed = new Set<PersonalSection>();
   // The front pages something was taken out of, to be set again if that left a gap.
   const folds = new Set<Element>();
+  // What the parts taken out were headed, for the comment that lists the paper's sections.
+  const headed: string[] = [];
   const remove = (el: Element) => {
+    for (const h of [el, ...Array.from(el.querySelectorAll(HEADINGS))]) {
+      if (h.matches(HEADINGS)) headed.push(plain(h).toLowerCase());
+    }
     const fold = el.closest(".fold");
     if (fold) folds.add(fold);
     takeOut(el);
@@ -103,9 +82,41 @@ export function publishedCopy(
     }
   }
 
-  if (removed.size === 0) return { html: gridded ? serialize(doc) : html, removed: [] };
+  const unlisted = unlist(
+    doc,
+    (name) => keptPrivate.some((s) => HEADED[s].test(name)) || headed.some((h) => h.includes(name.toLowerCase())),
+  );
+  if (removed.size === 0) return { html: gridded || laidOut || unlisted ? serialize(doc) : html, removed: [] };
   folds.forEach((fold) => fold.isConnected && flowFold(fold));
   return { html: serialize(doc), removed: PERSONAL_SECTIONS.filter((s) => removed.has(s)) };
+}
+
+/**
+ * The writer lists the paper's sections in a comment (`<!-- sections: A · B -->`), which the
+ * next print reads back (./edition `announcedIn`): takes the ones [isPrivate] out of it, and
+ * the comment with its last. Whether it took any.
+ */
+function unlist(doc: Document, isPrivate: (name: string) => boolean): boolean {
+  let changed = false;
+  const visit = (node: Node) => {
+    if (node.nodeType !== 8) {
+      Array.from(node.childNodes).forEach(visit);
+      return;
+    }
+    const list = /^\s*sections\s*:([\s\S]*)$/i.exec(node.nodeValue ?? "");
+    if (!list) return;
+    const names = list[1]
+      .split(SECTION_SPLIT)
+      .map((n) => n.trim())
+      .filter(Boolean);
+    const kept = names.filter((n) => !isPrivate(n));
+    if (kept.length === names.length) return;
+    changed = true;
+    if (kept.length > 0) node.nodeValue = ` sections: ${kept.join(" · ")} `;
+    else node.parentNode?.removeChild(node);
+  };
+  visit(doc);
+  return changed;
 }
 
 /** The section each kind of interest belongs to. */

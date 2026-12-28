@@ -511,7 +511,7 @@ describe("following several at once", () => {
 
     const res = await social.followPubkeys([THEM]);
 
-    expect(res.followList).toBe("ingested");
+    expect(await res.followList).toBe("ingested");
   });
 
   it("says nothing new reached the server when every pick is already followed", async () => {
@@ -519,9 +519,26 @@ describe("following several at once", () => {
 
     const res = await social.followPubkeys([THEM]);
 
-    expect(res).toMatchObject({ success: true, followList: "unchanged" });
+    expect(res.success).toBe(true);
+    expect(await res.followList).toBe("unchanged");
     expect(signAs).not.toHaveBeenCalled();
     expect(submitFollowList).not.toHaveBeenCalled();
+  });
+
+  it("answers once the relays took the list, while the server is still taking it in", async () => {
+    relayHas.set(3, [listEvent(3, [OTHER])]);
+    let take!: () => void;
+    submitFollowList.mockReturnValueOnce(new Promise((resolve) => (take = () => resolve(undefined))));
+
+    const res = await social.followPubkeys([THEM]);
+    expect(res.success).toBe(true);
+    const settled = vi.fn();
+    void res.followList!.then(settled);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(settled).not.toHaveBeenCalled();
+
+    take();
+    expect(await res.followList).toBe("ingested");
   });
 
   it("a rate-limited ingest is a failed one, tried once", async () => {
@@ -532,7 +549,7 @@ describe("following several at once", () => {
     const res = await social.followPubkeys([THEM]);
 
     expect(res.success).toBe(true);
-    expect(res.followList).toBe("notIngested");
+    expect(await res.followList).toBe("notIngested");
     expect(submitFollowList).toHaveBeenCalledTimes(1);
   });
 });
@@ -656,7 +673,37 @@ describe("recovering a follow list from a named relay", () => {
   });
 });
 
+describe("unfollowing several at once", () => {
+  it("takes them off in one signed event and leaves the rest", async () => {
+    relayHas.set(3, [listEvent(3, [OTHER, THEM, NEWER])]);
+    const res = await social.unfollowPubkeys([OTHER, NEWER, "8".repeat(64)]);
+    expect(res).toMatchObject({ success: true, changed: [OTHER, NEWER] });
+    expect(signedPubkeys()).toEqual([THEM]);
+    expect(signAs).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands back the tags it took, and following by them puts the name and the relay back", async () => {
+    const theirs = ["p", THEM, "wss://her.example/", "Annie"];
+    const list = { ...listEvent(3, [OTHER]), tags: [["p", OTHER], theirs] };
+    relayHas.set(3, [list as never]);
+    const { removed } = await social.unfollowPubkeys([THEM]);
+    expect(removed).toEqual([theirs]);
+    signAs.mockClear();
+    relayHas.set(3, [listEvent(3, [OTHER])]);
+    await social.followPubkeys([THEM], { tags: removed });
+    expect((signAs.mock.calls[0] as unknown as [unknown, { tags: string[][] }])[1].tags).toContainEqual(theirs);
+  });
+});
+
 describe("muting", () => {
+  it("mutes and unmutes several in one signed event each, and says whom it changed", async () => {
+    relayHas.set(10000, [listEvent(10000, [OTHER])]);
+    expect(await social.mutePubkeys([OTHER, THEM, NEWER])).toMatchObject({ success: true, changed: [THEM, NEWER] });
+    expect(signedPubkeys()).toEqual([OTHER, THEM, NEWER]);
+    expect(await social.unmutePubkeys([OTHER, "8".repeat(64)])).toMatchObject({ success: true, changed: [OTHER] });
+    expect(signAs).toHaveBeenCalledTimes(2);
+  });
+
   it("adds a pubkey to the existing list", async () => {
     relayHas.set(10000, [listEvent(10000, [OTHER])]);
 

@@ -40,9 +40,18 @@ export const onlyViewerSees = (t: { applications: number; myStance?: "apply" | "
 /** The relays took part of it, or none: nothing is claimed. */
 export const UNFINISHED_TAGGING = {
   title: "Couldn't finish tagging",
-  description: "The relays did not take it. Give it another try in a moment.",
+  description: "The relays didn't accept it. Try again in a moment.",
   variant: "destructive" as const,
 };
+
+/**
+ * The relays took it, and it is being looked for there (services/tags readBack):
+ * said meanwhile, so "Tagged as" waits until that is known.
+ */
+export const savingToast = (label: string, vote = false) => ({
+  title: vote ? `Saving your vote on "${label}"` : `Saving "${label}"`,
+  description: "Checking that it was saved.",
+});
 
 /**
  * The relays said OK and the tagging couldn't be read back from them

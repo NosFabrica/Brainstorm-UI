@@ -4,8 +4,8 @@
  * speaks OpenAI Chat Completions.
  *
  * The prompt is NosFabrica/the-nostr-observer's editorial brief and house stylesheet (MIT,
- * see ./LICENSE.observer), rewritten for the apps in ./editorial.md: the same text as
- * Amethyst's `EditorialBrief.kt` (a test pins its hash in both). Matched to Amethyst's
+ * see ./LICENSE.observer), rewritten for the apps in ./editorial.md, which began as the
+ * same text as Amethyst's `EditorialBrief.kt` (a test pins each one's hash). Matched to Amethyst's
  * `commons/.../frontpage/Writer.kt`. Unlike the Observer server, this has no Message Batches
  * and no fixed model: the reader's key decides the provider, and the reader picks the model.
  */
@@ -28,7 +28,7 @@ export const MASTHEAD = { name: HOUSE_MASTHEAD };
  * so a provider that caches a prefix reads it once: the brief, then the house stylesheet for
  * reference, without its maintainer notes (`HOUSE_CSS_FOR_WRITER`). The page carries an empty
  * `<style id="house">` that `insertHouseCss` fills with the whole sheet. The leading newline
- * matches Amethyst's constant, so the two apps send the same bytes. Built once.
+ * matches Amethyst's constant. Built once.
  */
 const SYSTEM_PROMPT = `\n${brief}\n\n## The house stylesheet\n\nFor reference: the app puts this into your page's \`<style id="house">\`. Do not copy it.\n\n\`\`\`css\n${HOUSE_CSS_FOR_WRITER}\n\`\`\``;
 
@@ -44,15 +44,15 @@ export interface DaySize {
 }
 
 /**
- * At most this many events kept: a thin day, set in one column. The brief says a quiet day is
- * a short single-column edition, but a writer left with a post or two still builds the grid
- * and rails a box beside a lead with nothing to fill either.
+ * At most this many events kept: a thin day, set in one column. The brief says one thin column
+ * is enough on a quiet day, but a writer left with a post or two still builds the grid and
+ * rails a box beside a lead with nothing to fill either.
  */
 export const THIN_DAY = 3;
 
 /** What the writer is told on a thin day. Brainstorm's own: Amethyst's header has no such line. */
 export const THIN_DAY_LINE =
-  "A thin day: set it as the brief's short single-column edition. The front page is one column " +
+  "A thin day: the front page is one column " +
   'across the page (`<div class="col span-12">`), with anything else below the lead, not beside it.';
 
 /**
@@ -78,7 +78,10 @@ export function editionHeader(
       `Motto: ${motto}`,
       "The reader wrote this motto: print it under the name as it is, whatever the plan says, and do not announce another.",
     );
-  } else if (context.paper.motto) lines.push(`Motto: ${context.paper.motto}`);
+  } else {
+    if (context.paper.motto) lines.push(`Motto: ${context.paper.motto}`);
+    if (context.voice && context.voice !== "plain") lines.push(context.paper.motto ? KEEP_MOTTO : FIRST_MOTTO);
+  }
   if (context.paper.sections.length > 0) lines.push(`Standing sections: ${context.paper.sections.join(" \u00b7 ")}`);
   lines.push(`Reader: ${readerName}`);
   const tag = language?.trim();
@@ -97,6 +100,7 @@ export function editionHeader(
     lines.push(`The day: ${size.read} events read, ${size.voices} voices, ${size.kept} kept in the digest.`);
     if (size.kept <= THIN_DAY) lines.push(THIN_DAY_LINE);
   }
+  if (corpus?.art?.length) lines.push(LEAD_PICTURE);
   if (corpus?.interests?.length) lines.push(...interestLines(corpus.interests));
   if (context.recent.length > 0) {
     lines.push("Recent front pages (do not run a story again unless it moved):");
@@ -106,9 +110,22 @@ export function editionHeader(
 }
 
 /**
+ * The brief has a motto announced only when it changes. A voice starts without one, and the next
+ * paper reads it back only from a page that announces it (./edition `standingPaper`), so a paper
+ * in a voice announces it every time. The usual wording's header is unchanged.
+ */
+const FIRST_MOTTO =
+  "This paper has no motto yet: write one, print it under the name, and announce it in the `<!-- motto: ... -->` comment. Later papers keep it.";
+const KEEP_MOTTO = "Announce the motto you print in the `<!-- motto: ... -->` comment, changed or not.";
+
+/** The brief leaves which picture leads open. One from another story is taken off the page (./layout). */
+const LEAD_PICTURE =
+  "The lead's picture comes from a post the lead itself cites, set under its headline; with none, the lead runs without one.";
+
+/**
  * What the writer is told about the reader's topics, teams and outlets (./interests): which
  * have posts in the corpus's part for them, what to set them in, and which were quiet. Ours,
- * so in the header and not in the corpus. The brief is Amethyst's text and says nothing of
+ * so in the header and not in the corpus. The brief says nothing of
  * these, so everything the writer needs is here. There is no sports wire and no news wire: a
  * team's news is what a post says, and so is an outlet's story.
  */
@@ -143,8 +160,9 @@ function interestLines(interests: readonly InterestPosts[]): string[] {
     ...(outlets.length > 0 ? ['data-personal="outlets" on the outlets box\'s outermost element'] : []),
   ];
   lines.push(
-    `These are what the reader asked this paper to watch. Run ${asks.join(", and ")}, high on the page, ` +
-      `each item quoting and citing its posts from "${title}" in the corpus the usual way. ` +
+    `These are what the reader asked this paper to watch. Run ${asks.join(", and ")}, ` +
+      "below the day's news and above the back page: the lead story opens the paper. " +
+      `Each item quotes and cites its posts from "${title}" in the corpus the usual way. ` +
       "Report only what the posts say: never give a fixture, a score, a result or a date that is not in a post." +
       (topics.length > 0 || teams.length > 0
         ? " The posts were found by their words, so check each is about what the reader means: " +
@@ -183,13 +201,16 @@ export function userMessage(
   return `${corpusPrefix(digest, editionHeader(readerName, language, context))}\n\n${WRITE_INSTRUCTION}`;
 }
 
+/** What the check found, as the writer is told it. */
+export function problemsFound(violations: Violation[]): string {
+  const lines = violations.slice(0, 40).map((v) => `- ${v.kind}: ${v.detail}\n  ${v.excerpt.replace(/\s+/g, " ")}`);
+  return ["The check found these to fix:", "", ...lines].join("\n");
+}
+
 /** One repair round: only what the check found, and a request for the whole page again. */
 export function repairMessage(violations: Violation[]): string {
-  const lines = violations.slice(0, 40).map((v) => `- ${v.kind}: ${v.detail}\n  ${v.excerpt.replace(/\s+/g, " ")}`);
   return [
-    "The check found these to fix:",
-    "",
-    ...lines,
+    problemsFound(violations),
     "",
     "QUOTE: copy the words exactly from one event, or paraphrase without <q>/<blockquote>.",
     'IMAGE: use <img src="art-N"> ids from the shortlist only.',
@@ -212,12 +233,19 @@ export const EXPECTED_FULL_CHARS = FULL_BLOCK_CHARS / 2;
 /** What Deep adds to each of the two calls, for the estimate: the reasoning, billed as output. */
 export const DEEP_REASONING_TOKENS = 12_000;
 
+/**
+ * The reading for losses (./losses), for the estimate: five or six calls over the day and a short one.
+ * The average of 37 days of about 530 posts, read on 2026-12-22 by Qwen3.8-27B: 5.6 calls, 64,700 tokens
+ * in and 4,900 out, and room for the short call.
+ */
+export const LOSS_TOKENS = { prompt: 66_000, completion: 5_000, requests: 7 };
+
 /** A rough token count: about four characters a token, for English-heavy text. */
 export const approxTokens = (chars: number) => Math.ceil(chars / 4);
 
 /**
  * The tokens one print sends and gets back, before it runs (Amethyst's `editionTokens`):
- * two calls, the plan reading the brief and the digest and writing about
+ * the reading for losses (`LOSS_TOKENS`), then two calls, the plan reading the brief and the digest and writing about
  * `PLAN_OUTPUT_TOKENS`, the page reading them again with the posts in full and writing a
  * page; Deep adds `DEEP_REASONING_TOKENS` of reasoning to each. Brainstorm keeps no last
  * digest size, so the digest's budget stands in: the most a day sends, which is the right
@@ -231,9 +259,9 @@ export function editionTokens(
   const prompt = approxTokens(digestChars + briefChars);
   const reasoning = effort === "deep" ? 2 * DEEP_REASONING_TOKENS : 0;
   return {
-    prompt: prompt + prompt + approxTokens(EXPECTED_FULL_CHARS),
-    completion: PLAN_OUTPUT_TOKENS + EXPECTED_OUTPUT_TOKENS + reasoning,
-    requests: 2,
+    prompt: LOSS_TOKENS.prompt + prompt + prompt + approxTokens(EXPECTED_FULL_CHARS),
+    completion: LOSS_TOKENS.completion + PLAN_OUTPUT_TOKENS + EXPECTED_OUTPUT_TOKENS + reasoning,
+    requests: LOSS_TOKENS.requests + 2,
   };
 }
 
@@ -355,6 +383,8 @@ export function chatRequestBody(
   { maxTokens = null, effort = "standard" }: CallOptions = {},
 ): Record<string, unknown> {
   const marks = cachesPrefixes(url, model);
+  // A post cut at a length can lose half of an emoji, and a provider refuses the whole call for it.
+  const whole = (text: string) => text.replace(/\p{Surrogate}/gu, "\ufffd");
   const body: Record<string, unknown> = {
     model,
     messages: messages.map((m) =>
@@ -363,11 +393,11 @@ export function chatRequestBody(
             role: m.role,
             // OpenRouter's explicit breakpoint: everything through this block is the cached prefix.
             content: [
-              { type: "text", text: m.prefix, cache_control: { type: "ephemeral" } },
-              { type: "text", text: m.content },
+              { type: "text", text: whole(m.prefix), cache_control: { type: "ephemeral" } },
+              { type: "text", text: whole(m.content) },
             ],
           }
-        : { role: m.role, content: messageText(m) },
+        : { role: m.role, content: whole(messageText(m)) },
     ),
     stream,
   };
@@ -567,6 +597,15 @@ export function extractDocument(text: string): string {
   const end = out.toLowerCase().lastIndexOf("</html>");
   if (end >= 0) out = out.slice(0, end + "</html>".length);
   return out;
+}
+
+/**
+ * Whether a page reaches its end. A model can stop halfway and still say it is done (`stop`),
+ * and a parser closes what was left open, so half a page would read as a short one. Either
+ * closing tag will do: HTML lets a writer leave one out.
+ */
+export function isWholePage(page: string): boolean {
+  return /<\/(?:body|html)\s*>/i.test(page);
 }
 
 // --- choosing a model --------------------------------------------------------

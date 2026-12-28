@@ -15,6 +15,7 @@
  * that list's, with any filed under the version itself.
  */
 import { useMemo, useState } from "react";
+import { UpLink } from "@/components/UpLink";
 import type { NostrEvent } from "nostr-tools";
 import { Link, useLocation, useSearch } from "wouter";
 import { ArrowLeft, ChevronRight, Loader2, Plus } from "lucide-react";
@@ -43,13 +44,13 @@ export function ListManager() {
 
   return (
     <Card className="overflow-hidden" data-testid="list-manager">
-      <div className="flex flex-wrap items-center gap-3 border-b border-border bg-slate-50 px-5 py-4 dark:bg-slate-900">
-        <Link
+      <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-4">
+        <UpLink
           href={list ? listManagerPath() : "/settings?tab=dictionary"}
           className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-link hover:underline"
         >
           <ArrowLeft className="h-4 w-4" /> {list ? "Your lists" : "Dictionary"}
-        </Link>
+        </UpLink>
         <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">List Management</h2>
         {!list && me && (
           <Button asChild size="sm" className="ml-auto">
@@ -210,7 +211,7 @@ function OnTheListItIsOf({
       <p className="text-sm text-slate-500 dark:text-slate-400" data-testid="list-manager-version-of">
         A version of <AddressRef address={of} />.{" "}
         {mode === "item"
-          ? "Items go on that list, where everyone else's are."
+          ? "New items are added to that list, alongside everyone else's."
           : "These are that list's items, and any filed under this version."}
       </p>
       {mode === "item" ? (

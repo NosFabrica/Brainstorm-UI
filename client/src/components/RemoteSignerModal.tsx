@@ -172,7 +172,7 @@ export function RemoteSignerModal({ open, onOpenChange, onSignedIn }: RemoteSign
         <DialogHeader>
           <DialogTitle>Sign in with a signer app</DialogTitle>
           <DialogDescription>
-            Your key stays in the signer. Brainstorm asks it to sign, and it asks you.
+            Your key stays in the signer app. Brainstorm sends it requests, and you approve them there.
           </DialogDescription>
         </DialogHeader>
 
@@ -404,9 +404,9 @@ function WaitingState({
       <Alert variant="warning" data-testid="notice-ack-refused">
         <AlertTriangle className="h-4 w-4" />
         <AlertDescription>
-          Something answered without the code we sent, so we couldn't confirm it was your signer — still waiting for one
-          that can. If this is your signer, pair by pasting a <span className="font-mono">bunker://</span> link from it
-          instead.
+          We got an answer without the code we sent, so we couldn't confirm it came from your signer. We're still
+          waiting for one that has it. If that was your signer, pair by pasting a{" "}
+          <span className="font-mono">bunker://</span> link from it instead.
         </AlertDescription>
       </Alert>
     );
@@ -423,7 +423,7 @@ function WaitingState({
             {/* The commonest cause of a stuck pairing by a wide margin: Amber
                 answers an un-remembered request with a notification and nothing
                 on the wire, so there is no other sign anything is waiting. */}
-            <span className="font-medium">Nothing yet — open the app and check for a notification waiting there.</span>
+            <span className="font-medium">Nothing yet. Open the app and check for a notification waiting there.</span>
           </>
         )}
       </AlertDescription>
@@ -458,7 +458,7 @@ function PastePane({
           and is single-use, and Amber mints a new one every time the URI is
           viewed. A link copied yesterday will not work. */}
       <p className="text-xs text-muted-foreground">
-        These links are single-use and short-lived — copy it from your signer and paste it straight away.
+        Each link works once, and only for a short time. Copy it from your signer and paste it straight away.
       </p>
       <div className="flex justify-between gap-2">
         <Button variant="ghost" onClick={onBack} data-testid="button-back-to-connect">

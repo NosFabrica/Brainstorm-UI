@@ -33,9 +33,16 @@ describe("the chat, while the saved AI model isn't in hand", () => {
     expect(said()).toHaveTextContent(
       "Waiting for your signer to open your saved AI model. It may be busy, or asking you to approve.",
     );
-    // And the way on without it is still there.
+    // And the way on without it is still there: Brainstorm AI.
+    expect(screen.getByTestId("assistant-saved-skip")).toHaveTextContent("Use Brainstorm AI instead");
     fireEvent.click(screen.getByTestId("assistant-saved-skip"));
     expect(onSkip).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers no way on where there is none to offer: Brainstorm AI isn't, and no key is typed here", () => {
+    render(<SavedReading opening />);
+    act(() => void vi.advanceTimersByTime(4_000));
+    expect(screen.queryByTestId("assistant-saved-skip")).toBeNull();
   });
 
   it("starts the wait again for a signer asked again", () => {

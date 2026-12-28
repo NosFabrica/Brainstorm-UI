@@ -22,6 +22,14 @@ export function addrCoord(a: { kind: number; pubkey: string; identifier: string 
  * NIP-10 thread engine.
  */
 
+/** Addressable kinds (30000–39999) are commented on by coordinate, not id —
+ *  a listing's questions tag `30402:<seller>:<d>`, never the event id. */
+export function addressCoordOf(ev: { kind: number; pubkey: string; tags: string[][] }): string | undefined {
+  if (ev.kind < 30000 || ev.kind >= 40000) return undefined;
+  const d = ev.tags.find((t) => t[0] === "d")?.[1];
+  return d === undefined ? undefined : `${ev.kind}:${ev.pubkey}:${d}`;
+}
+
 export interface MinimalEvent {
   id: string;
   pubkey: string;

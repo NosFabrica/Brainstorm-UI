@@ -97,7 +97,7 @@ export function AssertionHero({ event }: { event: ActivityEvent }) {
         // What is scored leads the page: the title names it, and its card sits
         // right under the title, above the numbers.
         title={subjectTitle}
-        subtitle="From one observer's web of trust, as this provider computed it. Scores from different observers don't compare."
+        subtitle="This provider worked it out from one observer's web of trust. You can't compare scores from different observers."
         icon={Gauge}
       />
 

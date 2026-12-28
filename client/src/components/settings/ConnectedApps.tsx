@@ -125,7 +125,7 @@ export function ConnectedApps({ pubkey, highlight = false }: { pubkey: string; h
           Connected apps
         </h3>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          AI apps you allowed to use Brainstorm as you. They read; they never publish or sign.
+          AI apps you allowed to use Brainstorm as you. They can read, but they can't publish or sign anything.
         </p>
       </div>
 
@@ -215,8 +215,8 @@ export function ConnectedApps({ pubkey, highlight = false }: { pubkey: string; h
         title={`Disconnect ${disconnecting ? shownText(disconnecting.client_name) : "this app"}?`}
         description={
           <>
-            It can't use Brainstorm as you from its next call. Nothing it read is taken back. To use it again, connect
-            it again from the app.
+            It can't use Brainstorm as you from its next call. It keeps anything it has already read. To use it again,
+            connect it again from the app.
           </>
         }
         confirmLabel="Disconnect"

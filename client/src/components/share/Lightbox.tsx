@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { createPortal } from "react-dom";
 import { Link } from "wouter";
 import { ArrowUpRight, X, ChevronLeft, ChevronRight } from "lucide-react";
@@ -122,6 +123,8 @@ function LightboxOverlay({
     },
     [images, index, context, setState],
   );
+
+  useBackToClose(true, onClose);
 
   // Keyboard: Esc closes, arrows navigate. Lock body scroll while open.
   useEffect(() => {

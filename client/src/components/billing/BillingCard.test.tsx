@@ -390,4 +390,19 @@ describe("BillingCard while it doesn't know what they hold", () => {
     expect(card.textContent).not.toMatch(/free plan/i);
     expect(screen.queryByTestId("billing-change-plan")).toBeNull();
   });
+
+  it("has no empty strip under the payments when there is nothing to press", () => {
+    sub = { ...DEFAULT_SUBSCRIPTION };
+    plans = [];
+    renderWithProviders(<BillingCard />);
+    expect(screen.getByTestId("billing-no-payments")).toBeTruthy();
+    expect(screen.queryByTestId("billing-actions")).toBeNull();
+  });
+
+  it("keeps the strip while plans are on sale", () => {
+    sub = { ...DEFAULT_SUBSCRIPTION };
+    plans = [FREE_ROW, PAID_ROW];
+    renderWithProviders(<BillingCard />);
+    expect(screen.getByTestId("billing-actions").contains(screen.getByTestId("billing-change-plan"))).toBe(true);
+  });
 });

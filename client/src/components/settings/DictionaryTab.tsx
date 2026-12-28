@@ -30,6 +30,7 @@
  * pages and search resolve a concept as they always have.
  */
 import { useMemo, useRef, useState } from "react";
+import { UpLink } from "@/components/UpLink";
 import { Link, useLocation, useSearch } from "wouter";
 import { ArrowLeft, BookOpen, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -137,7 +138,7 @@ export function DictionaryTab() {
     <Card className="overflow-hidden" data-testid="card-dictionary">
       <CardHead
         title="Your Dictionary"
-        subtitle="The concepts Brainstorm understands for you — what a GitHub account is, which details it has, how it shows up."
+        subtitle="Each concept describes a kind of thing, such as a GitHub account, with the details it has and how Brainstorm shows it."
       />
       <div className="space-y-6 p-5">
         <div className="space-y-2">
@@ -231,7 +232,7 @@ export function DictionaryTab() {
 
 function CardHead({ title, subtitle }: { title: string; subtitle: string }) {
   return (
-    <div className="flex items-start gap-3 border-b border-border bg-slate-50 px-5 py-4 dark:bg-slate-900">
+    <div className="flex items-start gap-3 border-b border-border px-5 py-4">
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-100 bg-white shadow-sm ring-1 ring-slate-100 dark:border-slate-800/60 dark:bg-slate-900 dark:ring-slate-800/60">
         <BookOpen className="h-4 w-4 text-brand-deep" />
       </div>
@@ -355,13 +356,13 @@ function DictionaryEntryView({
   // This concept's items: the only list this page reads (services/dictionary loadConceptItems).
   const items = useConceptItems(entry);
   const back = (
-    <Link
+    <UpLink
       href={backHref}
       className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-link hover:underline"
       data-testid="link-dictionary-back"
     >
       <ArrowLeft className="h-4 w-4" /> Dictionary
-    </Link>
+    </UpLink>
   );
   if (loading)
     return (
@@ -476,7 +477,7 @@ function FieldsSection({ fields, display }: { fields: FieldDecl[]; display: Disp
             alt=""
             className="h-6 w-6 rounded-md border border-border object-contain"
           />
-          Every item wears this image.
+          This image appears on every item.
         </p>
       )}
       {fields.length === 0 ? (
@@ -519,8 +520,8 @@ function Who({ pubkey }: { pubkey: string }) {
 }
 
 const SOURCE_SENTENCE: Record<DefinitionSource, string> = {
-  personal: "You hold your own copy of this concept.",
-  assistant: "Your Assistant holds a copy of this concept for you.",
+  personal: "You're seeing your own copy of this concept.",
+  assistant: "You're seeing your Assistant's copy of this concept.",
   house: "You're seeing Brainstorm's copy of this concept.",
   community: "You're seeing the community's definition.",
 };
@@ -529,7 +530,7 @@ const DIFFERENCE_LABEL = {
   names: "its name",
   description: "its description",
   fields: "its fields",
-  display: "how its items read",
+  display: "how its items are shown",
   links: "its links",
 } as const;
 

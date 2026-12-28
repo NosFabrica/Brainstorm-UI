@@ -174,4 +174,15 @@ describe("publishing is one choice for every device of the account", () => {
     await writePublish(A, false);
     expect(state.options).toEqual([{ existingOnly: true }]);
   });
+
+  it("what is saved with it goes in the same edit, and is worth making a schedule for", async () => {
+    await writePublish(A, false, {
+      also: (tags) => ({ ...tags, private: [...tags.private, ["private", "teams"]] }),
+      create: true,
+    });
+    expect(state.options).toEqual([{ existingOnly: false }]);
+    expect(state.edits).toBe(1);
+    expect(publishParam()).toBe("no");
+    expect(state.doc.private).toContainEqual(["private", "teams"]);
+  });
 });

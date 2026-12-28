@@ -37,11 +37,13 @@ describe("Blossom server lists (kind 10063)", () => {
   });
 
   it("tries a person's own servers before the ones that take ciphertext", () => {
-    const own = ["https://mine.example.com", ENCRYPTED_BLOSSOM_SERVERS[1]];
-    expect(encryptedUploadServers(own)).toEqual([
+    const [first, ...rest] = ENCRYPTED_BLOSSOM_SERVERS;
+    expect(encryptedUploadServers(["https://mine.example.com"])).toEqual(["https://mine.example.com", first, ...rest]);
+    // One of those already on their list keeps its place there, and isn't tried twice.
+    expect(encryptedUploadServers([first, "https://mine.example.com"])).toEqual([
+      first,
       "https://mine.example.com",
-      ...ENCRYPTED_BLOSSOM_SERVERS.slice(1),
-      ENCRYPTED_BLOSSOM_SERVERS[0],
+      ...rest,
     ]);
     expect(encryptedUploadServers([])).toEqual(ENCRYPTED_BLOSSOM_SERVERS);
   });

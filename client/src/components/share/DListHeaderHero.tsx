@@ -15,6 +15,7 @@
  * (StructuralHero). Music lists keep their own header (DListHero).
  */
 import { useMemo, useState, type ReactNode } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { BookOpen, Braces, List, Loader2, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { SectionHeader } from "@/components/ui/section-header";
@@ -161,8 +162,8 @@ function ListView({ resolved, toggle }: { resolved: ResolvedConcept; toggle: Rea
 
 function Items({ items, resolved, plural }: { items: DictionaryItem[]; resolved: ResolvedConcept; plural: string }) {
   const def = resolved.governing;
-  const [query, setQuery] = useState("");
-  const [shown, setShown] = useState(PAGE);
+  const [query, setQuery] = useEntryState("dlist.query", "");
+  const [shown, setShown] = useEntryState("dlist.shown", PAGE);
   const q = query.trim().toLowerCase();
   // Filtered by what a row shows — its title and summary — so a match is one the reader can see.
   // Each item's text is worked out once per read, not on every keystroke.

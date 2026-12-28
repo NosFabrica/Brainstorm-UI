@@ -7,6 +7,7 @@ import {
   rememberComposed,
   rememberKey,
   rememberSearch,
+  stillAnswers,
 } from "./searchMemory";
 
 const hit = (id: string): SearchHit => ({
@@ -41,14 +42,35 @@ describe("a search's memory", () => {
     expect(recallSearch("k")).toBeNull();
   });
 
-  it("holds eight searches, dropping the one used longest ago", () => {
-    for (let i = 0; i < 8; i++) rememberSearch(`k${i}`, [hit(String(i))], 0);
-    // Remembered again, k0 is the newest: the ninth pushes out k1.
+  it("holds thirty searches, dropping the one used longest ago", () => {
+    for (let i = 0; i < 30; i++) rememberSearch(`k${i}`, [hit(String(i))], 0);
+    // Remembered again, k0 is the newest: the next pushes out k1.
     rememberSearch("k0", [hit("0")], 0);
-    rememberSearch("k8", [hit("8")], 0);
+    rememberSearch("k30", [hit("30")], 0);
     expect(recallSearch("k0")).not.toBeNull();
     expect(recallSearch("k1")).toBeNull();
-    expect(recallSearch("k8")).not.toBeNull();
+    expect(recallSearch("k30")).not.toBeNull();
+  });
+});
+
+describe("an answer that still stands", () => {
+  it("is one the relay finished less than a minute ago, however long ago the page was left", () => {
+    const answeredAt = Date.now();
+    rememberSearch("k", [hit("1")], 0, answeredAt);
+    expect(stillAnswers(recallSearch("k"))).toBe(true);
+    vi.advanceTimersByTime(59_000);
+    rememberSearch("k", [hit("1")], 0, answeredAt);
+    expect(stillAnswers(recallSearch("k"))).toBe(true);
+    vi.advanceTimersByTime(1_000);
+    expect(stillAnswers(recallSearch("k"))).toBe(false);
+  });
+
+  it("is never one that was cut short", () => {
+    rememberSearch("k", [hit("1")], 0);
+    rememberComposed("c", { notes: [hit("1")] }, 0);
+    expect(stillAnswers(recallSearch("k"))).toBe(false);
+    expect(stillAnswers(recallComposed("c"))).toBe(false);
+    expect(stillAnswers(null)).toBe(false);
   });
 });
 

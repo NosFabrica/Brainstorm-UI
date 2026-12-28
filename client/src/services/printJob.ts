@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { providerName, type AgentKey } from "@/lib/agentKeys";
 import { HOUSE_NAME, isHouse } from "@/lib/houseModel";
+import { keepFacts } from "@/lib/frontPage/editionFacts";
 import { accountKey, tabKey } from "@/lib/accountStorage";
 import { EditionClock, emptyContext } from "@/lib/frontPage/edition";
 import type { EditionEntry } from "@/lib/frontPage/observerSite";
@@ -24,8 +25,10 @@ import {
   observerMasthead,
   observerMotto,
   observerOutlets,
+  observerVoice,
   privateSections,
   type PersonalSection,
+  LOOKS,
   STANDING_LOOK,
   type LookId,
 } from "@/lib/frontPage/readerSettings";
@@ -63,7 +66,15 @@ export interface Printed {
   code: string;
   /** Which model wrote it; absent on a paper printed before this was kept. */
   model?: string;
+  /** Whose AI that was: the provider's name, or Brainstorm AI. Kept on this device alone, as the next two are. */
+  by?: string;
+  /** How many people the posts it read are from. */
+  people?: number;
+  /** How long the print took, in ms. */
+  tookMs?: number;
   printedAt: number;
+  /** The edition recorded its day and no hour: `printedAt` is then that day's midday. */
+  dayOnly?: boolean;
   /** Absent for an edition read back from the site that didn't record it. */
   events?: number;
   quotes?: number;
@@ -200,10 +211,31 @@ function keptPrivate(pubkey: string): readonly PersonalSection[] {
   return tags ? privateSections(tags) : PERSONAL_SECTIONS;
 }
 
-/** The look the account's published paper wears; the standing one while their schedule isn't open. */
+const lookKey = (pubkey: string) => accountKey("frontPage:look", pubkey);
+
+/** Keeps the look the account's schedule names, for when the schedule is locked: anyone can see it on their paper. */
+export function rememberLook(pubkey: string, look: LookId) {
+  try {
+    localStorage.setItem(lookKey(pubkey), look);
+  } catch {
+    // Storage refused: the standing look, until the schedule is open.
+  }
+}
+
+/** The look this device last knew the account to have; null when it never did. */
+export function rememberedLook(pubkey: string): LookId | null {
+  try {
+    const kept = localStorage.getItem(lookKey(pubkey));
+    return LOOKS.find((look) => look === kept) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The look of the account's paper: their schedule's, or while that isn't open the last one known. */
 function chosenLook(pubkey: string): LookId {
   const tags = heldScheduleTags(pubkey);
-  return tags ? observerLook(tags) : STANDING_LOOK;
+  return tags ? observerLook(tags) : (rememberedLook(pubkey) ?? STANDING_LOOK);
 }
 
 const publishKey = (pubkey: string) => accountKey("frontPage:publish", pubkey);
@@ -283,8 +315,15 @@ export function publishDecision(pubkey: string): "publish" | "ask" | "off" {
  * schedule (turned back on, the notice is asked again before the next publish), and
  * remembered in this browser for the moments before the schedule is open. Answers what the
  * schedule's write came to (null when none was tried), for the page to say a failure.
+ *
+ * `also`: what else goes in the same signature. `create`: that is worth making a schedule for,
+ * which publishing alone never is.
  */
-export function writePublish(pubkey: string, on: boolean): Promise<ScheduleSave | null> {
+export function writePublish(
+  pubkey: string,
+  on: boolean,
+  { also = (tags) => tags, create = false }: { also?: (tags: TaskTags) => TaskTags; create?: boolean } = {},
+): Promise<ScheduleSave | null> {
   try {
     localStorage.setItem(publishKey(pubkey), on ? "on" : "off");
   } catch {
@@ -295,18 +334,19 @@ export function writePublish(pubkey: string, on: boolean): Promise<ScheduleSave 
     ? { publish: true, noticeSeen: was.publish && was.noticeSeen }
     : { publish: false, noticeSeen: false };
   chosen.set(pubkey, choice);
-  return saveChoice(pubkey, choice, (tags) => {
+  const change = (tags: TaskTags) => {
     const now = observerPublishing(readTask(tags, pubkey));
     return withObserverPublishing(
-      tags,
+      also(tags),
       on ? { publish: true, noticeSeen: now.publish && now.noticeSeen } : { publish: false, noticeSeen: false },
     );
-  });
+  };
+  return saveChoice(pubkey, choice, change, create);
 }
 
 /**
  * Writes a publishing change into the account's schedule, for every device: only into one it
- * has (no schedule is made for it: this browser keeps the choice until there is one), and only
+ * has unless `create` (no schedule is made for it: this browser keeps the choice until there is one), and only
  * for the account signed in now (the edit signs as it). A failure leaves this session's choice
  * in force and what this browser remembers, and the next change tries again.
  */
@@ -314,6 +354,7 @@ async function saveChoice(
   pubkey: string,
   choice: ObserverPublishing,
   change: (tags: TaskTags) => TaskTags,
+  create = false,
 ): Promise<ScheduleSave | null> {
   // The edit signs as whoever is signed in: never another account's choice into theirs.
   if (activeAccount()?.pubkey !== pubkey) return null;
@@ -326,7 +367,7 @@ async function saveChoice(
         const next = change(tags);
         return sameTags(next, tags) ? tags : next;
       },
-      { existingOnly: true },
+      { existingOnly: !create },
     );
   } catch {
     saved = { success: false, error: "Couldn't save the choice to your schedule." };
@@ -459,16 +500,17 @@ export function startPrint(start: StartPrint) {
 }
 
 /**
- * The paper's own name, topics, teams and outlets, from the schedule this session has open for the
- * account (`heldScheduleTags`): what "Make it yours" and the first-run questions saved. None
+ * The paper's own name, voice, topics, teams and outlets, from the schedule this session has open for the
+ * account (`heldScheduleTags`): what "Your paper" and the first-run questions saved. None
  * of them while the schedule is locked or absent, and the paper then prints as it always did.
  */
 function readerPaper(pubkey: string) {
   const tags = heldScheduleTags(pubkey);
-  if (!tags) return { masthead: null, motto: null, topics: [], teams: [], outlets: [] };
+  if (!tags) return { masthead: null, motto: null, voice: "plain" as const, topics: [], teams: [], outlets: [] };
   return {
     masthead: observerMasthead(tags),
     motto: observerMotto(tags),
+    voice: observerVoice(tags),
     topics: observerList(tags, TOPICS_TAG),
     teams: observerList(tags, TEAMS_TAG),
     outlets: observerOutlets(tags),
@@ -559,7 +601,12 @@ function backOnScreen(signal: AbortSignal): Promise<void> {
 async function throughInterruptions(
   id: number,
   signal: AbortSignal,
-  print: (resume: PrintCheckpoint | undefined, keep: (kept: PrintCheckpoint) => void) => Promise<PrintResult>,
+  print: (
+    resume: PrintCheckpoint | undefined,
+    keep: (kept: PrintCheckpoint) => void,
+    /** Whether the app has left the screen during this run. */
+    away: () => boolean,
+  ) => Promise<PrintResult>,
   /** Whether a failure is a connection that was lost, not an answer that was given. */
   lostConnection: (err: unknown) => boolean,
 ): Promise<PrintResult | null> {
@@ -572,12 +619,13 @@ async function throughInterruptions(
     // did come back, over posts already kept, is: it is whole, and paid for. So is a page that
     // came back to be fixed, written from such a plan or from the one already kept.
     const keep = (checkpoint: PrintCheckpoint) => {
-      const samePosts = checkpoint.corpus === kept?.corpus;
+      // The same reading of the relay, by its code: the posts taken out of it since don't change that.
+      const samePosts = checkpoint.corpus.code === kept?.corpus.code;
       const planHolds = !!checkpoint.planned?.plan || checkpoint.planned === kept?.planned;
       if (!screen.left() || (samePosts && planHolds)) kept = checkpoint;
     };
     try {
-      const result = await print(kept, keep);
+      const result = await print(kept, keep, screen.left);
       // The ranking check says "unreachable" where the writer would throw: with the app off
       // the screen that is the same cut-off, not the relay's outage.
       const relayCutOff = result.status === "not-ready" && result.reason === "relay-unreachable" && screen.left();
@@ -617,6 +665,7 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
       pubkey,
       history: { site: [], servers: [], ...opts.history, session: readLast(pubkey) ?? opts.history?.session ?? null },
       zone: opts.zone ?? null,
+      voice: paper.voice,
       signal: controller.signal,
     })
       .catch(() => emptyContext(EditionClock.forReader(opts.zone ?? null)))
@@ -625,6 +674,7 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
         const weather = await forecast;
         return {
           ...gathered,
+          ...(paper.voice !== "plain" ? { voice: paper.voice } : {}),
           ...(paper.masthead ? { readerMasthead: paper.masthead } : {}),
           ...(paper.motto ? { readerMotto: paper.motto } : {}),
           ...(weather ? { forecast: weather } : {}),
@@ -633,7 +683,7 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
     const result = await throughInterruptions(
       id,
       controller.signal,
-      (resume, onCheckpoint) =>
+      (resume, onCheckpoint, away) =>
         printFrontPage({
           key,
           model,
@@ -645,6 +695,7 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
           interests: readerInterests(paper),
           resume,
           onCheckpoint,
+          away,
           signal: controller.signal,
           onEvent: (event) => log(id, event, event.type === "write" || event.type === "pull"),
         }),
@@ -672,6 +723,9 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
         html: result.html,
         code: result.corpus.code,
         model,
+        by: isHouse(key.url) ? HOUSE_NAME : providerName(key.url),
+        people: new Set(Object.values(result.corpus.desks).flatMap((list) => list.map((e) => e.pubkey))).size,
+        tookMs: job ? Date.now() - job.progress.startedAt : undefined,
         printedAt: Date.now(),
         events: Object.values(result.corpus.desks).reduce((n, list) => n + list.length, 0),
         quotes: result.quotes,
@@ -681,6 +735,8 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
         unanswered: result.corpus.unanswered?.length ?? 0,
       };
       writeLast(pubkey, printed);
+      const { by, people, tookMs, usage, rounds, unanswered } = printed;
+      keepFacts(pubkey, printed.printedAt, { by, people, tookMs, usage, rounds, unanswered });
       rememberLocalPrint(pubkey, {
         day: utcDay(printed.printedAt),
         headline: leadHeadline(printed.html),
@@ -795,6 +851,15 @@ export function declinePublish(pubkey: string) {
   update(job.id, (j) => ({ ...j, publish: { state: "idle" } }));
 }
 
+/** `copy` in the look it goes out in, with the people `printed` quotes where the look shows them. */
+async function dressed(copy: string, look: LookId, printed: string): Promise<string> {
+  const [{ wearLook }, faces] = await Promise.all([
+    import("@/lib/frontPage/looks"),
+    look === "brainstorm" ? import("@/services/paperFaces").then((m) => m.paperFacesSoon(printed)) : undefined,
+  ]);
+  return wearLook(copy, look, { faces });
+}
+
 async function publishPaper(pubkey: string, printed: Printed, displayName: string) {
   if (!job || job.pubkey !== pubkey) return;
   const id = job.id;
@@ -815,8 +880,7 @@ async function publishPaper(pubkey: string, printed: Printed, displayName: strin
     const copy = publishedCopy(printed.html, keptPrivate(pubkey));
     // And it goes out in the look they chose; the edition kept here stays as it was printed.
     const look = chosenLook(pubkey);
-    const html =
-      look === STANDING_LOOK ? copy.html : await (await import("@/lib/frontPage/looks")).wearLook(copy.html, look);
+    const html = look === "newsprint" ? copy.html : await dressed(copy.html, look, printed.html);
     if (controller.signal.aborted) return;
     const out = await publishToObserver({
       signal: controller.signal,

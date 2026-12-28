@@ -19,7 +19,7 @@
  * set inside the paragraph, so it is made of what a paragraph can hold: spans, never blocks,
  * or the page would not read back the way it was written.
  */
-import { BRAINSTORM_LINKS, LEGACY_JUMBLE_LINKS } from "../links";
+import { BRAINSTORM_LINKS, LEGACY_JUMBLE_LINKS, PAPER_LINK_ORIGIN } from "../links";
 
 /** A person as the paper shows them. */
 export interface PaperPerson {
@@ -175,6 +175,18 @@ function personFor(doc: Document, pubkey: string, person: PaperPerson | undefine
   const whole = el(doc, "span", PERSON);
   whole.append(link, button, sheet);
   return whole;
+}
+
+/**
+ * [faces] as anyone may see them: without how each person stands with the reader, and with a
+ * smaller copy the app at [origin] made of a picture asked of Brainstorm's own site instead.
+ */
+export function publicFaces(faces: PaperFaces, origin: string): PaperFaces {
+  const people = Object.entries(faces.people).map(([pubkey, { name, picture, about }]) => {
+    const src = picture.startsWith(`${origin}/`) ? PAPER_LINK_ORIGIN + picture.slice(origin.length) : picture;
+    return [pubkey, { name, picture: src, ...(about ? { about } : {}) }] as const;
+  });
+  return { authors: faces.authors, people: Object.fromEntries(people) };
 }
 
 /** Sets [faces] into [doc]'s stories. Idempotent. */

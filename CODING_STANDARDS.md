@@ -16,7 +16,16 @@ rules live in `eslint.config.js`.
 - **Store, not cache, for own writes.** A publish shows through the store
   (`publishToRelays` adds it). An optimistic flip before signing goes through a
   pending overlay (`lib/listEdits` is the pattern), never `setQueryData` on Nostr
-  data.
+  data. Tags are the one exception, in `hooks/useTags.ts` and `lib/catalogueReads.ts`,
+  until they move (ADR 0005).
+
+## Back (docs/agents/back-navigation.md)
+
+- **Every change of view has an answer to "and then Back?"** A tab is a step in the
+  address (`useUrlParam`), a sort or filter stays on the entry (`useEntryState`), what
+  covers the page closes (`useBackToClose`, or a shared dialog). A plain `useState` for
+  any of these is a finding; so is one that copies the address.
+- **An effect that navigates replaces.** Pushed, it is a page Back can't get past.
 
 ## Kinds and links
 

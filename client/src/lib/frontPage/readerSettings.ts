@@ -21,8 +21,10 @@ export const TOPICS_TAG = "topics";
 export const MASTHEAD_TAG = "masthead";
 /** The reader's own line under the paper's name: `["motto", line]`. */
 export const MOTTO_TAG = "motto";
-/** The look of the paper the reader publishes (./looks): `["look", id]`. */
+/** The look of the reader's paper, here and where it is published (./looks): `["look", id]`. */
 export const LOOK_TAG = "look";
+/** The voice of the reader's paper, when it isn't the one its look brings: `["voice", id]`. */
+export const VOICE_TAG = "voice";
 export type ListTag = typeof TEAMS_TAG | typeof TOPICS_TAG;
 
 /** How many a list holds. */
@@ -128,12 +130,12 @@ export function withObserverMotto(tags: TaskTags, line: string | null): TaskTags
   return putOne(tags, MOTTO_TAG, kept ? [MOTTO_TAG, kept] : null);
 }
 
-/** The looks a published paper can wear, as they are offered: the standing one first (./looks sets them). */
-export const LOOKS = ["newsprint", "airmail", "metro", "night-wire", "velvet", "funnies"] as const;
+/** The looks a paper can wear, as they are offered: the standing one first (./looks sets them). */
+export const LOOKS = ["brainstorm", "newsprint", "airmail", "metro", "night-wire", "velvet", "funnies"] as const;
 export type LookId = (typeof LOOKS)[number];
 export const STANDING_LOOK = LOOKS[0];
 
-/** The look of the paper the reader publishes; the standing one when they chose none, or one this app doesn't know. */
+/** The look of the reader's paper; the standing one when they chose none, or one this app doesn't know. */
 export function observerLook(tags: TaskTags): LookId {
   const value = firstTag(tags, LOOK_TAG)?.[1];
   return LOOKS.find((id) => id === value) ?? STANDING_LOOK;
@@ -143,6 +145,38 @@ export function observerLook(tags: TaskTags): LookId {
 export function withObserverLook(tags: TaskTags, look: LookId): TaskTags {
   if (observerLook(tags) === look) return tags;
   return putOne(tags, LOOK_TAG, look === STANDING_LOOK ? null : [LOOK_TAG, look]);
+}
+
+/** How a paper's stories are told (./voices has what the writer is given for each). */
+export const VOICES = ["plain", "letter", "notice", "programme", "sunday"] as const;
+export type VoiceId = (typeof VOICES)[number];
+
+/** The voice each look brings. To pair one differently, change its line. */
+export const LOOK_VOICE: Record<LookId, VoiceId> = {
+  brainstorm: "plain",
+  newsprint: "plain",
+  airmail: "letter",
+  metro: "notice",
+  "night-wire": "notice",
+  velvet: "programme",
+  funnies: "sunday",
+};
+
+const ownVoice = (tags: TaskTags): VoiceId | undefined => {
+  const value = firstTag(tags, VOICE_TAG)?.[1];
+  return VOICES.find((id) => id === value);
+};
+
+/** The voice the reader's next paper is written in: the one they keep, else the one their look brings. */
+export const observerVoice = (tags: TaskTags): VoiceId => ownVoice(tags) ?? LOOK_VOICE[observerLook(tags)];
+
+/** Whether the reader keeps the plain voice, whatever their look brings. */
+export const keepsPlainVoice = (tags: TaskTags): boolean => ownVoice(tags) === "plain";
+
+/** The plain voice kept, or not: then the look's voice is used. It stays kept when the look changes. */
+export function withPlainVoice(tags: TaskTags, keep: boolean): TaskTags {
+  if (keepsPlainVoice(tags) === keep) return tags;
+  return putOne(tags, VOICE_TAG, keep ? [VOICE_TAG, "plain"] : null);
 }
 
 // --- the outlets a reader follows --------------------------------------------------------

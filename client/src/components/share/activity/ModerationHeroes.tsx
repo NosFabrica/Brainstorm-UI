@@ -142,7 +142,7 @@ export function ReportHero({ event }: { event: ActivityEvent }) {
               className="w-full rounded-xl border border-dashed border-slate-200 px-3 py-2.5 text-left text-sm text-slate-500 transition-colors hover:border-slate-300 hover:text-brand-link dark:border-slate-700 dark:text-slate-400"
               data-testid="report-event-reveal"
             >
-              Reported as {report.reason} — show the post
+              Reported as {report.reason}. Show the post
             </button>
           ) : (
             <QuotedRef target={report.event} refs={refs} />

@@ -1,10 +1,12 @@
 import * as React from "react";
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog";
 
+import { closesOnBack } from "@/components/ui/overlay-root";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 
-const AlertDialog = AlertDialogPrimitive.Root;
+/** Back closes it, as Escape does (components/ui/overlay-root). */
+const AlertDialog = closesOnBack(AlertDialogPrimitive.Root);
 
 const AlertDialogTrigger = AlertDialogPrimitive.Trigger;
 

@@ -22,7 +22,7 @@ export function useRecalculateGrapeRank() {
       grapeRankQueued(queryClient, user?.pubkey, data);
       toast({
         title: "Recalculation started",
-        description: "Recalculating now — redirecting to your dashboard.",
+        description: "Taking you to your dashboard.",
         duration: 4000,
       });
       setTimeout(() => navigate("/dashboard"), 600);

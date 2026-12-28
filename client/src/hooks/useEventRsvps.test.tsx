@@ -7,11 +7,13 @@ const fetchMock = vi.fn<typeof fetchEventRsvps>(
 );
 vi.mock("@/services/search", () => ({ fetchEventRsvps: (addresses: string[]) => fetchMock(addresses) }));
 
+import { __resetAsks } from "@/lib/askOnce";
 import { RSVP_SETTLE_MS, useEventRsvps } from "./useEventRsvps";
 
 describe("useEventRsvps", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    __resetAsks();
     fetchMock.mockClear();
   });
   afterEach(() => {
@@ -74,5 +76,28 @@ describe("useEventRsvps", () => {
       resolveOld(new Map([["31923:old:1", { going: 9, faces: [], people: [] }]]));
     });
     expect(result.current.size).toBe(0);
+  });
+
+  it("shows what it found on the way back to the results, and asks only for the rest", async () => {
+    const settle = () => act(() => vi.advanceTimersByTimeAsync(RSVP_SETTLE_MS));
+    const first = renderHook(() => useEventRsvps(["31923:a:1", "31923:b:2"]));
+    await settle();
+    first.unmount();
+    const { result } = renderHook(() => useEventRsvps(["31923:a:1", "31923:b:2", "31923:c:3"]));
+    expect([...result.current.keys()]).toEqual(["31923:a:1", "31923:b:2"]);
+    await settle();
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([["31923:a:1", "31923:b:2"], ["31923:c:3"]]);
+    expect(result.current.size).toBe(3);
+  });
+
+  it("asks again on the way back when nothing came the first time", async () => {
+    fetchMock.mockResolvedValueOnce(new Map());
+    const first = renderHook(() => useEventRsvps(["31923:a:1"]));
+    await act(() => vi.advanceTimersByTimeAsync(RSVP_SETTLE_MS));
+    first.unmount();
+    await vi.advanceTimersByTimeAsync(31_000);
+    const { result } = renderHook(() => useEventRsvps(["31923:a:1"]));
+    await act(() => vi.advanceTimersByTimeAsync(RSVP_SETTLE_MS));
+    expect(result.current.size).toBe(1);
   });
 });

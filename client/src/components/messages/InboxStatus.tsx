@@ -62,7 +62,7 @@ export function InboxSetup() {
         <p className="text-center text-xs text-slate-500 dark:text-slate-400">
           Publishes your kind 10050 list and lets these relays sign you in. With no kind 10063 file server list yet,
           also publishes one ({ENCRYPTED_BLOSSOM_SERVERS.map((u) => u.replace(/^https?:\/\//, "")).join(", ")}) for the
-          files you send. Change any of it in Settings › Trust & Search.
+          files you send. Change any of it in Settings › Messages.
         </p>
       </Card>
     </div>
@@ -119,7 +119,7 @@ export function InboxNotices({ engine, state }: { engine: DmEngine | null; state
           onClick={() => refused.signer.forEach((url) => askRelayAuthAgain(url))}
           data-testid="dm-auth-ask-again"
         >
-          Rejected - Ask again
+          Ask again
         </Button>
       ),
     });
@@ -154,7 +154,7 @@ export function InboxNotices({ engine, state }: { engine: DmEngine | null; state
         state.paused === "cancelled"
           ? `Unlock to read ${state.queued} message${state.queued === 1 ? "" : "s"}.`
           : state.paused === "unreachable"
-            ? "Your signer didn't answer, so new messages are still sealed."
+            ? "Your signer didn't answer, so new messages can't be opened yet."
             : state.paused === "wrong-account"
               ? "Your signer is on a different profile than this account. Switch back to it, then try again."
               : state.paused === "failed"

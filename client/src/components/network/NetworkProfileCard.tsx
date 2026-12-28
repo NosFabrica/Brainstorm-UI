@@ -86,7 +86,7 @@ export const NetworkProfileCard = memo(function NetworkProfileCard({
     onPrefetchEnter,
     onPrefetchLeave,
   } = useNetworkCardActions();
-  const { viewMode, socialPending, socialListsLoading, pov } = useNetworkCardView();
+  const { viewMode, socialListsLoading, pov } = useNetworkCardView();
 
   const npub = nip19.npubEncode(pk);
   const displayNpub = npub.slice(0, 12) + "..." + npub.slice(-6);
@@ -135,9 +135,9 @@ export const NetworkProfileCard = memo(function NetworkProfileCard({
               className="max-w-[240px] border-slate-200 bg-white/95 p-2.5 text-slate-700 shadow-xl backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/95 dark:text-slate-200"
             >
               <p className="text-xs leading-relaxed">
-                {verifiedMuters} verified {verifiedMuters === 1 ? "user has" : "users have"} muted this account.
-                "Verified" is your trust preset's muter cutoff — change the preset in Settings and this number moves
-                with it.
+                {verifiedMuters} verified {verifiedMuters === 1 ? "user has" : "users have"} muted this account. Your
+                trust preset sets the cutoff for a verified muter, so changing the preset in Settings changes this
+                number.
               </p>
             </TooltipContent>
           </UITooltip>
@@ -159,8 +159,8 @@ export const NetworkProfileCard = memo(function NetworkProfileCard({
             >
               <p className="text-xs leading-relaxed">
                 {verifiedReporters} verified {verifiedReporters === 1 ? "user has" : "users have"} reported this
-                account. "Verified" is your trust preset's reporter cutoff — change the preset in Settings and this
-                number moves with it.
+                account. Your trust preset sets the cutoff for a verified reporter, so changing the preset in Settings
+                changes this number.
               </p>
             </TooltipContent>
           </UITooltip>
@@ -458,7 +458,7 @@ export const NetworkProfileCard = memo(function NetworkProfileCard({
                       <>
                         <button
                           type="button"
-                          disabled={cardActionPending !== null || socialPending}
+                          disabled={cardActionPending !== null}
                           onMouseEnter={() => isFollowingUser && setCardFollowHovered(true)}
                           onMouseLeave={() => setCardFollowHovered(false)}
                           onClick={(e) => {
@@ -502,7 +502,7 @@ export const NetworkProfileCard = memo(function NetworkProfileCard({
                         </button>
                         <button
                           type="button"
-                          disabled={cardActionPending !== null || socialPending}
+                          disabled={cardActionPending !== null}
                           onClick={(e) => {
                             e.stopPropagation();
                             setCardActionPending("mute");

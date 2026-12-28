@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/services/api";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
+import { refreshReaderScores } from "@/services/readerScores";
 import { presetFromBackend, presetToBackend, setActivePreset, type TrustPreset } from "@/services/trustThreshold";
 
 export const TRUST_PRESET_QUERY_BASE = "/user/graperank/preset";
@@ -48,6 +49,8 @@ export function invalidatePresetDrivenReads(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({
     predicate: (query) => PRESET_DRIVEN_QUERY_BASES.has(query.queryKey[0] as string) && !isHouseRead(query.queryKey),
   });
+  // Who counts as flagged moves with the preset: the reader's own signals are asked for again.
+  refreshReaderScores();
 }
 
 /**

@@ -14,6 +14,7 @@ import { autoSetupTasks } from "@/lib/assistantSetupAuto";
 import type { SelfMapStatus } from "@/lib/assistantTreasureMap";
 import type { MenuStatus } from "@/lib/dutyMenu";
 import { isNip85Activated } from "@/lib/nip85Activation";
+import { activationOf } from "@/lib/nip85Declaration";
 
 /**
  * The account-setup model behind every "Finish setting up your account"
@@ -157,16 +158,14 @@ export function useFinishSetup(): FinishSetupState {
     const followDone = followCount >= 1 || followVerdict === "has-follows";
     const followPending = signedIn && !followDone && followVerdict === "none";
 
-    // Brainstorm's Assistant has the duty, or this browser recorded that it does.
+    // One rule with the chat's account check. Missing signals count only once the relays have
+    // answered (`missing` defined), never on a guess.
+    const activation = signedIn ? activationOf(providerStatus, missing ?? [], locallyActivated) : undefined;
+    const scoresElsewhere = activation === "elsewhere";
+    const signalsPending = activation === "incomplete";
+    const missingSignals = signalsPending ? (missing ?? []) : [];
     const brainstormActive = locallyActivated || providerStatus === "brainstorm";
-    // Another Assistant has the rank duty: their choice, so the step is done —
-    // the same respect the automatic publish shows it (ensureBrainstormTrustAnchor).
-    const scoresElsewhere = signedIn && providerStatus === "other";
-    // Theirs, but short of a signal: the step comes back until they re-sign.
-    // Only once the relays have answered (`missing` defined), never on a guess.
-    const missingSignals = signedIn && brainstormActive && !scoresElsewhere ? (missing ?? []) : [];
-    const signalsPending = missingSignals.length > 0;
-    const activateDone = (brainstormActive && !signalsPending) || scoresElsewhere;
+    const activateDone = activation === "brainstorm" || scoresElsewhere;
     const activatePending = signedIn && !activateDone && providerStatus === "none";
     // Their Trusted Lists exist but the 10040 doesn't name them: an update,
     // flagged apart from the steps — only where Brainstorm's Assistant is theirs.

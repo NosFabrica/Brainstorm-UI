@@ -116,7 +116,8 @@ export function NowPlayingBar() {
     <div
       ref={ref}
       className={`fixed inset-x-0 z-40 border-t border-white/10 bg-slate-950 text-white ${leaving ? "np-drop" : "np-rise"}`}
-      style={{ bottom: "var(--bs-chrome-tabbar, 0px)" }}
+      // On the tab bar, and down in its place while that steps aside (lib/bottomChrome).
+      style={{ bottom: "calc(var(--bs-chrome-tabbar, 0px) - var(--bs-aside, 0px))" }}
       data-testid="now-playing-bar"
     >
       {current.cover && (

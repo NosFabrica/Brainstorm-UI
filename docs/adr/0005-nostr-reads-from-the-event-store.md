@@ -41,7 +41,8 @@ invalidates, rollbacks).
   `useIsSearchObserver` (is My-WoT search ready on the search relay?) is the same
   kind of probe but cached: it gates every search. A "yes" holds for the session
   (re-asked when the Account's 10040 changes), a "no" is re-asked every minute.
-- **Tags (deferred).** `hooks/useTags.ts` still wraps relay reads in react-query
+- **Tags (deferred).** `hooks/useTags.ts`, with the catalogue read it hands to
+  `lib/catalogueReads.ts` (2026-12-24), still wraps relay reads in react-query
   (its `no-restricted-syntax` is off in `eslint.config.js`). Its reads already
   merge store-held events (`services/tags/read.ts` `withLocal`), so our own tags
   show; what remains is optimistic patching with rollback (vote, apply, comment,
@@ -53,7 +54,12 @@ invalidates, rollbacks).
   headers, and, for the catalogue and a tag's notes, paging through the whole
   assertion history. Moving it is splitting each of those ten fetchers into store
   filters and a pure derivation, and their mutations into store writes; the
-  catalogue may stay a cached query when the rest moves.
+  catalogue may stay a cached query when the rest moves. That query's answer
+  (derived rows, no events) is also kept on the device (`lib/keptCatalogue`,
+  2026-12-24): the answer on the next visit while its walk is under half an hour
+  old, shown while the walk runs again after that, filed by reader, observer and
+  tag relays, a week at most, and dropped whenever the query cache is cleared for
+  an Account.
 - **`onRecover`** invalidates every query when the API comes back. With relay reads
   out of react-query that is correct by construction; the tag queries it also
   re-asks are harmless.
@@ -64,7 +70,8 @@ invalidates, rollbacks).
 pinned by `lib/relayReadLint.test.ts`:
 
 - **No relay fetcher called in a react-query `queryFn`**, anywhere under
-  `client/src` but `hooks/useTags.ts`. It sees a fetcher the `queryFn` names;
+  `client/src` but `hooks/useTags.ts` (and `lib/catalogueReads.ts`, whose walk is
+  handed to it, so the rule sees nothing there). It sees a fetcher the `queryFn` names;
   a wrapper written in the same file is not one it knows.
 - **In `components/` and `hooks/`, a relay fetcher is called only as a store
   read's ask**: inside the callback handed to `useStoreEvents`,
@@ -99,9 +106,13 @@ only shrinks:
   keystroke. A NIP-50 search is no store filter, and a stream is not a one-shot
   ask.
 - **Tags** (7 files), with `hooks/useTags.ts` below.
-- **One-shot reads in an effect** (17 files): RSVPs, a listing's similar ones,
-  vouch replies, endorsements, a client link, a kind's specs and the like. Each
-  becomes a store read with its answer.
+- **One-shot reads in an effect** (11 files): endorsements, a client link, an
+  artist's catalogue and the like. Each becomes a store read with its answer.
+
+Moved on 2026-12-24, through `useAskedAnswer` (`useStoreEvents`' `answer`, for one
+derived from the events): who is going to an event, on its page and in results, a
+listing's similar ones, replies to vouches, a kind's specs and a designation's
+footprint. Each was asked again on every return to its page.
 
 Moved on 2026-11-26: the git item and repo pages' statuses, comment counts,
 activity, counts, forks and announcement (`hooks/useRepoAsks`,

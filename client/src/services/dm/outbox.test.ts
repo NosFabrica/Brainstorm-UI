@@ -96,6 +96,29 @@ describe("Outbox", () => {
     expect(t.kept.map((m) => m.id)).toEqual([result.message!.id]);
   });
 
+  it("shows the message sending while their inbox is looked up", async () => {
+    const t = setup();
+    let found!: (relays: string[]) => void;
+    t.deps.loadInbox = () =>
+      new Promise((resolve) => (found = (relays) => resolve({ relays, found: relays.length > 0 })));
+    const shown = () => t.core.store.room(t.room)?.messages.map((m) => m.outgoing?.status) ?? [];
+
+    const sent = t.outbox.send(t.room, "hi");
+    expect(shown()).toEqual(["sending"]);
+    expect(t.published).toHaveLength(0);
+    found([ANAS]);
+    expect((await sent).ok).toBe(true);
+    expect(shown()).toEqual(["sent"]);
+
+    // No inbox after all: the bubble goes, and nothing is left to retry.
+    const refused = t.outbox.send(t.room, "again");
+    expect(shown()).toEqual(["sent", "sending"]);
+    found([]);
+    expect(await refused).toMatchObject({ ok: false, missing: [t.ana.pubkey] });
+    expect(shown()).toEqual(["sent"]);
+    expect(await t.outbox.seal()).toBeUndefined();
+  });
+
   it("refuses what it can't send", async () => {
     const t = setup({ inboxes: {} });
     expect(await t.outbox.send(t.room, "  ")).toEqual({ ok: false, error: "Nothing to send" });

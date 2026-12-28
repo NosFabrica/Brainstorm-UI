@@ -52,7 +52,7 @@ type PipelineNode = {
 const PIPELINE: PipelineNode[] = [
   { key: "query", step: "Input", label: "Query", sub: "You type a name", icon: Search },
   { key: "index", step: "01", label: "Index", sub: "Vespa", icon: Database },
-  { key: "match", step: "02", label: "Retrieve", sub: "Match profiles", icon: ListFilter },
+  { key: "match", step: "02", label: "Match", sub: "Find profiles", icon: ListFilter },
   { key: "verify", step: "03", label: "Verify", sub: "GrapeRank", icon: ShieldCheck },
   { key: "rank", step: "04", label: "Rank", sub: "Order by trust", icon: ArrowUpDown },
   { key: "results", step: "Output", label: "Results", sub: "Real people", icon: BrainLogoIcon },
@@ -73,33 +73,27 @@ const STAGES: Stage[] = [
     icon: Database,
     body: (
       <>
-        Brainstorm continuously indexes millions of profiles — and counting — so they can be searched the instant you
-        start typing.
+        Brainstorm keeps an index of millions of profiles and adds to it all the time, so results can show up as you
+        type.
       </>
     ),
-    detail: "Powered by Vespa · typo-tolerant full-text search, ranked by trust",
+    detail: "Vespa · typo-tolerant full-text search",
   },
   {
     num: "02",
-    title: "Retrieve & Match",
+    title: "Match",
     icon: ListFilter,
     body: (
-      <>
-        Every query is matched against each profile's name, bio, identifier, and website to surface the closest
-        candidates.
-      </>
+      <>What you typed is compared with each profile's name, bio, identifier and website to find the closest ones.</>
     ),
-    detail: "Instant matching across name · bio · identifier · website",
+    detail: "Name · bio · identifier · website",
   },
   {
     num: "03",
     title: "Verify",
     icon: ShieldCheck,
     body: (
-      <>
-        Organic community signals — follows, mutes, and reports — separate legitimate accounts from spam, bots, and
-        impersonators before they ever reach your screen.
-      </>
+      <>We use follows, mutes and reports from the community to filter out fake accounts before you see any results.</>
     ),
     detail: "GrapeRank · 0–100 verification score",
   },
@@ -109,19 +103,19 @@ const STAGES: Stage[] = [
     icon: ArrowUpDown,
     body: (
       <>
-        Verified candidates are ordered by trust — either from the NosFabrica "house" point of view or your own
-        personalized Web of Trust.
+        What's left is sorted by trust, in Brainstorm's view by default, or in your own if you've signed in and switched
+        to it.
       </>
     ),
-    detail: "House POV (default) or My POV (personalized)",
+    detail: "Brainstorm (default) or My perspective",
   },
 ];
 
 const METRICS: { value: string; label: string }[] = [
-  { value: "Millions", label: "Profiles indexed & growing" },
+  { value: "Millions", label: "Profiles in the index" },
   { value: "Full-text", label: "Typo-tolerant, ranked by trust" },
   { value: "0–100", label: "Community verification score" },
-  { value: "0 = ignored", label: "Unverified accounts carry no weight" },
+  { value: "0 = ignored", label: "Unverified accounts don't count" },
 ];
 
 const POWERED_BY: { name: string; note: string; href: string }[] = [
@@ -231,13 +225,13 @@ export default function HowSearchWorksPage() {
           {/* Editorial hero */}
           <PageHeader
             size="hero"
-            kicker="Under the hood"
+            kicker="How search works"
             title={
               <>
                 How Brainstorm finds the <span className="text-brand-link">real people</span>.
               </>
             }
-            subtitle="Search is only half the job. The harder part is telling legitimate accounts apart from the spam, bots, and impersonators. Here's the pipeline that does both — from query to verified results."
+            subtitle="How we match what you type, and how we tell real accounts from bots and impersonators."
             testId="section-hsw-header"
           />
 
@@ -251,7 +245,7 @@ export default function HowSearchWorksPage() {
               <div className="relative min-h-[220px] bg-slate-950 sm:min-h-[280px] md:order-2 md:min-h-[340px]">
                 <img
                   src={trustedRecommendationImg}
-                  alt="Two friends sharing a trusted recommendation over coffee"
+                  alt="Two friends talking over coffee"
                   loading="lazy"
                   className="absolute inset-0 h-full w-full object-cover"
                   data-testid="section-hsw-plain-image"
@@ -272,17 +266,11 @@ export default function HowSearchWorksPage() {
                 </div>
                 <div className="space-y-4">
                   <p className="text-lg leading-relaxed text-slate-700 dark:text-slate-200">
-                    Imagine you've just moved to a new town and you need a good coffee shop. You wouldn't trust a random
-                    flyer stapled to a pole — you'd ask the friends you trust where they go. Brainstorm works the same
-                    way.
+                    When you search, Brainstorm checks which accounts are followed by the people you trust, and by your
+                    wider community. Those come up first.
                   </p>
                   <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-                    When you search, it quietly checks what the people you (and your wider community) already trust have
-                    to say about each result. Real accounts that those people vouch for rise to the top. Bots, scammers,
-                    and impersonators that no one trusts get pushed aside — no matter how many of them there are.
-                  </p>
-                  <p className="text-[15px] leading-relaxed text-slate-500 dark:text-slate-400">
-                    That's the whole idea. Everything below is just a closer look at how it happens under the hood.
+                    Bots and scammers that nobody trusts get pushed aside, however many of them there are.
                   </p>
                 </div>
               </div>
@@ -372,8 +360,8 @@ export default function HowSearchWorksPage() {
             <p className="mb-6 max-w-2xl text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
               Every profile starts unverified at{" "}
               <span className="font-semibold text-slate-800 dark:text-slate-200">0</span> and can climb to{" "}
-              <span className="font-semibold text-slate-800 dark:text-slate-200">100</span>. Only signals from
-              already-verified accounts count — which is what makes the system resistant to manipulation.
+              <span className="font-semibold text-slate-800 dark:text-slate-200">100</span>. Only signals from accounts
+              that are already verified count, so a crowd of new accounts can't push a score up.
             </p>
             <div className="max-w-2xl space-y-5">
               <TrustSignal
@@ -393,7 +381,7 @@ export default function HowSearchWorksPage() {
               <TrustSignal
                 icon={Ban}
                 tone="off"
-                title="An unverified account (score 0) acts"
+                title="An unverified account (score 0) does any of these"
                 effect="Ignored"
                 fill={4}
               />
@@ -403,8 +391,8 @@ export default function HowSearchWorksPage() {
               data-testid="callout-spambots"
             >
               <p className="text-[15px] font-medium leading-relaxed text-[#0A0E18] dark:text-slate-100">
-                So it doesn't matter how many spambots are spun up — a thousand, a million. Without social proof from
-                verified accounts, every one of them carries zero weight.
+                A million spambots can follow an account and its score won't change, as long as no verified account
+                follows the bots.
               </p>
             </div>
 
@@ -418,7 +406,7 @@ export default function HowSearchWorksPage() {
               aria-controls="hsw-mechanics-panel"
             >
               <ChevronDown className={`h-4 w-4 transition-transform ${showMechanics ? "rotate-180" : ""}`} />
-              {showMechanics ? "Hide the details" : "Dig deeper into the mechanics"}
+              {showMechanics ? "Hide the details" : "Show the details"}
             </button>
             {showMechanics && (
               <div
@@ -427,10 +415,7 @@ export default function HowSearchWorksPage() {
                 data-testid="panel-mechanics"
               >
                 <p className="text-[14px] leading-relaxed text-slate-600 dark:text-slate-300">
-                  Brainstorm harnesses organic signals from your community to distinguish "legitimate" nostr accounts
-                  from spam, impersonators, bots, and other bad actors seeking to weasel their way onto the screen in
-                  front of your eyes. Currently we rely upon follows, mutes, and reports, processed using a method
-                  called{" "}
+                  For now we use three signals from your community: follows, mutes and reports. A method called{" "}
                   <a
                     href="https://github.com/NosFabrica"
                     target="_blank"
@@ -441,16 +426,15 @@ export default function HowSearchWorksPage() {
                     GrapeRank
                     <ExternalLink className="h-3 w-3" />
                   </a>{" "}
-                  to come up with a verification score between 0 and 100.
+                  turns them into a verification score between 0 and 100.
                 </p>
                 <p className="text-[14px] leading-relaxed text-slate-600 dark:text-slate-300">
-                  When one profile (whose score is above 0) follows another, that profile's score gets a bump up,
-                  leveling out at the max score of 100. Mutes and reports push a score down. But have no fear: if an
-                  unverified account follows, mutes, or reports someone, that action is completely ignored by virtue of
-                  having a verification score of 0.
+                  When one profile (whose score is above 0) follows another, that profile's score gets a bump, up to a
+                  maximum of 100. Mutes and reports push a score down. If an unverified account follows, mutes or
+                  reports someone, we ignore it, because its own score is 0.
                 </p>
                 <p className="text-[14px] leading-relaxed text-slate-600 dark:text-slate-300">
-                  Search itself is powered by{" "}
+                  Search itself runs on{" "}
                   <a
                     href="https://vespa.ai/"
                     target="_blank"
@@ -461,7 +445,7 @@ export default function HowSearchWorksPage() {
                     Vespa
                     <ExternalLink className="h-3 w-3" />
                   </a>
-                  , a lightning-fast, open-source search engine providing instant, typo-tolerant full-text search.
+                  , an open-source search engine that does full-text search and puts up with typos.
                 </p>
               </div>
             )}
@@ -506,9 +490,9 @@ export default function HowSearchWorksPage() {
                 Keep reading
               </p>
               <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Curious how your point of view affects what you see?
+                Choose whose view you search through
               </p>
-              <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">See How Personalization Works</p>
+              <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">How personalization works</p>
             </div>
             <ArrowRight className="h-5 w-5 shrink-0 text-brand-accent transition-transform group-hover:translate-x-1" />
           </button>

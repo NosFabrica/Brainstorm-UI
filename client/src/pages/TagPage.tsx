@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { useRoute, useLocation, Redirect, Link } from "wouter";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { useGoBack } from "@/hooks/useGoBack";
@@ -59,8 +60,8 @@ function useTagMeta(name: string, count: number, active: boolean) {
     const title = `${name} · Brainstorm`;
     const desc =
       count > 0
-        ? `${count} ${count === 1 ? "person" : "people"} the network says are ${name}, on Brainstorm.`
-        : `People the network says are ${name}, on Brainstorm.`;
+        ? `${count} ${count === 1 ? "person" : "people"} tagged ${name} on Brainstorm.`
+        : `People tagged ${name} on Brainstorm.`;
     const prevTitle = document.title;
     document.title = title;
     const set = (sel: string, attr: string, val: string) => {
@@ -93,10 +94,10 @@ export default function TagPage() {
   const [, params] = useRoute("/tags/:author/:slug");
   useLocation();
   const goBack = useGoBack();
-  const [sort, setSort] = useState<CarrierSort>("vouched");
-  const [hideSelfDeclared, setHideSelfDeclared] = useState(false);
-  const [hideContested, setHideContested] = useState(false);
-  const [showDisputed, setShowDisputed] = useState(false);
+  const [sort, setSort] = useEntryState<CarrierSort>("tag.sort", "vouched");
+  const [hideSelfDeclared, setHideSelfDeclared] = useEntryState("tag.hideSelfDeclared", false);
+  const [hideContested, setHideContested] = useEntryState("tag.hideContested", false);
+  const [showDisputed, setShowDisputed] = useEntryState("tag.showDisputed", false);
   const rawAuthor = params?.author;
   const slug = params?.slug;
   const { pov: scorePov } = useScorePov();
@@ -257,7 +258,7 @@ export default function TagPage() {
             detailQuery.data?.tag.description ? (
               <LinkedText text={detailQuery.data.tag.description} />
             ) : (
-              `${forPostsOnly ? "Content" : "People"} the network says this describes.`
+              `${forPostsOnly ? "Content" : "People"} with this tag.`
             )
           }
           testId="tag-header"
@@ -437,7 +438,7 @@ export default function TagPage() {
                     icon={TagIcon}
                     compact
                     title="Can't load this tag right now"
-                    description="The connection didn't come back. Reload in a moment and it should be here."
+                    description="We couldn't reach the relays. Reload in a moment to try again."
                   />
                 </div>
               ) : (

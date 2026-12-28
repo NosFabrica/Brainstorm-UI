@@ -4,6 +4,7 @@ import { scoreAge } from "@/lib/scoreAge";
 import { useEffect, useState, useRef, useMemo } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { PageHeader } from "@/components/PageHeader";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useTrustPresetSync } from "@/hooks/useTrustPresetSync";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -11,6 +12,7 @@ import { queryClient } from "@/lib/queryClient";
 import { FollowToCalculateCard } from "@/components/FollowToCalculateCard";
 import { AlertsBanner } from "@/components/dashboard/AlertsBanner";
 import { SetupProgressCard } from "@/components/dashboard/SetupProgressCard";
+import { SavedSearches } from "@/components/dashboard/SavedSearches";
 import { TaggedYouModule } from "@/components/dashboard/TaggedYouModule";
 import { ClientShelf } from "@/components/dashboard/ClientShelf";
 import { DashboardFeed } from "@/components/dashboard/DashboardFeed";
@@ -65,6 +67,7 @@ import { needsActivationPrompt } from "@/components/ActivateBrainstormPanel";
 import { dashboardPrompt } from "@/lib/dashboardPrompt";
 
 import { identityHas } from "@/accounts/display";
+import { FEATURES } from "@/config/featureFlags";
 import { accountKey } from "@/lib/accountStorage";
 import { hasOwnScores, markOwnScores } from "@/lib/ownScores";
 import { pageWidth } from "@/lib/pageWidth";
@@ -116,6 +119,7 @@ export default function DashboardPage() {
   const user = useActiveAccountDisplay();
   const [recalcConfirmOpen, setRecalcConfirmOpen] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  useBackToClose(showShortcuts, () => setShowShortcuts(false));
   // The page is a feed, so it has no search box of its own: the header's is the
   // one, where it sits on every other page, in reach however deep the feed goes.
   // "/" puts the cursor in it (nothing does on arrival: a cursor in a box would
@@ -202,8 +206,8 @@ export default function DashboardPage() {
     onSuccess: ({ name }) => {
       setFirstPublishDone(); // the cache write collapses the prompt
       toast({
-        title: `${name} is live on Nostr!`,
-        description: "Speaking your scores to compatible Nostr apps.",
+        title: `${name} is live on Nostr`,
+        description: "It publishes your scores for compatible Nostr apps.",
         action: (
           <ToastAction altText="Customize your assistant" onClick={() => navigate("/settings?tab=assistants")}>
             Customize
@@ -254,7 +258,7 @@ export default function DashboardPage() {
       toast({
         title: hadPrev ? "Refreshing your scores" : "Calculating your network",
         description: hadPrev
-          ? "Your scores are being recalculated — results will update shortly."
+          ? "The new ones will show up shortly."
           : "We're scoring your network for the first time. You can keep exploring while it runs.",
         duration: 5000,
       });
@@ -485,7 +489,9 @@ export default function DashboardPage() {
   if (!user || isAuthRedirecting()) return null;
 
   const isRecalculating = !calcDone && hadPreviousScores && !grapeRankQuery.isLoading;
-  const isCalculationComplete = calcDone || isRecalculating;
+  // Known on this device without asking: the feed and alerts of someone scored before
+  // don't wait for the calculation's status to arrive.
+  const isCalculationComplete = calcDone || hadPreviousScores;
 
   // "Welcome back" is a lie to someone who signed up 30 seconds ago, and the
   // displayName fallback invented "Traveler" for exactly the people least likely
@@ -570,8 +576,8 @@ export default function DashboardPage() {
         // and re-raises the prompt we're dismissing.
         setNip85ModalOpen(false);
         toast({
-          title: "Brainstorm activated!",
-          description: "Your scores are now available across the nostr ecosystem.",
+          title: "Brainstorm activated",
+          description: "Other Nostr apps can now find your scores.",
         });
       }}
     />
@@ -856,8 +862,8 @@ export default function DashboardPage() {
                       className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300"
                       data-testid="text-confirm-recalculate-dashboard-desc"
                     >
-                      This re-runs your full network trust calculation. It typically takes about 5 minutes and your
-                      current scores will be replaced with updated results.
+                      This re-runs your full network trust calculation. It usually takes about 5 minutes, and the new
+                      scores replace your current ones.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter className="mt-5 gap-2 sm:gap-2">
@@ -930,7 +936,7 @@ export default function DashboardPage() {
                 <div className="min-w-0">
                   <div className="text-[15px] font-bold text-slate-900 dark:text-slate-100">Building your network</div>
                   <div className="text-[13px] text-slate-500 dark:text-slate-400">
-                    You're all set — your scores are calculating. This can take a few minutes.
+                    Your scores are calculating. This can take a few minutes.
                   </div>
                 </div>
               </div>
@@ -992,6 +998,9 @@ export default function DashboardPage() {
               ever tell you — self-hides when there's nothing new. */}
           <TaggedYouModule />
 
+          {/* What the reader asked to keep an eye on, over what everyone they follow is saying. */}
+          {FEATURES.savedSearches && <SavedSearches />}
+
           {/* The circle the reader already chose (1 hop), with discovery beside
               it, not ahead of it: long-form from accounts two-plus hops out that
               the graph vouches for is a row over the feed on a wide screen and a
@@ -1021,7 +1030,7 @@ export default function DashboardPage() {
               >
                 <h3 className="mb-4 flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-slate-100">
                   <Keyboard className="h-5 w-5 text-brand-primary dark:text-brand-link" />
-                  Keyboard Shortcuts
+                  Keyboard shortcuts
                 </h3>
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">

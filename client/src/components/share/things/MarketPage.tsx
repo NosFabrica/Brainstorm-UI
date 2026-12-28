@@ -65,7 +65,7 @@ export function MarketHero({ event, thing, detail }: { event: PageEvent; thing: 
         )}
         {detail.demo && (
           <Chip size="sm" tone="warning">
-            Demo network — play money
+            Demo network · play money
           </Chip>
         )}
         {detail.category && <span className="text-xs text-slate-500 dark:text-slate-400">{detail.category}</span>}
@@ -198,7 +198,7 @@ export function BallotHero({ thing, detail }: { thing: Thing; detail: Detail<"ba
           {detail.answers.length ? (
             <FactRows rows={detail.answers.map((a) => [a.question, a.answer])} />
           ) : (
-            <SectionNote>This ballot carries no answers we can read.</SectionNote>
+            <SectionNote>We can&apos;t read any answers on this ballot.</SectionNote>
           )}
         </InfoBox>
       </div>

@@ -18,7 +18,7 @@ export function TechnicalViewCard() {
   const change = (next: boolean) => setTechnicalView(next);
   return (
     <Card className="overflow-hidden" data-testid="card-technical-view">
-      <div className="flex items-start gap-3 border-b border-border bg-slate-50 px-5 py-4 dark:bg-slate-900">
+      <div className="flex items-start gap-3 border-b border-border px-5 py-4">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-100 bg-white shadow-sm ring-1 ring-slate-100 dark:border-slate-800/60 dark:bg-slate-900 dark:ring-slate-800/60">
           <Tags className="h-4 w-4 text-brand-deep" />
         </div>
@@ -31,8 +31,8 @@ export function TechnicalViewCard() {
             Technical view
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            For power users: what each result is, which relay served it, and the query as it went out. Off, the app
-            looks as it does for everyone.
+            Shows the technical details behind each result. When this is off, the app looks the same as it does for
+            everyone else.
           </p>
         </div>
       </div>
@@ -42,8 +42,8 @@ export function TechnicalViewCard() {
             Technical view
           </label>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Kind and number on every card, the relay an event came from, the query as sent, an event&rsquo;s ids on its
-            page. On this device, while you are signed in.
+            Adds the kind and number to every card, the relay an event came from, the query as sent, and an
+            event&rsquo;s ids on its page. Applies on this device while you are signed in.
           </p>
         </div>
         <Switch

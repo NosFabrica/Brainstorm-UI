@@ -6,6 +6,7 @@ import {
   chatRequest,
   editionHeader,
   extractDocument,
+  isWholePage,
   parseStreamLine,
   rankModels,
   readCompletion,
@@ -41,7 +42,7 @@ describe("the prompt", () => {
     );
   });
 
-  it("is the brief, then the light-only house stylesheet for reference, as Amethyst sends it", () => {
+  it("is the brief, then the light-only house stylesheet for reference", () => {
     const prompt = systemPrompt();
     expect(prompt).toBe(
       `\n${brief}\n\n## The house stylesheet\n\nFor reference: the app puts this into your page's \`<style id="house">\`. Do not copy it.\n\n\`\`\`css\n${HOUSE_CSS_FOR_WRITER}\n\`\`\``,
@@ -151,6 +152,16 @@ describe("the answer", () => {
     expect(extractDocument("Here is your paper:\n<!DOCTYPE html><html></html>\nEnjoy!")).toBe(
       "<!DOCTYPE html><html></html>",
     );
+  });
+
+  it("knows a page that reaches its end from one that stops partway, or isn't a page", () => {
+    expect(isWholePage("<!doctype html><html><body><p>x</p></body></html>")).toBe(true);
+    // HTML lets either closing tag be left out; a page cut short has neither.
+    expect(isWholePage("<!doctype html><body><p>x</p></BODY >")).toBe(true);
+    expect(isWholePage("<html><p>x</p></html>")).toBe(true);
+    expect(isWholePage("<!doctype html><html><body><p>The ferry sai")).toBe(false);
+    expect(isWholePage("I can't write this page.")).toBe(false);
+    expect(isWholePage("")).toBe(false);
   });
 });
 
@@ -264,6 +275,21 @@ describe("the reader's own name, topics and teams in the edition's header", () =
     expect(plain).not.toMatch(/reader wrote/);
   });
 
+  it("a paper in a voice announces its motto every time, so the next one can keep it", () => {
+    const paper = (motto: string | null) => ({ masthead: "The Purple Gazette", motto, sections: [] });
+    const first = editionHeader("Vitor", null, { ...emptyContext(), paper: paper(null), voice: "letter" });
+    expect(first).toContain("has no motto yet: write one");
+    const later = editionHeader("Vitor", null, { ...emptyContext(), paper: paper("Dear reader"), voice: "letter" });
+    expect(later).toContain("Motto: Dear reader\nAnnounce the motto you print");
+    // The reader's own line is never announced, and the usual wording's header is as it was.
+    const own = { ...emptyContext(), paper: paper(null), voice: "letter" as const, readerMotto: "Mine" };
+    expect(editionHeader("Vitor", null, own)).not.toMatch(/no motto yet|Announce the motto/);
+    for (const voice of [undefined, "plain" as const]) {
+      const header = editionHeader("Vitor", null, { ...emptyContext(), paper: paper(null), voice });
+      expect(header).toBe("Masthead: The Purple Gazette\nReader: Vitor");
+    }
+  });
+
   it("keeps the standing name, and says nothing more, when the reader named none", () => {
     const standing = { masthead: "The Evening Relay", motto: null, sections: [] };
     const header = editionHeader("Vitor", null, { ...emptyContext(), paper: standing });
@@ -288,6 +314,9 @@ describe("the reader's own name, topics and teams in the edition's header", () =
     expect(header).toContain("Quiet today, leave out: Space");
     expect(header).toMatch(/a band headed "Your topics"/);
     expect(header).toMatch(/a box headed "Your teams"/);
+    // The lead opens the page; what the reader asked to watch comes after the news.
+    expect(header).toContain("below the day's news");
+    expect(header).not.toMatch(/high on the page/);
     expect(header).toMatch(/never give a fixture, a score, a result or a date that is not in a post/);
     // The search matches words, not meanings: a person called Chelsea is not the club.
     expect(header).toContain(
@@ -329,6 +358,15 @@ describe("the reader's own name, topics and teams in the edition's header", () =
     );
   });
 
+  it("tells the writer whose picture may stand with the lead, when there are pictures", () => {
+    const line =
+      "The lead's picture comes from a post the lead itself cites, set under its headline; with none, the lead runs without one.";
+    const bare = corpusWith(undefined);
+    const art = [{ id: "art-1", eventId: "a".repeat(64) }] as unknown as Corpus["art"];
+    expect(editionHeader("Vitor", null, emptyContext(), { ...bare, art })).toContain(line);
+    expect(editionHeader("Vitor", null, emptyContext(), { ...bare, art: [] })).not.toContain("The lead's picture");
+  });
+
   it("asks only for what there is: no box without a team's posts, nothing at all on a quiet day", () => {
     const topicsOnly = editionHeader("Vitor", null, emptyContext(), corpusWith([{ interest: MUSIC, events: [post] }]));
     expect(topicsOnly).toMatch(/a band headed "Your topics"/);
@@ -356,5 +394,7 @@ describe("the reader's own name, topics and teams in the edition's header", () =
     expect(at(THIN_DAY).split("\n")).toContain(THIN_DAY_LINE);
     expect(at(THIN_DAY + 1)).not.toContain(THIN_DAY_LINE);
     expect(editionHeader("Vitor", null, emptyContext())).not.toContain(THIN_DAY_LINE);
+    // It stands on its own: it names nothing the brief would have to say too.
+    expect(THIN_DAY_LINE).not.toContain("the brief");
   });
 });

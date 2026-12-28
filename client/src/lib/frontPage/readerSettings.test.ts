@@ -3,13 +3,16 @@ import { readTask, setParam, type TaskTags } from "@/lib/scheduledTasks";
 import { observerUnderstands } from "./observerSchedule";
 import {
   LIST_MOST,
+  LOOKS,
   NAME_MAX,
+  keepsPlainVoice,
   observerList,
   observerLook,
   observerMasthead,
   observerMotto,
   OUTLET_NAME_MAX,
   observerOutlets,
+  observerVoice,
   siteOf,
   oneLine,
   privateSections,
@@ -18,6 +21,7 @@ import {
   withObserverMasthead,
   withObserverMotto,
   withObserverOutlets,
+  withPlainVoice,
   withPrivateSections,
 } from "./readerSettings";
 
@@ -33,22 +37,49 @@ describe("a reader's own teams, topics and paper name, as plain tags on the sche
     expect(oneLine("   ", 60)).toBe("");
   });
 
-  it("the look of the published paper is one private tag, and newsprint, the standing one, is none", () => {
-    expect(observerLook(base)).toBe("newsprint");
+  it("the look of the paper is one private tag, and Brainstorm's, the standing one, is none", () => {
+    expect(observerLook(base)).toBe("brainstorm");
     const metro = withObserverLook(base, "metro");
     expect(metro).toEqual({ public: [], private: [["task", "observer"], ["paused"], ["look", "metro"]] });
     expect(observerLook(metro)).toBe("metro");
     expect(withObserverLook(metro, "velvet").private).toContainEqual(["look", "velvet"]);
-    expect(withObserverLook(metro, "newsprint")).toEqual(base);
+    expect(withObserverLook(metro, "brainstorm")).toEqual(base);
+    // Newsprint was the standing look before: it is written down now, so it stays the reader's choice.
+    expect(withObserverLook(base, "newsprint").private).toContainEqual(["look", "newsprint"]);
+    expect(observerLook(withObserverLook(base, "newsprint"))).toBe("newsprint");
     // It says nothing about how the task runs, so every printer still runs it.
     expect(observerUnderstands(readTask(metro))).toBe(true);
   });
 
-  it("a look this app doesn't know prints as newsprint, and is kept until the reader picks another", () => {
+  it("a look this app doesn't know prints in Brainstorm's, and is kept until the reader picks another", () => {
     const later: TaskTags = { public: [], private: [...base.private, ["look", "hologram"]] };
-    expect(observerLook(later)).toBe("newsprint");
-    expect(withObserverLook(later, "newsprint")).toBe(later);
+    expect(observerLook(later)).toBe("brainstorm");
+    expect(withObserverLook(later, "brainstorm")).toBe(later);
     expect(withObserverLook(later, "funnies").private).toEqual([...base.private, ["look", "funnies"]]);
+  });
+
+  it("a look brings its voice, unless the reader keeps the plain one, which outlasts a change of look", () => {
+    expect(observerVoice(base)).toBe("plain");
+    const airmail = withObserverLook(base, "airmail");
+    expect(observerVoice(airmail)).toBe("letter");
+    expect(keepsPlainVoice(airmail)).toBe(false);
+    expect(LOOKS.map((look) => observerVoice(withObserverLook(base, look)))).toEqual([
+      "plain",
+      "plain",
+      "letter",
+      "notice",
+      "notice",
+      "programme",
+      "sunday",
+    ]);
+    const kept = withPlainVoice(airmail, true);
+    expect(kept.private).toContainEqual(["voice", "plain"]);
+    expect(observerVoice(withObserverLook(kept, "funnies"))).toBe("plain");
+    expect(withPlainVoice(kept, false)).toEqual(airmail);
+    expect(withPlainVoice(airmail, false)).toBe(airmail);
+    // A voice this app doesn't know is the look's own, and it says nothing about how the task runs.
+    expect(observerVoice({ public: [], private: [...airmail.private, ["voice", "sonnet"]] })).toBe("letter");
+    expect(observerUnderstands(readTask(kept))).toBe(true);
   });
 
   it("a list is written to the private side as one tag, and reads back", () => {

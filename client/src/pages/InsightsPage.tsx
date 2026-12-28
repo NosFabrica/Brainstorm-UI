@@ -13,7 +13,7 @@ import { useTierGranularity } from "@/hooks/useTierGranularity";
 import { rungFor } from "@/lib/trustLadder";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { DeferredSessionNotice } from "@/components/DeferredSession";
-import { useSelfOverview, useSelfHistory, useSelfStats } from "@/hooks/useSelf";
+import { useSelfFlaggedCount, useSelfOverview, useSelfHistory, useSelfStats } from "@/hooks/useSelf";
 import { logout } from "@/accounts/login-flow";
 import { startScoringOrThrow } from "@/services/trustAnchor";
 import { ScoringStartAlert } from "@/components/ScoringStartAlert";
@@ -102,6 +102,7 @@ export default function InsightsPage() {
   const pubkey = user?.pubkey;
 
   const overviewQuery = useSelfOverview(pubkey);
+  const flaggedCount = useSelfFlaggedCount(pubkey);
   const statsQuery = useSelfStats(pubkey);
   const historyQuery = useSelfHistory(pubkey);
   // THIS page is the one people open to watch a run they just triggered, and
@@ -222,7 +223,7 @@ export default function InsightsPage() {
           </h1>
         </div>
         <p className="mb-6 text-sm text-slate-500 dark:text-slate-400">
-          Your plan, your calculations, and how Brainstorm sees you.
+          Your plan, your calculations and your score from Brainstorm.
         </p>
 
         {/* Plan first: it sets the frame for everything under it. "Recalculated
@@ -434,7 +435,8 @@ export default function InsightsPage() {
               className="text-sm font-bold text-slate-800 dark:text-slate-200"
               style={{ fontFamily: "var(--font-display)" }}
             >
-              How Brainstorm sees you
+              {" "}
+              Your score from Brainstorm{" "}
             </span>
           </div>
           <div className="mb-3 flex items-center gap-3 rounded-lg border border-brand-accent/20 bg-brand-accent/[0.06] px-3 py-2.5">
@@ -455,7 +457,8 @@ export default function InsightsPage() {
                   of trust computes a different number for you. Saying so is also
                   the product thesis, not a caveat. */}
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Brainstorm's own perspective — everyone computes their own number for you from their own network.
+                This is Brainstorm's own perspective. Other people may see a different number, worked out from their own
+                network.
               </p>
             </div>
           </div>
@@ -465,7 +468,7 @@ export default function InsightsPage() {
             <Stat label="Reported by" value={(counts.reported_by ?? 0).toLocaleString()} />
             <Stat label="Muted by" value={(counts.muted_by ?? 0).toLocaleString()} />
             <Stat label="You report" value={(counts.reporting ?? 0).toLocaleString()} />
-            <Stat label="Flagged in network" value={(overview?.flagged_count ?? 0).toLocaleString()} />
+            <Stat label="Flagged in network" value={flaggedCount?.toLocaleString() ?? "—"} />
           </div>
         </Card>
 
@@ -473,14 +476,14 @@ export default function InsightsPage() {
         <Card className="rounded-xl border border-brand-accent/25 bg-brand-accent/[0.06] p-4">
           <p className="mb-1 text-sm font-semibold text-slate-900 dark:text-slate-100">How your number is computed</p>
           <p className="text-[13px] leading-relaxed text-[#0A0E18] dark:text-slate-100">
-            It's built only from what already-verified accounts do — their follows, mutes, and reports — so bots and
-            brand-new accounts carry no weight. That's what makes it resistant to manipulation.{" "}
+            It comes only from who already-verified accounts follow, mute and report. Bots and brand-new accounts don't
+            count, which makes it harder to manipulate.{" "}
             <button
               type="button"
               onClick={() => navigate("/how-search-works")}
               className="inline-flex items-center gap-0.5 font-semibold text-brand-link hover:underline"
             >
-              Learn more <ArrowRight className="h-3 w-3" />
+              How search works <ArrowRight className="h-3 w-3" />
             </button>
           </p>
         </Card>

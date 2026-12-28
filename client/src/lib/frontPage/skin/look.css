@@ -1,7 +1,7 @@
-/* How a paper looks inside Brainstorm. Set over house.css by `dressPaper` (../skin.ts), on the
- * copy the reader's frame shows and on no other: the edition that is saved, downloaded and
- * published is the validated one, in the house look every other printer and reader shares.
- * A page that loses this block is exactly that edition.
+/* Brainstorm's own look, the standing one. Set over house.css by `dressPaper` (../skin.ts) on the
+ * copy the reader's frame shows, and by `wearLook` (../looks.ts) on the one they publish: the
+ * edition that is saved and downloaded is the validated one, in the house look every other
+ * printer and reader shares. A page that loses this block is exactly that edition.
  *
  * The look is the News and Other Stuff fork's (of NosFabrica/the-nostr-observer, MIT, see
  * ../LICENSE.observer): its `reference/living.css` and `reference/brands/brainstorm/brand.css`,
@@ -19,7 +19,7 @@
  *
  * THEMES: light on bare :root, dark under [data-theme="dark"], which `dressPaper` stamps from
  * the app's own theme. Never the device's setting: the frame sits inside the app, and a dark
- * paper in a light app (or the reverse) would be a hole in the page.
+ * paper in a light app (or the reverse) would be a hole in the page. A published paper is light.
  *
  * It fetches nothing: no address anywhere in it (skin.test.ts holds it to that). The fonts
  * arrive as files carried in the page, set in a block before this one.
@@ -139,7 +139,7 @@ figcaption .credit {
 
 .sheet > .masthead {
   position: relative;
-  padding: 16px 0 14px;
+  padding: 12px 0 9px;
   border-top: 0;
   border-bottom: 3px solid var(--ink);
   text-align: left;
@@ -155,7 +155,7 @@ figcaption .credit {
 }
 .masthead h1 {
   font-weight: 900;
-  font-size: clamp(2.3rem, 6.2vw, 5.1rem);
+  font-size: clamp(2rem, 4.8vw, 3.5rem);
   line-height: 0.95;
   letter-spacing: -0.018em;
   text-transform: none;
@@ -169,9 +169,9 @@ figcaption .credit {
   color: inherit;
 }
 .masthead .motto {
-  margin-top: 9px;
+  margin-top: 5px;
   font-family: var(--body);
-  font-size: 1.06rem;
+  font-size: 0.98rem;
   letter-spacing: 0.005em;
   text-transform: none;
   color: var(--ink-2);
@@ -187,7 +187,17 @@ figcaption .credit {
     padding: 12px 0 10px;
   }
   .masthead .motto {
-    font-size: 0.98rem;
+    font-size: 0.94rem;
+  }
+  /* A line to each of the three, all from the nameplate's left edge. */
+  .sheet > .folio {
+    justify-content: flex-start;
+  }
+  .sheet > .folio > :nth-child(n) {
+    text-align: left;
+  }
+  .sheet > .folio > :nth-child(3)::before {
+    content: none;
   }
 }
 /* Stacked on a narrow phone, the dateline keeps the nameplate's left edge: house.css
@@ -290,6 +300,12 @@ blockquote::before {
 :root[lang] .col.span-12 .story p:not(.kicker):not(.byline):not(.dek):not(.note) {
   text-align: justify;
 }
+/* A lead set in two columns (../layout.css) has narrow ones. */
+@media (min-width: 1001px) {
+  :root[lang] .fold:not(.flowed) > .col.span-8 > .story:has(> .lead-head) > p:not(.kicker):not(.byline):not(.dek) {
+    text-align: start;
+  }
+}
 
 /* --- inside today: the section bar -------------------------------------- */
 /* One row under the nameplate at every width: the sections slide sideways, never wrap. It
@@ -303,8 +319,8 @@ blockquote::before {
   border-top: 1px solid var(--ink);
   border-bottom: 1px solid var(--ink);
   font-family: var(--mono);
-  font-size: 0.66rem;
-  letter-spacing: 0.12em;
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   overflow-x: auto;
   overflow-y: hidden;
@@ -332,6 +348,16 @@ blockquote::before {
   padding-left: 0;
   border-left: 0;
 }
+/* A laptop has no finger to slide the row with: there it takes a second line before it is cut off. */
+@media (min-width: 721px) {
+  .bs-sections {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .bs-sections a {
+    padding: 8px 8px;
+  }
+}
 /* Under a pointer only: on a touch screen a tapped name would stay lit. */
 @media (hover: hover) {
   .bs-sections a:hover {
@@ -357,7 +383,9 @@ blockquote::before {
     margin-right: -15px;
     padding: 0 15px;
     background: var(--paper);
-    font-size: 0.62rem;
+    font-size: 0.7rem;
+    /* There is more to the right: the last name in sight fades. */
+    mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent);
   }
   .bs-sections a {
     display: flex;
@@ -413,12 +441,11 @@ blockquote::before {
   transition: filter 0.2s ease;
 }
 .bs-face-name {
-  font-family: var(--mono);
-  font-size: 0.56rem;
+  font-family: var(--brand);
+  font-size: 0.7rem;
   font-weight: 500;
-  line-height: 1.3;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
   text-indent: 0;
   color: var(--ink-3);
   overflow-wrap: anywhere;
@@ -505,7 +532,7 @@ button.bs-face:focus-visible {
 }
 .bs-about-standing {
   font-family: var(--mono);
-  font-size: 0.6rem;
+  font-size: 0.7rem;
   font-weight: 500;
   line-height: 1.4;
   letter-spacing: 0.06em;
@@ -525,7 +552,7 @@ button.bs-face:focus-visible {
 }
 .bs-about-go {
   font-family: var(--mono);
-  font-size: 0.6rem;
+  font-size: 0.7rem;
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -625,7 +652,7 @@ button.bs-face:focus-visible {
   font-size: 1.2rem;
 }
 .bs-sheet .bs-about-standing {
-  font-size: 0.66rem;
+  font-size: 0.7rem;
 }
 .bs-sheet .bs-about-words {
   font-size: 0.95rem;

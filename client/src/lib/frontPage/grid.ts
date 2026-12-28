@@ -6,7 +6,7 @@
  * so the rule is put in, beside the house stylesheet: before the writer's own restyle and any
  * look, so either can still say otherwise.
  *
- * Not in house.css: that sheet is the writer's prompt, the same bytes as Amethyst's, and a
+ * Not in house.css: that sheet is the writer's prompt, and a
  * paper printed before this carries its own copy of it. Set when a paper is printed, read and
  * published, so a paper printed before this is set right too.
  */
@@ -61,6 +61,3 @@ export function setGrid(doc: Document): boolean {
   else doc.head.append(style);
   return true;
 }
-
-/** Whether `html` might set a column across a width at all: the cheap test before a parse. */
-export const mightSpan = (html: string) => /\bspan-\d/.test(html);

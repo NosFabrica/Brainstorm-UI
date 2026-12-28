@@ -87,7 +87,7 @@ function FieldList({ cells }: { cells: FieldCells }) {
             {cell.value == null ? (
               cell.missing ? (
                 <Chip tone="warning" icon={TriangleAlert} size="sm">
-                  Missing — the list requires it
+                  Missing (the list requires it)
                 </Chip>
               ) : (
                 <span className="text-slate-400">—</span>

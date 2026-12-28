@@ -64,9 +64,7 @@ export function StatLensToggle({ value, onChange }: { value: StatLens; onChange:
       onClick={() => onChange(value === "verified" ? "all" : "verified")}
       className="inline-flex items-center gap-1 text-[11px] text-slate-400 transition-colors hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
       title={
-        value === "verified"
-          ? "Show all counts, including bots the network filters out"
-          : "Show only network-verified counts"
+        value === "verified" ? "Show all counts, including unverified accounts" : "Show only network-verified counts"
       }
       data-testid="stat-lens-toggle"
       data-mode={value}

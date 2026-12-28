@@ -21,9 +21,9 @@ type SaveState = "idle" | "saving" | "success" | "error";
 
 // Editable fields look like normal inputs; in view mode they read as flat values.
 const inputEditCls =
-  "w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-[15px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 shadow-sm focus:border-brand-accent focus:outline-none focus:ring-2 focus:ring-brand-accent/30 transition disabled:opacity-60";
+  "w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-base lg:text-[15px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 shadow-sm focus:border-brand-accent focus:outline-none focus:ring-2 focus:ring-brand-accent/30 transition disabled:opacity-60";
 const inputViewCls =
-  "w-full rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 px-3.5 py-2.5 text-[15px] text-slate-700 dark:text-slate-200 placeholder:text-slate-300 dark:placeholder:text-slate-600 transition cursor-default focus:outline-none";
+  "w-full rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 px-3.5 py-2.5 text-base lg:text-[15px] text-slate-700 dark:text-slate-200 placeholder:text-slate-300 dark:placeholder:text-slate-600 transition cursor-default focus:outline-none";
 
 /**
  * Reusable editor for the user's own Nostr profile (kind 0). The single source of
@@ -435,7 +435,7 @@ export function ProfileEditForm({ onSaved, submitLabel = "Save profile" }: Profi
               >
                 Lightning address
                 <InfoHint label="About Lightning address">
-                  Lets people send you tips — looks like you@wallet.com. Optional.
+                  An address like you@wallet.com that lets people send you tips. Optional.
                 </InfoHint>
                 <span className="text-xs font-normal text-slate-400 dark:text-slate-500">Optional</span>
               </label>
@@ -499,7 +499,7 @@ export function ProfileEditForm({ onSaved, submitLabel = "Save profile" }: Profi
             {showLinked && (
               <div className="space-y-2.5 border-t border-slate-100 px-3.5 py-3 dark:border-slate-800/60">
                 <p className="text-xs leading-snug text-slate-400 dark:text-slate-500">
-                  Link your other profiles — shown as icons on your public profile. Proofs are optional.
+                  Link your other profiles. They show as icons on your public profile. Proofs are optional.
                 </p>
                 {identities.length === 0 && !editing && (
                   <p className="text-xs text-slate-400 dark:text-slate-500">No linked accounts yet.</p>
@@ -552,7 +552,7 @@ export function ProfileEditForm({ onSaved, submitLabel = "Save profile" }: Profi
                         type="text"
                         value={row.proof}
                         onChange={(e) => updateIdentity(i, "proof", e.target.value)}
-                        placeholder="Proof link — optional"
+                        placeholder="Proof link (optional)"
                         className="w-full rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-500 transition placeholder:text-slate-300 focus:border-brand-accent focus:outline-none focus:ring-2 focus:ring-brand-accent/20 dark:border-slate-800/60 dark:bg-slate-900 dark:text-slate-400 dark:placeholder:text-slate-600"
                         data-testid={`input-linked-proof-${i}`}
                       />

@@ -26,14 +26,13 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Chip } from "@/components/ui/chip";
 import { publishInboxRelays } from "@/services/dm";
+import { ToggleRow, useDeviceNotifications } from "@/components/settings/deviceNotifications";
 import { FileServersSection } from "@/components/settings/FileServersSection";
 import { DM_RELAY_LIST_KIND, MAX_INBOX_RELAYS, SUGGESTED_INBOX_RELAYS, parseDmRelays } from "@/lib/dm/inboxRelays";
 import { TIMER_CHOICES, setNotifyPrefs, updateDmPrefs, type DmNotifyPrefs, type DmReach } from "@/lib/dm/prefs";
-import { Switch } from "@/components/ui/switch";
 import { playChime } from "@/lib/chime";
 import { dedupeRelays } from "@/lib/relayRouting";
 import { cn } from "@/lib/utils";
-import { isInstalledApp, isInstalledPhoneApp } from "@/lib/installedApp";
 import { useReplaceableListDraft } from "@/hooks/useReplaceableListDraft";
 import { ListDraftNotice } from "@/components/settings/ListDraftNotice";
 
@@ -45,84 +44,30 @@ const REACH: { value: DmReach; label: string; hint: string }[] = [
 
 const host = (url: string) => url.replace(/^wss?:\/\//, "").replace(/\/$/, "");
 
-function permissionNow(): NotificationPermission | "unsupported" {
-  return typeof Notification === "undefined" ? "unsupported" : Notification.permission;
-}
-
-function ToggleRow({
-  id,
-  label,
-  hint,
-  checked,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  hint?: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-4">
-      <label htmlFor={id} className="min-w-0">
-        <span className="block text-sm font-medium">{label}</span>
-        {hint && <span className="text-xs text-slate-500 dark:text-slate-400">{hint}</span>}
-      </label>
-      <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} data-testid={id} />
-    </div>
-  );
-}
-
 function NotificationSettings({ pubkey, notify }: { pubkey: string; notify: DmNotifyPrefs }) {
-  const [permission, setPermission] = useState(permissionNow);
-  // Installed, there is no tab to keep open. On a phone the system also pauses the app
-  // soon after it leaves the screen, so "while it's open" is the promise; a desktop's
-  // installed app runs on, and its permission still lives in the browser's site settings.
-  const [installed] = useState(isInstalledApp);
-  const [onPhone] = useState(isInstalledPhoneApp);
-  const desktopOn = notify.desktop && permission === "granted";
-  const setDesktop = async (on: boolean) => {
-    if (!on) return setNotifyPrefs(pubkey, { desktop: false });
-    if (permission === "unsupported") return;
-    const result = permission === "granted" ? "granted" : await Notification.requestPermission();
-    setPermission(result);
-    setNotifyPrefs(pubkey, { desktop: result === "granted" });
-  };
+  const { granted, refused, ask, label, whenOpen, hint } = useDeviceNotifications();
+  const desktopOn = notify.desktop && granted;
+  const setDesktop = async (on: boolean) => setNotifyPrefs(pubkey, { desktop: on && (await ask()) });
   return (
     <section className="flex flex-col gap-3">
       <div>
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Notifications</h3>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          {onPhone
-            ? "While the app is open — your phone pauses it soon after you switch away."
-            : installed
-              ? "While the app is open."
-              : "While Brainstorm is open in a tab."}{" "}
-          Muted chats, and requests below your trust threshold, stay quiet.
+          {whenOpen} You won't be notified about muted chats, or requests below your trust threshold.
         </p>
       </div>
       <ToggleRow
         id="dm-notify-desktop"
-        label={installed ? "Notifications" : "Browser notifications"}
-        hint={
-          permission === "denied"
-            ? onPhone
-              ? "Blocked in your phone's notification settings for this app."
-              : "Blocked in your browser's site settings."
-            : permission === "unsupported"
-              ? "This browser doesn't offer them."
-              : undefined
-        }
+        label={label}
+        hint={hint}
         checked={desktopOn}
-        disabled={permission === "denied" || permission === "unsupported"}
+        disabled={refused}
         onChange={(on) => void setDesktop(on)}
       />
       <ToggleRow
         id="dm-notify-preview"
         label="Show message text"
-        hint="Off: only who wrote. Requests never show their text."
+        hint="When this is off, you only see who wrote. Requests never show their text."
         checked={notify.preview}
         disabled={!desktopOn}
         onChange={(on) => setNotifyPrefs(pubkey, { preview: on })}
@@ -222,7 +167,7 @@ export function MessagesSettingsCard() {
 
   return (
     <Card className="overflow-hidden" data-testid="card-messages-settings" id="messages-section">
-      <div className="flex items-start gap-3 border-b border-border bg-slate-50 px-5 py-4 dark:bg-slate-900">
+      <div className="flex items-start gap-3 border-b border-border px-5 py-4">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-100 bg-white shadow-sm ring-1 ring-slate-100 dark:border-slate-800/60 dark:bg-slate-900 dark:ring-slate-800/60">
           <MessageCircle className="h-4 w-4 text-brand-deep" />
         </div>
@@ -231,7 +176,7 @@ export function MessagesSettingsCard() {
             Private messages
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            End-to-end encrypted (NIP-17). Relays can't see who you talk to or when — unless you sign in to someone's
+            End-to-end encrypted (NIP-17). Relays can't see who you talk to or when, unless you sign in to someone's
             inbox relay to deliver to it.
           </p>
         </div>
@@ -244,8 +189,8 @@ export function MessagesSettingsCard() {
               Message servers <span className="font-normal text-slate-400">· inbox relays</span>
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              Everyone who messages you sends to these, and only these. Pick one to {MAX_INBOX_RELAYS} that ask you to
-              log in before handing out messages. Published as your kind 10050 list.
+              Messages to you go only to these relays. Pick one to {MAX_INBOX_RELAYS}. On those that don't ask you to
+              log in, anyone can see that you get messages, but not what they say. Published as your kind 10050 list.
             </p>
           </div>
           {list.status !== "ready" ? (
@@ -253,7 +198,9 @@ export function MessagesSettingsCard() {
           ) : (
             <ul className="flex flex-col divide-y divide-border rounded-xl border border-border">
               {relays.length === 0 && (
-                <li className="px-3 py-2.5 text-xs text-slate-500">None yet — nobody can send you private messages.</li>
+                <li className="px-3 py-2.5 text-xs text-slate-500">
+                  None yet, so nobody can send you private messages.
+                </li>
               )}
               {relays.map((url) => (
                 <li key={url} className="flex items-center gap-2.5 px-3 py-2" data-testid={`dm-server-${host(url)}`}>
@@ -310,7 +257,7 @@ export function MessagesSettingsCard() {
               onChange={(e) => setAdding(e.target.value)}
               placeholder="wss://"
               aria-label="Relay address"
-              className="font-mono text-xs"
+              className="h-auto min-h-9 font-mono md:text-base lg:text-xs"
             />
             <Button type="submit" variant="outline" disabled={!adding.trim() || !list.canEdit}>
               <Plus className="mr-1 h-4 w-4" /> Add
@@ -342,14 +289,14 @@ export function MessagesSettingsCard() {
           {relays.length > MAX_INBOX_RELAYS && (
             <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              Senders use the first {MAX_INBOX_RELAYS}. Fewer relays also means fewer places your metadata sits.
+              Senders use the first {MAX_INBOX_RELAYS}. With fewer relays, fewer places can see your metadata.
             </p>
           )}
           {!relays.length && !dirty && list.canEdit && (
             <button
               type="button"
               onClick={() => list.edit(SUGGESTED_INBOX_RELAYS)}
-              className="self-start text-xs font-semibold text-brand-link hover:underline"
+              className="inline-flex min-h-9 items-center self-start text-xs font-semibold text-brand-link hover:underline"
             >
               Use suggested relays
             </button>
@@ -406,7 +353,7 @@ export function MessagesSettingsCard() {
             <ToggleRow
               id="dm-link-previews"
               label="Link previews"
-              hint="Fetched by Brainstorm's own server, which doesn't log them, and pictures through our image proxy — the linked site never sees you. Never for requests."
+              hint="Brainstorm's own server fetches these and doesn't log them. Pictures load through our image proxy, so the linked site never sees you. Requests don't get previews."
               checked={prefs.linkPreviews}
               onChange={(on) => updateDmPrefs(pubkey, (p) => ({ ...p, linkPreviews: on }))}
             />

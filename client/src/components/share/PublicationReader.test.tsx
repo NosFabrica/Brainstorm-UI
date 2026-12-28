@@ -119,6 +119,11 @@ const ALL = [
 const asked: string[] = [];
 const coord = (e: Ev) => `${e.kind}:${e.pubkey}:${e.tags[0][1]}`;
 
+// Offline: tag reads look the house observer up as they start.
+vi.mock("@/services/trustSource", async (original) => ({
+  ...(await original<typeof import("@/services/trustSource")>()),
+  resolveHouseObserver: async () => null,
+}));
 vi.mock("@/services/nostr", async () => ({
   ...(await import("@/test/fakeNostr")).nostrReadDefaults,
   fetchAddressableEvents: async (refs: { kind: number; pubkey: string; identifier: string }[]) =>

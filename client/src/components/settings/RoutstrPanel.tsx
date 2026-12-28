@@ -9,6 +9,7 @@
  * schedule show.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useBackSteps } from "@/hooks/useBackToClose";
 import { Link } from "wouter";
 import {
   AlertTriangle,
@@ -166,6 +167,7 @@ export function RoutstrPanel({
   const [view, setView] = useState<View>({ at: "nodes" });
   const back = () =>
     setView((v) => (v.at === "nodes" ? v : v.at === "node" ? { at: "nodes" } : { at: "node", node: v.node }));
+  useBackSteps(view.at === "nodes" ? 0 : view.at === "node" ? 1 : 2, back);
 
   return (
     <div className="flex flex-col gap-3" data-testid="routstr-panel">
@@ -454,7 +456,7 @@ function NodeDetail({ node, onBuy, onPaste }: { node: RoutstrNode; onBuy: () => 
         {node.about && <p className="text-sm text-muted-foreground">{node.about}</p>}
         {info.status === "ready" && info.value && !verified && !node.typed && (
           <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="routstr-unverified">
-            Its own key isn&apos;t the one that announced it: the name and description above may not be the node&apos;s.
+            A different key announced this node, so the name and description above may not be the node&apos;s.
           </p>
         )}
         {notNode && (
@@ -510,7 +512,7 @@ function NodeDetail({ node, onBuy, onPaste }: { node: RoutstrNode; onBuy: () => 
         )}
         {list.length > 0 && (
           <p className="px-0.5 text-[11px] text-muted-foreground">
-            &ldquo;Needs&rdquo; is what the node holds back per request: your balance must cover it.
+            &ldquo;Needs&rdquo; is the amount the node reserves for each request. Your balance has to cover it.
           </p>
         )}
       </div>
@@ -726,7 +728,7 @@ export function BuyKey({
           />
           {token.trim() && !parsedToken && <p className="text-xs text-red-600 dark:text-red-400">Not a Cashu token.</p>}
           <p className="text-xs text-muted-foreground">
-            A token from a mint the node doesn&apos;t use may come back with change. You keep it.
+            If the node doesn&apos;t use your token&apos;s mint, you may get change back, which is yours to keep.
           </p>
           <Button
             onClick={() => void redeem()}
@@ -817,7 +819,7 @@ export function InvoiceStep({ id, onDone }: { id: string; onDone: () => void }) 
           <>
             <AlertTriangle className="h-8 w-8 text-amber-600 dark:text-amber-400" />
             <p className="text-sm text-foreground">
-              The invoice expired, and a day later the node still had no payment for it.
+              The invoice expired. We checked for a day, and the node had no payment for it.
             </p>
           </>
         ) : (
@@ -874,9 +876,9 @@ export function InvoiceStep({ id, onDone }: { id: string; onDone: () => void }) 
             <Loader2 className="h-3.5 w-3.5 animate-spin" /> Paid. Waiting for the node…
           </span>
         ) : state === "reconciling" ? (
-          "The node is checking this payment. Your key arrives once it has."
+          "The node is checking this payment. You'll get your key when it's done."
         ) : state === "expired" ? (
-          "Expired. Paid from another wallet near the end, it may still settle: this is checked for a day."
+          "This invoice expired. If you paid it from another wallet just before that, it may still go through. We'll keep checking for a day."
         ) : (
           <span className="inline-flex items-center gap-1.5">
             <Loader2 className="h-3.5 w-3.5 animate-spin" /> Waiting for payment
@@ -906,7 +908,7 @@ export function InvoiceStep({ id, onDone }: { id: string; onDone: () => void }) 
         </Button>
       </div>
       <p className="text-center text-[11px] text-muted-foreground">
-        Safe to close: this device keeps the invoice and picks it up when you&apos;re back.
+        You can close this. This device keeps the invoice and checks it again when you come back.
       </p>
     </div>
   );
@@ -973,7 +975,7 @@ function PasteKey({
           <ShieldAlert className="h-4 w-4" />
           <AlertDescription className="flex flex-col gap-2">
             <span>
-              That&apos;s a Cashu token, not a key. It&apos;s money: saved as a key, anyone who can read your keys could
+              That&apos;s a Cashu token, which is money. If you save it as a key, anyone who can read your keys could
               spend it.
             </span>
             <Button size="sm" className="self-start" onClick={() => onCashu(token)} data-testid="routstr-paste-convert">
@@ -1166,8 +1168,8 @@ function PendingRow({ record }: { record: PendingPurchase }) {
             <AlertDialogTitle>Forget this invoice?</AlertDialogTitle>
             <AlertDialogDescription>
               {state === "ended"
-                ? `${record.paidHere ? "Your wallet said it paid this invoice" : "Your wallet was asked to pay this invoice"}, but ${where} says it expired and has no key for it. Forgotten, this device keeps nothing of it: copy the invoice first if you want to ask ${where}'s operator, as proof of payment.`
-                : "Only if you didn't pay it. Paid, the key would be lost with it."}
+                ? `${record.paidHere ? "Your wallet said it paid this invoice" : "Your wallet was asked to pay this invoice"}, but ${where} says it expired and has no key for it. If you forget it, this device deletes its copy. If you want to ask ${where}'s operator about it, copy the invoice first as proof of payment.`
+                : "Only do this if you didn't pay it. If you did pay, you would lose the key too."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1253,7 +1255,7 @@ export function RoutstrRemoveWarning({ entry }: { entry: AgentKey }) {
       setError(
         err instanceof RoutstrError
           ? err.message
-          : "No answer from the node. Try again: it hands back the same token if it already refunded.",
+          : "No answer from the node. Try again. If it already refunded you, it sends the same token.",
       );
     } finally {
       setStep("warn");
@@ -1266,8 +1268,8 @@ export function RoutstrRemoveWarning({ entry }: { entry: AgentKey }) {
     >
       <p className="text-foreground">
         {sats !== null
-          ? `It still holds ${formatSats(sats)} at ${where}. Removed, they're lost with it: refund them first.`
-          : `It may still hold sats at ${where}. Removed, they're lost with it.`}
+          ? `It still holds ${formatSats(sats)} at ${where}. If you remove the key you lose them, so refund them first.`
+          : `It may still hold sats at ${where}. If you remove the key, you lose them.`}
       </p>
       {step === "confirm" && sats !== null ? (
         <div className="flex flex-wrap items-center gap-2">

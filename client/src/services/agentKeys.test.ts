@@ -27,7 +27,11 @@ vi.mock("@/lib/relayRouting", async (original) => ({
 }));
 
 vi.mock("@/lib/relayPool", () => ({
-  pool: { publish: (...args: unknown[]) => publish(...args), request: () => EMPTY },
+  pool: {
+    // One relay at a time, as publishToRelays sends it; what `publish` answers is that relay's answer.
+    relay: (url: string) => ({ publish: async (event: unknown) => (await publish([url], event))[0] }),
+    request: () => EMPTY,
+  },
 }));
 
 vi.mock("@/accounts/signing", async (original) => ({
@@ -67,6 +71,8 @@ function earlier(privateTags: string[][], extraTags: string[][] = []) {
 
 const published = () =>
   publish.mock.calls[0][1] as { kind: number; tags: string[][]; content: string; created_at: number };
+/** How many events went out, each to every relay. */
+const eventsOut = () => new Set(publish.mock.calls.map(([, event]) => (event as { id: string }).id)).size;
 const decrypted = () => JSON.parse(nip44.decrypt(published().content, toSelf)) as string[][];
 
 let service: typeof import("./agentKeys");
@@ -276,7 +282,7 @@ describe("edits run one at a time, as the account that asked (audit, 2026-11-13)
     release();
     expect((await first).success).toBe(true);
     expect(await second).toMatchObject({ success: false, notActive: true });
-    expect(publish).toHaveBeenCalledTimes(1);
+    expect(eventsOut()).toBe(1);
   });
 
   it("an edit that never settles (a signer that never answers) gives up at its deadline: the next one runs", async () => {
@@ -289,7 +295,7 @@ describe("edits run one at a time, as the account that asked (audit, 2026-11-13)
       await vi.advanceTimersByTimeAsync(service.EDIT_DEADLINE_MS + 1);
       expect(await stuck).toMatchObject({ success: false });
       expect((await next).success).toBe(true);
-      expect(publish).toHaveBeenCalledTimes(1);
+      expect(eventsOut()).toBe(1);
     } finally {
       vi.useRealTimers();
     }

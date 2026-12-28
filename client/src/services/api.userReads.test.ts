@@ -49,7 +49,16 @@ describe("public read endpoints send no threshold", () => {
 
     const url = requestedUrl(fetchMock);
     expect(url.pathname).toBe(`/user/${PK}/overview`);
-    expect(url.search).toBe("");
+    // Counting the flagged reads a whole neighbourhood: only who shows the number asks for it.
+    expect(url.search).toBe("?include_flagged_count=false");
+  });
+
+  it("getUserOverview counts the flagged only when asked", async () => {
+    const fetchMock = mockFetch();
+
+    await apiClient.getUserOverview(PK, { flaggedCount: true });
+
+    expect(requestedUrl(fetchMock).search).toBe("");
   });
 
   it("getUserStats sends no threshold and no tier bands", async () => {

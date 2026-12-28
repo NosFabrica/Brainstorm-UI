@@ -88,6 +88,16 @@ describe("SchedulingCard", () => {
     expect(screen.queryByTestId(`policy-support-${DAILY.id}`)).toBeNull();
   });
 
+  it("marks the policies that include score tuning", async () => {
+    vi.spyOn(apiClient, "getSchedulingPolicies").mockResolvedValue([{ ...WEEKLY, score_tuning_included: true }, DAILY]);
+
+    renderWithProviders(<SchedulingCard active />);
+
+    await screen.findByText("Weekly");
+    expect(screen.getByTestId(`policy-tuning-${WEEKLY.id}`)).toHaveTextContent("Tuning");
+    expect(screen.queryByTestId(`policy-tuning-${DAILY.id}`)).toBeNull();
+  });
+
   it("renders the schedule interval human-readable", async () => {
     vi.spyOn(apiClient, "getSchedulingPolicies").mockResolvedValue([WEEKLY, DAILY]);
 

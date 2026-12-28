@@ -7,6 +7,8 @@
  * Matched to Amethyst's `commons/.../frontpage/FrontPageEdition.kt`.
  */
 import { browserTimeZone, isValidTimeZone, zoneOffset } from "@/lib/scheduledTasks";
+import type { VoiceId } from "./readerSettings";
+import { writtenIn } from "./voices";
 import type { Forecast } from "./weather";
 
 /** The paper's house name: its masthead until an edition announces another (`standingPaper`). */
@@ -68,6 +70,8 @@ export class EditionClock {
     readonly zoneId: string,
     /** The zone's offset from UTC at an instant, in seconds. */
     private readonly offsetAt: (epochSec: number) => number,
+    /** Whether times are written "7:47 a.m." rather than "07:47". */
+    private readonly twelveHour = false,
   ) {}
 
   static readonly UTC = new EditionClock("UTC", () => 0);
@@ -89,6 +93,21 @@ export class EditionClock {
     return EditionClock.of(scheduleZone) ?? EditionClock.of(browserTimeZone()) ?? EditionClock.UTC;
   }
 
+  /**
+   * This clock, writing times as a paper in `language` prints them: "12:41 p.m." in English
+   * (or when no language is known), as the brief asks, "12:41" in any other. The writer copies
+   * a time; asked to turn "12:41" into the brief's form, it printed "12:41 a.m.".
+   */
+  writing(language: string | null): EditionClock {
+    return new EditionClock(this.zoneId, this.offsetAt, language === null || /^en\b/i.test(language.trim()));
+  }
+
+  /** The clock of the zone named `zoneId`, when this browser knows it, writing times as this one does. */
+  elsewhere(zoneId: string | null | undefined): EditionClock | null {
+    const there = EditionClock.of(zoneId);
+    return there && new EditionClock(there.zoneId, there.offsetAt, this.twelveHour);
+  }
+
   private wall(epochSec: number) {
     return epochSec + this.offsetAt(epochSec);
   }
@@ -103,13 +122,15 @@ export class EditionClock {
     return dayKey(civil(this.wall(epochSec)));
   }
 
-  /** "07:47", on the 24-hour clock. */
+  /** "07:47", on the 24-hour clock; "7:47 a.m." when it is `writing` English. */
   time(epochSec: number): string {
     const seconds = ((this.wall(epochSec) % 86_400) + 86_400) % 86_400;
-    return `${two(Math.floor(seconds / 3_600))}:${two(Math.floor((seconds % 3_600) / 60))}`;
+    const hour = Math.floor(seconds / 3_600);
+    const minute = two(Math.floor((seconds % 3_600) / 60));
+    return this.twelveHour ? `${hour % 12 || 12}:${minute} ${hour < 12 ? "a.m." : "p.m."}` : `${two(hour)}:${minute}`;
   }
 
-  /** "2026-11-13 07:47": a post's time in the digest. */
+  /** "2026-11-13 07:47", or "2026-11-13 7:47 a.m.": a post's time in the digest. */
   stamp(epochSec: number): string {
     return `${this.day(epochSec)} ${this.time(epochSec)}`;
   }
@@ -158,6 +179,8 @@ export interface EditionContext {
    * another. Brainstorm's own: Amethyst's print doesn't read the tag yet.
    */
   readerMasthead?: string | null;
+  /** The voice the paper is written in (./voices); none is plain. The app notes it on the page. */
+  voice?: VoiceId;
   /** The line the reader wrote to go under it (the schedule's `motto` tag): printed in place of the standing motto. */
   readerMotto?: string | null;
   /**
@@ -190,6 +213,32 @@ export interface KnownEdition {
 /** The edition number of a print on `today`: one more than the distinct days printed before (or after) it. */
 export function editionNumber(days: readonly string[], today: string): number {
   return new Set(days.filter((d) => d.trim() !== "" && d !== today)).size + 1;
+}
+
+/** The number as a page prints it, in its folio and again in its colophon: `Vol. I · No. N`. */
+const PRINTED_NUMBER = /(\bVol\.\s*I\s*·\s*No\.\s*)(\d{1,5})\b/g;
+
+/** The edition number `html` prints; null when it prints none. */
+export function printedNumber(html: string): number | null {
+  const [found] = html.matchAll(PRINTED_NUMBER);
+  return found ? Number(found[2]) : null;
+}
+
+/**
+ * Sets `number` wherever the page prints its own, whatever the writer put there: the next
+ * paper goes on from it (`printedNumber`), so one slip would be every later paper's. With
+ * none known, the page's stands.
+ */
+export function setNumber(doc: Document, number: number | null): void {
+  if (number === null) return;
+  const visit = (node: Node) => {
+    if (node.nodeType === 3) {
+      const text = node.nodeValue ?? "";
+      const set = text.replace(PRINTED_NUMBER, `$1${number}`);
+      if (set !== text) node.nodeValue = set;
+    } else node.childNodes.forEach(visit);
+  };
+  visit(doc.body);
 }
 
 /** How many recent editions' recipes the Kitchen won't offer again. */
@@ -229,7 +278,8 @@ export function recentHeadlines(
 }
 
 const ANNOUNCEMENT = /<!--\s*(masthead|motto|sections)\s*:([\s\S]*?)-->/gi;
-const SECTION_SPLIT = /\s*[·•|,;]\s*/;
+/** What stands between two names in the `sections` comment. */
+export const SECTION_SPLIT = /\s*[·•|,;]\s*/;
 
 /** One line of the writer's own words read back: no markup, no line breaks, at most `max` characters. */
 function clean(text: string, max: number): string {
@@ -287,13 +337,16 @@ export function announcedIn(html: string): Announced {
 
 /**
  * The paper as `pages` (newest first) leave it: each of the masthead, the motto and the
- * sections from the newest page that announces it; the house name, and none, otherwise.
+ * sections from the newest page that announces it; the house name, and none, otherwise. The
+ * motto and the sections are in the words of the voice that wrote them, so they are taken only
+ * from a page written in `voice`.
  */
-export function standingPaper(pages: readonly string[]): StandingPaper {
+export function standingPaper(pages: readonly string[], voice: VoiceId = "plain"): StandingPaper {
   const read = pages.map(announcedIn);
+  const sameVoice = pages.filter((page) => writtenIn(page) === voice).map(announcedIn);
   return {
     masthead: read.find((r) => r.masthead)?.masthead ?? MASTHEAD,
-    motto: read.find((r) => r.motto)?.motto ?? null,
-    sections: read.find((r) => r.sections)?.sections ?? [],
+    motto: sameVoice.find((r) => r.motto)?.motto ?? null,
+    sections: sameVoice.find((r) => r.sections)?.sections ?? [],
   };
 }

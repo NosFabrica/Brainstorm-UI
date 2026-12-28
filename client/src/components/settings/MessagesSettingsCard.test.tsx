@@ -108,12 +108,12 @@ describe("MessagesSettingsCard servers", () => {
     render(<MessagesSettingsCard />);
     fireEvent.click(await screen.findByRole("button", { name: "Use suggested servers" }));
     const dialog = screen.getByRole("alertdialog");
-    expect(dialog).toHaveTextContent("New messages will go to auth.nostr1.com and nos.lol");
+    expect(dialog).toHaveTextContent("New messages will go to relay.ditto.pub and nos.lol");
     expect(dialog).toHaveTextContent("Messages on your current servers won't load until you add them back");
     expect(publishInboxRelays).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Switch and publish" }));
     await waitFor(() =>
-      expect(publishInboxRelays).toHaveBeenCalledWith(["wss://auth.nostr1.com/", "wss://nos.lol/"], {
+      expect(publishInboxRelays).toHaveBeenCalledWith(["wss://relay.ditto.pub/", "wss://nos.lol/"], {
         createdAt: expect.any(Number),
       }),
     );
@@ -172,21 +172,21 @@ describe("MessagesSettingsCard notifications", () => {
     as("tab");
     render(<MessagesSettingsCard />);
     expect(screen.getByText("Browser notifications")).toBeInTheDocument();
-    expect(screen.getByText(/While Brainstorm is open in a tab/)).toBeInTheDocument();
+    expect(screen.getByText(/while Brainstorm is open in a tab/)).toBeInTheDocument();
   });
 
   it("in a phone's installed app, says the phone pauses it — there's no tab to keep open", () => {
     as("phone app");
     render(<MessagesSettingsCard />);
     expect(screen.getByText("Notifications", { selector: "label, label *" })).toBeInTheDocument();
-    expect(screen.getByText(/your phone pauses it/)).toBeInTheDocument();
+    expect(screen.getByText(/Your phone pauses it/)).toBeInTheDocument();
     expect(screen.queryByText(/open in a tab/)).toBeNull();
   });
 
   it("in a desktop's installed app, promises while it's open, and nothing about phones", () => {
     as("desktop app");
     render(<MessagesSettingsCard />);
-    expect(screen.getByText(/While the app is open\./)).toBeInTheDocument();
+    expect(screen.getByText(/while the app is open\./)).toBeInTheDocument();
     expect(screen.queryByText(/phone/)).toBeNull();
   });
 });

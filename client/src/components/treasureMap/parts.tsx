@@ -87,7 +87,7 @@ export function RawMapViewer({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-2 text-sm font-medium text-brand-deep hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40"
+        className="flex min-h-9 items-center gap-2 text-sm font-medium text-brand-deep hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40"
       >
         <Code2 className="h-4 w-4" aria-hidden />
         {open ? hide : show}
@@ -118,7 +118,7 @@ export function KindChip({ children }: { children: ReactNode }) {
 const FAQS = [
   {
     q: "What is a Treasure Map?",
-    a: "A public record that points other nostr apps to the insights your Assistant calculates for you, so every app you use can benefit from your trusted community.",
+    a: "A public record that tells other Nostr apps where to find the scores, lists and concepts your Assistant publishes for you.",
   },
   {
     q: "Do I need to do anything?",
@@ -130,7 +130,7 @@ const FAQS = [
   },
   {
     q: "What’s on the Advanced page?",
-    a: "Every individual entry in your Treasure Map — scores, lists, and concepts — along with which Assistant provides each one. Most people never need it.",
+    a: "Every entry in your Treasure Map (scores, lists and concepts) and which Assistant provides each one. Most people never need it.",
   },
 ];
 
@@ -143,7 +143,7 @@ export function TreasureMapFaq() {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="inline-flex items-center gap-1 text-sm font-medium text-brand-deep hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40"
+        className="inline-flex min-h-9 items-center gap-1 text-sm font-medium text-brand-deep hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40"
         data-testid="button-treasure-map-faq"
       >
         Frequently asked questions

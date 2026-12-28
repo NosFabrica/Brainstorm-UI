@@ -14,9 +14,12 @@ import { accountManager } from "@/accounts";
 import { clearEventCache, dropLegacyProfileDb, hydrateEventStore, startEventCacheSync } from "@/lib/eventCache";
 import { clearDmCache } from "@/lib/dm/cache";
 import { clearBlobCache } from "@/lib/blobCache";
+import { clearListCache } from "@/lib/listCache";
 import { warmOwnAccount } from "@/services/ownAccountWarmup";
 import { forgetDmPrefs } from "@/lib/dm/prefs";
 import { forgetHeldSchedules } from "@/lib/frontPage/heldSchedule";
+import { whenIdle } from "@/lib/idle";
+import { sweepOpened } from "@/lib/openedCache";
 import { startStorePruning } from "@/lib/storePruning";
 
 let hydratedFor: string | null = null;
@@ -48,7 +51,10 @@ function hydrateFor(pubkey: string | null): void {
   void hydrateEventStore(pubkey)
     .catch(() => 0)
     .then(() => {
-      if (hydratedFor === pubkey) void warmOwnAccount(pubkey);
+      if (hydratedFor !== pubkey) return;
+      void warmOwnAccount(pubkey);
+      // What was opened too long ago to be shown leaves the device, whichever page this visit is to.
+      whenIdle(() => void sweepOpened());
     });
 }
 
@@ -61,6 +67,7 @@ export function clearHydratedStore(): void {
   void clearEventCache().catch(() => undefined);
   // The Observer papers read here, by hash: as much a trail as the profiles.
   void clearBlobCache().catch(() => undefined);
+  void clearListCache();
   // Private messages too — sealed to this device, but a shared device should not
   // keep anyone's conversations past their session.
   void clearDmCache().catch(() => undefined);

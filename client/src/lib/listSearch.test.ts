@@ -186,3 +186,22 @@ describe("namesListOnly — a search that is a list's name alone", () => {
     expect(namesListOnly("github", concepts[1])).toBe(false);
   });
 });
+
+describe("matchListItems — over kept readings", () => {
+  it("splits a card into words once, and reads its summary only when the title doesn't match", () => {
+    let summaries = 0;
+    const card = {
+      title: "Dune",
+      get summary() {
+        summaries++;
+        return "Frank Herbert";
+      },
+    };
+    const items = [item("d", "dune")];
+    const search = (word: string) => matchListItems(items, definition, [word], 3, () => card).length;
+    expect(search("dune")).toBe(1);
+    expect(summaries).toBe(0);
+    expect([search("herbert"), search("frank"), search("arrakis")]).toEqual([1, 1, 0]);
+    expect(summaries).toBe(1);
+  });
+});

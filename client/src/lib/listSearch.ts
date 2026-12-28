@@ -94,6 +94,9 @@ const tokensOf = (text: string) =>
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 
+/** The words of what a card shows, kept with it: a list whose readings are kept is split into words once. */
+const cardWords = new WeakMap<object, { title: string[]; all?: string[] }>();
+
 /**
  * The items every word is found in, best first: a title that starts with
  * the words, then a title holding them, then the rest of what the card
@@ -125,8 +128,10 @@ export function matchListItems<T extends { tags: string[][] }>(
   for (const item of items) {
     const shown = read(item);
     const title = shown.title ?? "";
-    const inTitle = found(tokensOf(title));
-    if (!inTitle && (titleOnly || !found(tokensOf(`${title} ${shown.summary ?? ""}`)))) continue;
+    let tokens = cardWords.get(shown);
+    if (!tokens) cardWords.set(shown, (tokens = { title: tokensOf(title) }));
+    const inTitle = found(tokens.title);
+    if (!inTitle && (titleOnly || !found((tokens.all ??= tokensOf(`${title} ${shown.summary ?? ""}`))))) continue;
     ranked.push({ item, rank: title.toLowerCase().startsWith(words.join(" ")) ? 0 : inTitle ? 1 : 2 });
   }
   return ranked

@@ -11,7 +11,7 @@ import { resolveOrMintTag } from "@/services/tags";
 
 const toast = vi.fn();
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
-type ApplyResult = { failedAt?: unknown; confirmed?: boolean };
+type ApplyResult = { failedAt?: unknown; confirmed?: Promise<boolean> };
 const applyMock = vi.fn(async (_vars: unknown): Promise<ApplyResult> => ({}));
 let tags: unknown[] = [];
 let picker: unknown[] = [];
@@ -135,7 +135,7 @@ describe("TagPersonButton — adding a tag asks first", () => {
     expect(within(confirm).getByTestId("share-tag-name")).toHaveValue("Ham Radio");
     expect(within(confirm).getByLabelText("Description")).toHaveValue("");
     expect(confirm).toHaveTextContent(/anyone can see this/i);
-    expect(confirm).toHaveTextContent(/can't be deleted/i);
+    expect(confirm).toHaveTextContent(/can't delete a tag/i);
     expect(screen.getByTestId("share-tag-confirm-add")).toHaveTextContent("Create tag");
     expect(applyMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("share-tag-confirm-cancel"));
@@ -360,7 +360,7 @@ describe("TagPersonButton — the words it shares with tagging a post", () => {
   // the relays, the page says so rather than leave "Tagged as" standing.
   it("says afterwards when a tagging couldn't be read back", async () => {
     tags = [];
-    applyMock.mockResolvedValueOnce({ confirmed: false });
+    applyMock.mockResolvedValueOnce({ confirmed: Promise.resolve(false) });
     render(<TagPersonButton pubkey={PK} />);
     await openPicker();
     fireEvent.change(screen.getByTestId("share-tag-search"), { target: { value: "Ham Radio" } });
@@ -373,7 +373,7 @@ describe("TagPersonButton — the words it shares with tagging a post", () => {
 
   it("says when a vote couldn't be read back, not that you voted", async () => {
     tags = [tag("Verified Human")];
-    applyMock.mockResolvedValueOnce({ confirmed: false });
+    applyMock.mockResolvedValueOnce({ confirmed: Promise.resolve(false) });
     render(<TagPersonButton pubkey={PK} />);
     await openPicker();
     fireEvent.click(within(screen.getByTestId("share-tag-stance")).getByTestId("share-tag-stance-vote-disagree"));

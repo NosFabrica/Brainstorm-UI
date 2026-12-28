@@ -89,7 +89,7 @@ export function LegacyRolePrompt({
       title: added ? `Added ${added} ${added === 1 ? "tag" : "tags"}` : "Couldn't add those",
       description: added
         ? "They're on your profile now, and other people can back them up."
-        : "Give it another try from the Add a tag menu.",
+        : "Try again from the Add a tag menu.",
       variant: added ? undefined : "destructive",
     });
   }

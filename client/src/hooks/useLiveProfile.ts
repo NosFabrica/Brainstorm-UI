@@ -28,10 +28,7 @@ const trackProfiles = <T>(pubkeys: string[], ask: Promise<T>) => track(pubkeys.m
 /** Test seam. */
 export function __resetAskedProfiles(): void {
   __resetAsks();
-  if (batch) {
-    clearTimeout(batch.quiet);
-    clearTimeout(batch.max);
-  }
+  if (batch) clearTimeout(batch.timer);
   queued = new Set();
   batch = null;
 }
@@ -94,27 +91,21 @@ export function useLiveProfile(
 const NO_PROFILES: Map<string, ProfileContent> = new Map();
 
 /**
- * Lists of people are asked for together. Names arriving over a second or so —
- * a thread's replies streaming in — would otherwise leave as one small batch
- * each, and every batch costs a search ask plus relay-list warm-ups. Each
- * request waits for a short quiet spell, capped, then everyone queued goes out
- * as one `fetchProfileMap`.
+ * Lists of people mounting in one turn are asked for together, as one
+ * `fetchProfileMap`. Names that keep arriving after it, a thread's replies
+ * streaming in, are gathered by the author queue beneath it
+ * (services/authorProfileQueue): a second wait here only added to that one.
  */
-const LIST_QUIET_MS = 250;
-const LIST_MAX_WAIT_MS = 1000;
 let queued = new Set<string>();
 let batch: {
   promise: Promise<unknown>;
   resolve: (m: unknown) => void;
-  quiet?: ReturnType<typeof setTimeout>;
-  max: ReturnType<typeof setTimeout>;
+  timer: ReturnType<typeof setTimeout>;
 } | null = null;
 
 function flushProfiles(): void {
   if (!batch) return;
-  const { resolve, quiet, max } = batch;
-  clearTimeout(quiet);
-  clearTimeout(max);
+  const { resolve } = batch;
   const due = claimDue([...queued]);
   queued = new Set();
   batch = null;
@@ -128,10 +119,8 @@ function queueProfiles(pubkeys: string[]): Promise<unknown> {
   if (!batch) {
     let resolve!: (m: unknown) => void;
     const promise = new Promise((r) => (resolve = r));
-    batch = { promise, resolve, max: setTimeout(flushProfiles, LIST_MAX_WAIT_MS) };
+    batch = { promise, resolve, timer: setTimeout(flushProfiles, 0) };
   }
-  clearTimeout(batch.quiet);
-  batch.quiet = setTimeout(flushProfiles, LIST_QUIET_MS);
   return batch.promise;
 }
 

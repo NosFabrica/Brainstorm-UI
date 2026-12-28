@@ -5,9 +5,11 @@ import * as SheetPrimitive from "@radix-ui/react-dialog";
 import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 
+import { closesOnBack } from "@/components/ui/overlay-root";
 import { cn } from "@/lib/utils";
 
-const Sheet = SheetPrimitive.Root;
+/** Back closes it, as Escape does (components/ui/overlay-root). */
+const Sheet = closesOnBack(SheetPrimitive.Root);
 
 const SheetTrigger = SheetPrimitive.Trigger;
 

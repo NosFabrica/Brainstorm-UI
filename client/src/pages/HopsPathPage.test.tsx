@@ -50,6 +50,7 @@ vi.mock("@/hooks/useAuthorFlags", () => ({ useAuthorFlags: () => (pk: string) =>
 vi.mock("@/hooks/useHopsOrigin", () => ({ useHopsOrigin: () => origin }));
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({ useActiveAccountDisplay: () => null }));
 let signedIn = false;
+const followUser = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/useHasSession", () => ({ useHasSession: () => signedIn }));
 vi.mock("@/hooks/useActivePerspective", () => ({ useActivePerspective: () => ["nosfabrica", () => {}] }));
 vi.mock("@/services/nostr", async () => ({
@@ -61,7 +62,7 @@ vi.mock("@/services/nostr", async () => ({
 vi.mock("@/services/socialActions", () => ({
   fetchContactList: async () => null,
   getFollowedPubkeys: () => new Set(),
-  followUser: vi.fn(),
+  followUser,
   reportUser: vi.fn(),
 }));
 vi.mock("@/components/AccountMenu", () => ({ AccountMenu: () => null }));
@@ -239,6 +240,21 @@ describe("the Connection page", () => {
     );
     expect(screen.queryByTestId("hops-checking")).toBeNull();
     expect(screen.getByTestId("hops-next")).toHaveTextContent("Path 1 of 5");
+  });
+
+  it("a follow shows from the press, and the button comes back when it fails", async () => {
+    signedIn = true;
+    served = { hops: 2, layers: [[C1]], links: [], pathCount: 1 };
+    let land!: (res: { success: boolean }) => void;
+    followUser.mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
+    open();
+    const node = await screen.findByTestId("hops-node-1");
+    fireEvent.click(within(node).getByTestId("hops-follow"));
+    expect(within(node).getByTestId("hops-following")).toBeInTheDocument();
+    expect(followUser).toHaveBeenCalledWith(C1);
+
+    land({ success: false });
+    expect(await within(node).findByTestId("hops-follow")).toBeInTheDocument();
   });
 
   it("too large to map: the degree from hops alone, a plain note, and no paths", async () => {

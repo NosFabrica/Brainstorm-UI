@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link } from "wouter";
 import { nip19, type NostrEvent } from "nostr-tools";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { fetchSimilarListings } from "@/services/search";
+import { useAskedAnswer } from "@/hooks/useAskedAnswer";
+import { isDeleted } from "@/lib/eventStore";
 import { APP_TAGS, isListed, parseListing } from "@/lib/listing";
 import { cardGroupOf } from "@/lib/listingVariants";
 import { useListingShelf } from "@/hooks/useListingShelf";
@@ -26,7 +28,6 @@ const sellable = (evs: NostrEvent[]) =>
  * is selling is the point of a web-of-trust shop.
  */
 export function ListingRelated({ event, sellerName }: { event: ListingLike; sellerName?: string }) {
-  const [similar, setSimilar] = useState<NostrEvent[]>([]);
   const address = addressOf(event);
 
   // The seller's other products, counted, for the row and its door to their
@@ -36,28 +37,22 @@ export function ListingRelated({ event, sellerName }: { event: ListingLike; sell
   const mine = others.slice(0, 4);
   const mineTotal = others.length;
 
-  useEffect(() => {
-    let alive = true;
-    // The listing's categories as the seller wrote them AND lower-cased — the
-    // relay's tag filter is exact, marketplaces are not. App identifiers
-    // (shopstr, plebeian…) stay out: they would match a whole catalogue.
-    const categories = [
-      ...new Set(
-        event.tags
-          .filter((t) => t[0] === "t" && t[1] && !APP_TAGS.has(t[1].trim().toLowerCase()))
-          .flatMap((t) => [t[1].trim(), t[1].trim().toLowerCase()]),
-      ),
-    ].slice(0, 8);
-    void fetchSimilarListings(categories, address, { excludePubkey: event.pubkey }).then((evs) => {
-      if (!alive) return;
-      const rows = sellable(evs).slice(0, 4);
-      setSimilar(rows);
-    });
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on event identity
-  }, [event.id]);
+  // The listing's categories as the seller wrote them AND lower-cased — the
+  // relay's tag filter is exact, marketplaces are not. App identifiers
+  // (shopstr, plebeian…) stay out: they would match a whole catalogue.
+  const categories = [
+    ...new Set(
+      event.tags
+        .filter((t) => t[0] === "t" && t[1] && !APP_TAGS.has(t[1].trim().toLowerCase()))
+        .flatMap((t) => [t[1].trim(), t[1].trim().toLowerCase()]),
+    ),
+  ].slice(0, 8);
+  const found = useAskedAnswer(
+    categories.length ? `similar-listings:${address}:${JSON.stringify(categories)}` : null,
+    () => fetchSimilarListings(categories, address, { excludePubkey: event.pubkey }),
+  );
+  // Best match first, as answered; one its seller has deleted since is off the shelf.
+  const similar = useMemo(() => sellable((found ?? []).filter((ev) => !isDeleted(ev))).slice(0, 4), [found]);
 
   const sellerProfiles = useLiveProfiles(similar.map((e) => e.pubkey));
   const sellers = useMemo(() => {

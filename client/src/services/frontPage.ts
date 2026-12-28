@@ -18,7 +18,7 @@ import type { Relay } from "applesauce-relay";
 import { searchRelay } from "@/lib/searchRelay";
 import { isRoutstrModels, parseModels, readRoutstrError, routstrProblem, type RoutstrModel } from "@/lib/routstr";
 import { apiRoot, type AgentKey } from "@/lib/agentKeys";
-import { HouseError, houseCall, houseFailure, isHouse } from "@/lib/houseModel";
+import { HouseError, houseBusyFor, houseBusyWithACall, houseCall, houseFailure, isHouse } from "@/lib/houseModel";
 import {
   INTEREST_FETCH,
   INTEREST_KEPT,
@@ -32,6 +32,9 @@ import { siteOf } from "@/lib/frontPage/readerSettings";
 import { markPersonal } from "@/lib/frontPage/personal";
 import { setForecast } from "@/lib/frontPage/weather";
 import { setGrid } from "@/lib/frontPage/grid";
+import { setLayout } from "@/lib/frontPage/layout";
+import { setColumns } from "@/lib/frontPage/columns";
+import { setNamedLinks, setQuoteSources, setSources } from "@/lib/frontPage/sources";
 import {
   DEFAULT_TRUST_FLOOR,
   DESKS,
@@ -49,12 +52,29 @@ import {
   corpusEvents,
   digest,
   highlightAuthorKeys,
+  streamHost,
   keptInDigest,
   profilesFrom,
   type Corpus,
 } from "@/lib/frontPage/corpus";
-import { EditionClock, emptyContext, type EditionContext } from "@/lib/frontPage/edition";
+import { EditionClock, emptyContext, setNumber, type EditionContext } from "@/lib/frontPage/edition";
 import { BRAINSTORM_LINKS, type PaperLinkSet } from "@/lib/frontPage/links";
+import {
+  LOSS_ASKED_MAX,
+  LOSS_MAX_TOKENS,
+  lossBatches,
+  lossesForPage,
+  lossesForPlan,
+  lossesKept,
+  mergeReads,
+  ownIn,
+  ownQuestion,
+  readBatch,
+  withOwnLosses,
+  withoutLossLead,
+  withoutPosts,
+  type LossBatch,
+} from "@/lib/frontPage/losses";
 import type { WritingEffort } from "@/lib/frontPage/observerSchedule";
 import {
   PLAN_INSTRUCTION,
@@ -66,7 +86,11 @@ import {
   type EditionPlan,
 } from "@/lib/frontPage/plan";
 import { noteworthy, resolve, type ResolveChange } from "@/lib/frontPage/resolve";
+import { mendQuotes } from "@/lib/frontPage/mend";
 import type { ServiceEvent, WriteEvent } from "@/lib/frontPage/printProgress";
+import { REPAIR_OUTPUT_TOKENS, applyRepair, smallRepair } from "@/lib/frontPage/repair";
+import { STYLE_FLOOR } from "@/lib/frontPage/styleFloor";
+import { markVoice, voiceText } from "@/lib/frontPage/voices";
 import { check, serialize, withPaperCsp, type Violation } from "@/lib/frontPage/validate";
 import {
   approxTokens,
@@ -76,6 +100,7 @@ import {
   corpusPrefix,
   editionHeader,
   extractDocument,
+  isWholePage,
   messageText,
   outputTokenLimit,
   parseStreamLine,
@@ -402,12 +427,13 @@ export async function pullCorpus({
   // Bylines. Chunked: one REQ carrying every author of a busy day is the largest frame
   // this builds, and going over the cap would drop it in silence. `include:spam`
   // because a profile read names no observer and the relay closes it without one.
-  // A highlight's names include who wrote what it marked.
+  // A highlight's names include who wrote what it marked, and a stream's its host.
   const authors = [
     ...new Set(
       [...Object.values(desks).flat(), ...answered.flatMap((i) => i.events)].flatMap((e) => [
         e.pubkey,
         ...highlightAuthorKeys(e),
+        streamHost(e) ?? e.pubkey,
       ]),
     ),
   ];
@@ -489,6 +515,39 @@ async function failureOf(key: AgentKey, response: Response): Promise<WriterError
 const HOUSE_SESSION = "house-session";
 
 /**
+ * How long a print waits for Brainstorm AI while it is busy with a call, in seconds, before each
+ * time it asks again: a print's calls follow one another, and the last can hold on some ten seconds.
+ */
+const HOUSE_WAITS = [2, 4, 8];
+
+/** Waits, or fails as a fetch does once it is called off. */
+function pause(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const over = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", over);
+      if (signal?.aborted) reject(signal.reason);
+      else resolve();
+    };
+    const timer = setTimeout(over, ms);
+    signal?.addEventListener("abort", over);
+    if (signal?.aborted) over();
+  });
+}
+
+/** Brainstorm AI takes one call of a reader's at a time: one it is too busy for is asked again shortly. */
+async function patientHouseCall(url: string, init: RequestInit): Promise<Response> {
+  for (const wait of HOUSE_WAITS) {
+    const response = await houseCall(url, init);
+    const asked = houseBusyFor(response);
+    if (asked === null) return response;
+    response.body?.cancel().catch(() => {});
+    await pause((houseBusyWithACall(response) ? Math.min(asked, wait) : asked) * 1000, init.signal);
+  }
+  return houseCall(url, init);
+}
+
+/**
  * A call to where the key reaches: Brainstorm AI with the reader's session (lib/houseModel
  * `houseCall`), any other provider as it is. Only a fetch that fails outright is a connection
  * lost, which a print picks up again; a session in the way ends it, in the reader's words.
@@ -496,7 +555,7 @@ const HOUSE_SESSION = "house-session";
 async function reach(key: AgentKey, url: string, init: RequestInit): Promise<Response> {
   if (isHouse(key.url)) {
     try {
-      return await houseCall(url, init);
+      return await patientHouseCall(url, init);
     } catch (err) {
       if (!(err instanceof HouseError)) throw err;
       if (err.kind === "network") throw new ConnectionLostError(err.message);
@@ -723,6 +782,9 @@ function completed(json: unknown): Written {
 /** Repairs after the first page, each sending only what to fix: up to four page calls in all. */
 export const MAX_REPAIR_ROUNDS = 3;
 
+/** Pages that stop partway a print asks for again, in all: each is paid for as a whole one. */
+export const MAX_CUT_SHORT = 2;
+
 /** How much of the plan's lead angle the print's details show. */
 export const PLAN_ANGLE_SHOWN = 240;
 
@@ -761,13 +823,22 @@ export interface PrintCheckpoint {
   context: EditionContext;
   /** The posts as read, with the window they were read for. */
   corpus: Corpus;
+  /** The posts that tell of a loss (lib/frontPage/losses), once they were asked for, and what that cost. */
+  losses?: { ids: string[]; own: string[]; usage: Usage | null };
   /** Pass 1's answer once it is in (`plan` null when none came back); absent until then. */
   planned?: { plan: EditionPlan | null; usage: Usage | null };
   /**
    * The page of the latest round the check refused, with what to fix in it and what the
    * rounds so far cost; absent until a round is refused. The next round repairs it.
    */
-  refused?: { round: number; page: string; violations: Violation[]; usage: Usage | null };
+  refused?: {
+    round: number;
+    page: string;
+    violations: Violation[];
+    usage: Usage | null;
+    /** A small fix didn't hold: what is left is repaired by asking for the whole page. */
+    whole?: boolean;
+  };
 }
 
 function addUsage(a: Usage | null, b: Usage | null): Usage | null {
@@ -794,6 +865,82 @@ export function citedRecipe(html: string, corpus: Corpus): string | null {
 }
 
 /**
+ * Before the plan: which posts tell of a death, a grave illness or a bad injury, and in which the
+ * writer says they want to die, asked of the writer's model a batch at a time
+ * (lib/frontPage/losses). A batch that fails, or isn't back in `timeoutMs`, names nothing; only a
+ * failure the plan would meet too (`planFailureFallsBack`) ends the print. A connection lost with
+ * the app off the screen (`away`) ends the run too: it is picked up, and the posts are read then.
+ */
+async function findLosses({
+  key,
+  model,
+  corpus,
+  timeoutMs,
+  signal,
+  away,
+  onEvent,
+}: {
+  key: AgentKey;
+  model: string;
+  corpus: Corpus;
+  timeoutMs: number;
+  signal?: AbortSignal;
+  away?: () => boolean;
+  onEvent?: (event: ServiceEvent) => void;
+}): Promise<{ ids: string[]; own: string[]; harm: string[]; usage: Usage | null }> {
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  signal?.addEventListener("abort", stop, { once: true });
+  const timer = setTimeout(stop, timeoutMs);
+  let usage: Usage | null = null;
+  let asked = 0;
+  let answered = 0;
+  onEvent?.({ type: "screening" });
+  try {
+    /** One question's answer; empty for one that failed in a way the plan might not. */
+    const ask = async (question: string): Promise<string> => {
+      asked++;
+      if (controller.signal.aborted) return "";
+      try {
+        const written = await writePage({
+          key,
+          model,
+          messages: [{ role: "user", content: question }],
+          options: { maxTokens: LOSS_MAX_TOKENS },
+          signal: controller.signal,
+        });
+        usage = addUsage(usage, written.usage);
+        answered++;
+        return written.text;
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        // A stream cut while it is read fails with the browser's own error.
+        const lost = controller.signal.aborted || err instanceof ConnectionLostError || err instanceof TypeError;
+        if (lost && away?.()) throw new ConnectionLostError("Couldn't reach your AI provider from this page.");
+        // What the plan would be refused for too ends the print here, before anything more is paid for.
+        if (!lost && !(err instanceof WriterError && planFailureFallsBack(err))) throw err;
+        return "";
+      }
+    };
+    const read = async (batch: LossBatch) => readBatch(await ask(batch.question), batch);
+    // The first alone: a key that is refused is refused once. Brainstorm AI takes one call at a time.
+    const [first, ...rest] = lossBatches(corpus);
+    const found = first ? [await read(first), ...(await pool(rest, isHouse(key.url) ? 1 : 3, read))] : [];
+    const { losses, harm } = mergeReads(found);
+    const some = losses.slice(0, LOSS_ASKED_MAX);
+    // Whose loss each is, before any is left out for number.
+    const own = some.length > 0 ? ownIn(await ask(ownQuestion(corpus, some)), some) : [];
+    onEvent?.({ type: "screened", read: answered, of: asked });
+    return { ...lossesKept(some, own), harm, usage };
+  } finally {
+    clearTimeout(timer);
+    // One that failed the print leaves no other running, or paid for.
+    controller.abort();
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
+/**
  * Pass 1: the brief, the shared prefix and the planning instruction; the answer read as a
  * plan. No plan when the answer isn't one, or the call fails in a way the page call may not
  * (`planFailureFallsBack`), or takes longer than `timeoutMs`. A failure the page call would
@@ -804,6 +951,7 @@ async function planEdition({
   model,
   system,
   prefix,
+  losses,
   options,
   timeoutMs,
   signal,
@@ -813,6 +961,8 @@ async function planEdition({
   model: string;
   system: ChatMessage;
   prefix: string;
+  /** What the plan is told of the posts about a loss; empty when there is nothing to tell. */
+  losses: string;
   options: CallOptions;
   timeoutMs: number;
   signal?: AbortSignal;
@@ -826,7 +976,7 @@ async function planEdition({
     const written = await writePage({
       key,
       model,
-      messages: [system, { role: "user", content: `\n\n${PLAN_INSTRUCTION}`, prefix }],
+      messages: [system, { role: "user", content: `\n\n${losses ? `${losses}\n\n` : ""}${PLAN_INSTRUCTION}`, prefix }],
       options,
       signal: controller.signal,
       onEvent: (event) => onEvent?.({ type: "plan", event }),
@@ -863,6 +1013,7 @@ export async function printFrontPage({
   planTimeoutMs = PLAN_TIMEOUT_MS,
   resume,
   signal,
+  away,
   onStep,
   onEvent,
   onCheckpoint,
@@ -888,6 +1039,8 @@ export async function printFrontPage({
   /** An earlier run of this print, cut off: what it had done is used, not done again. */
   resume?: PrintCheckpoint;
   signal?: AbortSignal;
+  /** Whether the app has left the screen during this run: a connection lost then is picked up, not passed over. */
+  away?: () => boolean;
   onStep?: (step: PrintStep) => void;
   /** The run in detail, for its progress and log (lib/frontPage/printProgress). */
   onEvent?: (event: ServiceEvent) => void;
@@ -927,11 +1080,35 @@ export async function printFrontPage({
     onCheckpoint?.({ context, corpus });
   }
 
+  // Before anything is written from them: the posts that need care (lib/frontPage/losses).
+  let losses = resume?.losses;
+  if (!losses && !resume?.planned) {
+    onStep?.({ step: "plan" });
+    const { harm, ...found } = await findLosses({
+      key,
+      model,
+      corpus,
+      timeoutMs: planTimeoutMs,
+      signal,
+      away,
+      onEvent,
+    });
+    signal?.throwIfAborted();
+    corpus = withoutPosts(corpus, harm);
+    losses = found;
+    onCheckpoint?.({ context, corpus, losses });
+  }
+
   const events = corpusEvents(corpus);
-  const text = digest(corpus, undefined, context.clock);
+  const language = readerLanguage();
+  // Every time the writer is given is already in the form it prints.
+  const clock = context.clock.writing(language);
+  const text = digest(corpus, undefined, clock);
   const size = { read: events.length, voices: new Set(events.map((e) => e.pubkey)).size, kept: keptInDigest(corpus) };
   // The system brief and this prefix are first, and the same, in every call of the print.
-  const prefix = corpusPrefix(text, editionHeader(readerName, readerLanguage(), context, corpus, size));
+  const header = editionHeader(readerName, language, { ...context, clock }, corpus, size);
+  const style = [STYLE_FLOOR, voiceText(context.voice ?? "plain")].filter(Boolean).join("\n\n");
+  const prefix = corpusPrefix(text, `${header}\n\n${style}`);
   const system: ChatMessage = { role: "system", content: systemPrompt() };
 
   // Pass 1: the plan. Anything short of a usable plan leaves today's single pass.
@@ -944,17 +1121,19 @@ export async function printFrontPage({
       model,
       system,
       prefix,
+      losses: lossesForPlan(corpus, losses?.ids ?? []),
       options: { maxTokens: planTokenLimit(limits), effort },
       timeoutMs: planTimeoutMs,
       signal,
       onEvent,
     });
     signal?.throwIfAborted();
-    onCheckpoint?.({ context, corpus, planned });
+    onCheckpoint?.({ context, corpus, losses, planned });
   }
-  let usage: Usage | null = planned.usage;
-  const plan = planned.plan;
-  const full = plan ? fullBlock(corpus, plan.full, context.clock) : null;
+  let usage: Usage | null = addUsage(losses?.usage ?? null, planned.usage);
+  const { ids: lossIds = [], own = [] } = losses ?? {};
+  const plan = planned.plan && withoutLossLead(withOwnLosses(planned.plan, corpus, own), corpus, lossIds, own);
+  const full = plan ? fullBlock(corpus, plan.full, clock) : null;
   // Said once, by the run that planned.
   if (!plannedBefore) {
     onEvent?.(
@@ -964,43 +1143,104 @@ export async function printFrontPage({
     );
   }
 
-  // Pass 2: the page, then up to MAX_REPAIR_ROUNDS repairs, each sending only what to fix.
-  const first: ChatMessage[] = [system, { role: "user", content: `\n\n${writeMessage(plan, full)}`, prefix }];
-  const repairOf = (page: string, violations: Violation[]): ChatMessage[] => [
-    ...first,
-    { role: "assistant", content: page },
-    { role: "user", content: repairMessage(violations) },
+  // Pass 2: the page, then up to MAX_REPAIR_ROUNDS repairs.
+  const first: ChatMessage[] = [
+    system,
+    {
+      role: "user",
+      content: `\n\n${writeMessage(plan, full, lossesForPage(corpus, lossIds, own, plan?.lead))}`,
+      prefix,
+    },
   ];
   // A page an earlier run of this print had refused is fixed, not written again: its rounds,
   // and what they cost, are this print's.
-  const before = resume?.refused;
-  let messages = before ? repairOf(before.page, before.violations) : first;
+  let refused = resume?.refused ?? null;
   // What the page rounds cost, apart from the plan.
-  let rounds: Usage | null = before?.usage ?? null;
+  let rounds: Usage | null = refused?.usage ?? null;
   usage = addUsage(usage, rounds);
-  const last = 1 + MAX_REPAIR_ROUNDS;
-  for (let round = before ? before.round + 1 : 1; round <= last; round++) {
+  const ask = async (round: number, messages: ChatMessage[], fix = false): Promise<string> => {
     onStep?.({ step: "write", round, chars: 0 });
     const promptTokens = approxTokens(messages.reduce((n, m) => n + messageText(m).length, 0));
     const written = await writePage({
       key,
       model,
       messages,
-      options: { maxTokens: outputTokenLimit(limits, promptTokens), effort },
+      // Putting a passage right isn't the writing the reader chose an effort for.
+      options: fix
+        ? { maxTokens: Math.min(outputTokenLimit(limits, promptTokens), REPAIR_OUTPUT_TOKENS) }
+        : { maxTokens: outputTokenLimit(limits, promptTokens), effort },
       signal,
       onText: (chars) => onStep?.({ step: "write", round, chars }),
       onEvent: (event) => onEvent?.({ type: "write", round, event }),
     });
     usage = addUsage(usage, written.usage);
     rounds = addUsage(rounds, written.usage);
-    const page = extractDocument(written.text);
-    if (!page) throw new WriterError("Your AI answered without a page. Try again, or pick another model.");
-
+    return written.text;
+  };
+  const judge = (round: number, page: string) => {
     onStep?.({ step: "check", round });
     onEvent?.({ type: "check", round });
     // The house stylesheet goes in before the check: what is checked and kept is what renders.
     const resolved = resolve(insertHouseCss(page), corpus);
-    const verdict = check(resolved.doc, corpus);
+    const mended = mendQuotes(resolved.doc, corpus);
+    return { page, resolved, mended, verdict: check(resolved.doc, corpus) };
+  };
+  let cutShort = 0;
+  /** A page from its writer, asked for again when it stops partway: half a page is never checked. */
+  const writeWhole = async (round: number, messages: ChatMessage[]): Promise<string> => {
+    for (;;) {
+      const page = extractDocument(await ask(round, messages));
+      if (!page) throw new WriterError("Your AI answered without a page. Try again, or pick another model.");
+      if (isWholePage(page)) return page;
+      if (cutShort === MAX_CUT_SHORT) {
+        throw new WriterError(
+          "No paper: the page stopped before it was finished, each time. Try again, or pick another model.",
+        );
+      }
+      cutShort++;
+      onEvent?.({ type: "cut-short", round });
+    }
+  };
+  /** The page `before` left with less to fix, for what that takes (lib/frontPage/repair); null when it doesn't hold. */
+  const fixed = async (round: number, before: NonNullable<PrintCheckpoint["refused"]>) => {
+    const doc = resolve(insertHouseCss(before.page), corpus).doc;
+    let answer: string;
+    try {
+      answer = await ask(round, smallRepair(before.page, doc, before.violations, corpus, clock), true);
+    } catch (err) {
+      // What would refuse the whole page's call too ends the print, as it does the plan's.
+      const lost = err instanceof ConnectionLostError;
+      if (signal?.aborted || lost || !(err instanceof WriterError) || !planFailureFallsBack(err)) throw err;
+      return null;
+    }
+    const page = applyRepair(before.page, answer);
+    if (page === null) return null;
+    const judged = judge(round, page);
+    return judged.verdict.violations.length < before.violations.length ? judged : null;
+  };
+  const last = 1 + MAX_REPAIR_ROUNDS;
+  for (let round = refused ? refused.round + 1 : 1; round <= last; round++) {
+    let judged: ReturnType<typeof judge> | null = null;
+    // One that didn't hold is the last this print tries.
+    let whole = refused?.whole ?? false;
+    if (refused && !whole) {
+      judged = await fixed(round, refused);
+      if (!judged) {
+        whole = true;
+        onEvent?.({ type: "repair-whole", round });
+      }
+    }
+    if (!judged) {
+      const messages = refused
+        ? [
+            ...first,
+            { role: "assistant" as const, content: refused.page },
+            { role: "user" as const, content: repairMessage(refused.violations) },
+          ]
+        : first;
+      judged = judge(round, await writeWhole(round, messages));
+    }
+    const { page, resolved, mended, verdict } = judged;
     onEvent?.({
       type: "checked",
       round,
@@ -1008,17 +1248,35 @@ export async function printFrontPage({
       quotes: verdict.quotes.length,
       violations: verdict.violations.length,
       removed: noteworthy(resolved.changes).length,
+      mended,
+      found: verdict.violations,
     });
     if (verdict.violations.length === 0) {
       // The page as checked (settled after a round trip), with the app's own CSP: it
       // may leave the sandbox, as a Download or on the reader's Observer site.
-      // What is the reader's own is marked, so the copy they publish can leave it out.
+      // What is the reader's own is marked, so the copy they publish can leave it out. Both by the
+      // post the writer cited, which the passage may tell of, and by the one its quote is from.
+      markPersonal(verdict.doc, corpus);
+      // A quote's source is the post its words are from (./sources): before the steps below, which
+      // go by what a passage cites. A link that names a post by its title opens that post, likewise,
+      // and a column's line on a stream, a listing or an event says what its post does (./columns).
+      setQuoteSources(verdict.doc, corpus);
+      setNamedLinks(verdict.doc, corpus);
+      setColumns(verdict.doc, corpus, context.clock, language);
       markPersonal(verdict.doc, corpus);
       // The reader's weather is the app's to set, after the check: the service's own figures,
       // always under the nameplate, always marked as theirs. No model is sent where they are.
       setForecast(verdict.doc, context.forecast);
       // A column set across a width the house stylesheet has no rule for gets one (./grid).
       setGrid(verdict.doc);
+      // The lead first, whoever wrote the page: order, columns and the lead's picture (./layout).
+      setLayout(verdict.doc, corpus);
+      // Who each source is, and a link on the people a story names (./sources). After the
+      // layout, which tells the lead's picture by the links the writer set.
+      setSources(verdict.doc, corpus);
+      // The paper's number is the app's to say, as its weather is.
+      setNumber(verdict.doc, context.number);
+      markVoice(verdict.doc, context.voice ?? "plain");
       const html = withPaperCsp(serialize(verdict.doc));
       return {
         status: "printed",
@@ -1037,13 +1295,8 @@ export async function printFrontPage({
     }
     // The writer's own page (without the inserted stylesheet) and what to fix in it; the
     // pages of earlier rounds are not sent again.
-    messages = repairOf(page, verdict.violations);
-    onCheckpoint?.({
-      context,
-      corpus,
-      planned,
-      refused: { round, page, violations: verdict.violations, usage: rounds },
-    });
+    refused = { round, page, violations: verdict.violations, usage: rounds, whole };
+    onCheckpoint?.({ context, corpus, losses, planned, refused });
   }
   // Unreachable: the last round always returns.
   throw new WriterError("The page could not be checked.");

@@ -49,7 +49,7 @@ describe("writePage with a Routstr key", () => {
     const err = await writePage({ key, model: "claude-sonnet-5.5", messages: [] }).catch((e) => e);
     expect(err).toBeInstanceOf(WriterError);
     expect(err.status).toBe(503);
-    expect(err.message).toMatch(/isn't sent again/);
+    expect(err.message).toMatch(/haven't sent it again/);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 

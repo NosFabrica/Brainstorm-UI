@@ -16,7 +16,7 @@ describe("SorryPage", () => {
     expect(screen.getAllByRole("img", { name: /brainstorm/i }).length).toBeGreaterThan(0);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Oops!");
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Search is running behind.");
-    expect(screen.getByText(/working hard to catch up/i)).toBeInTheDocument();
+    expect(screen.getByText(/servers are catching up/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
     expect(retry).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("sorry-countdown")).toHaveTextContent("Checking again in 12s");

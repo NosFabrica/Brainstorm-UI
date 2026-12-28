@@ -1,4 +1,5 @@
 import { onRecover, type Recovery } from "@/lib/serverStatus";
+import { dropKeptCatalogues } from "@/lib/keptCatalogue";
 import { dropPersistedQueries } from "@/lib/queryPersist";
 import { QueryClient, QueryFunction, type Query } from "@tanstack/react-query";
 
@@ -39,14 +40,15 @@ export const getQueryFn: <T>(options: { on401: UnauthorizedBehavior }) => QueryF
 
 /**
  * Clearing the cache is how the app forgets an Account — sign-out, a switch,
- * another tab's switch — so it is also where the copy kept on the device goes
- * (lib/queryPersist). One override rather than a call at each of those sites,
+ * another tab's switch — so it is also where the copies kept on the device go
+ * (lib/queryPersist, lib/keptCatalogue). One override rather than a call at each of those sites,
  * so a new one can't forget it.
  */
 class AppQueryClient extends QueryClient {
   override clear(): void {
     super.clear();
     dropPersistedQueries();
+    dropKeptCatalogues();
   }
 }
 

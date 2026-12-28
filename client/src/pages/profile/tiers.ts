@@ -111,7 +111,7 @@ export function confidenceGuidanceFor(score: number, name: string) {
       iconBg: "bg-emerald-100 dark:bg-emerald-500/15",
       bg: "bg-gradient-to-r from-emerald-50/90 via-emerald-50/60 to-white/40 dark:bg-none dark:bg-emerald-500/10",
       border: "border-emerald-200/60 dark:border-emerald-500/25",
-      message: `Strong trust signals from your community for ${name}.`,
+      message: `Your network shows strong trust in ${name}.`,
       pct,
       icon: "check" as const,
     };
@@ -123,7 +123,7 @@ export function confidenceGuidanceFor(score: number, name: string) {
       iconBg: "bg-brand-primary/15 dark:bg-brand-primary/15",
       bg: "bg-gradient-to-r from-brand-primary/10 via-brand-primary/10 to-white/40 dark:bg-none dark:bg-brand-primary/10",
       border: "border-brand-primary/20 dark:border-brand-primary/25",
-      message: `Some trust signals present. Your network has limited data on ${name}.`,
+      message: `Your network shows some trust in ${name}, but has limited data on them.`,
       pct,
       icon: "shield" as const,
     };
@@ -135,7 +135,7 @@ export function confidenceGuidanceFor(score: number, name: string) {
       iconBg: "bg-slate-100 dark:bg-slate-800",
       bg: "bg-gradient-to-r from-slate-50/90 via-slate-50/60 to-white/40 dark:bg-none dark:bg-slate-800/50",
       border: "border-slate-200/60 dark:border-slate-800/60",
-      message: `Weak or mixed signals from your trusted community for ${name}.`,
+      message: `Your network's signals on ${name} are weak or mixed.`,
       pct,
       icon: "alert" as const,
     };
@@ -146,7 +146,7 @@ export function confidenceGuidanceFor(score: number, name: string) {
     iconBg: "bg-amber-100 dark:bg-amber-500/15",
     bg: "bg-gradient-to-r from-amber-50/90 via-amber-50/60 to-white/40 dark:bg-none dark:bg-amber-500/10",
     border: "border-amber-200/60 dark:border-amber-500/25",
-    message: `Your community's signals suggest careful scrutiny before trusting ${name}.`,
+    message: `Your network gives ${name} a very low score. Take care before trusting them.`,
     pct,
     icon: "x" as const,
   };

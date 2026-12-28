@@ -1,4 +1,5 @@
 import { memo, useCallback, useMemo, useState } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { Link } from "wouter";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { Box, ChevronDown, ChevronRight, PinOff, Tag as TagIcon, type LucideIcon } from "lucide-react";
@@ -82,7 +83,7 @@ export function YourTagsPanel() {
 
   const tagsOnMe = useMemo(() => onMe?.tags ?? [], [onMe]);
   const said = useMemo(() => mySaid ?? [], [mySaid]);
-  const [stance, setStance] = useState<Stance>("all");
+  const [stance, setStance] = useEntryState<Stance>("yourTags.stance", "all");
 
   const applyCount = useMemo(() => said.filter((a) => a.stance === "apply").length, [said]);
   const disputeCount = said.length - applyCount;
@@ -220,9 +221,8 @@ export function YourTagsPanel() {
             about votes and take-backs before there was anything to vote on. */}
       {(tagsOnMe.length > 0 || said.length > 0) && (
         <p className="mt-4 text-sm text-slate-500 dark:text-slate-400" data-testid="my-tags-no-delete">
-          See a tag that's wrong? Disagree with it. Once more people disagree than agree, the tag stops counting.
-          Nothing gets deleted: the tag stays on the page, marked as disagreed. Your vote is public, and you can change
-          it later but not take it back.
+          If a tag is wrong, disagree with it. Once more people disagree than agree, the tag stops counting. It stays on
+          the page, marked as disagreed. Your vote is public, and you can change it later but not take it back.
         </p>
       )}
 
@@ -457,7 +457,7 @@ function TagOnMeRow({
         title: polarity === 1 ? `You agree with "${tag.name}"` : `You disagree with "${tag.name}"`,
         description:
           polarity === 1
-            ? "Your agreement is public."
+            ? "Your vote is public."
             : "Your vote is public. Once disagreements outnumber agreements, the tag stops counting.",
       });
     } catch (error) {

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { nip19 } from "nostr-tools";
 import type { CompromisedStatus } from "@/lib/compromised";
@@ -80,6 +80,7 @@ vi.mock("@/components/search/PersonCard", () => ({
 }));
 vi.mock("@/hooks/useScoreDisplayMode", () => ({ useScoreDisplayMode: () => [viewer.mode, () => {}] }));
 
+import { SuccessorCard } from "@/components/share/lazyProfileCards";
 import { __resetCompromised } from "@/services/compromised";
 import { CompromisedAuthorNotice } from "./CompromisedAuthorNotice";
 import { CompromisedBanner } from "./CompromisedBanner";
@@ -129,6 +130,9 @@ afterEach(() => {
 });
 
 describe("CompromisedBanner", () => {
+  // The new account's card is code of its own; its first load here outlasts a test's wait.
+  beforeAll(() => SuccessorCard.preload(), 30_000);
+
   it("says the account is compromised, as an alert, and what not to do", () => {
     render(<CompromisedBanner status={status()} />);
     const banner = screen.getByRole("alert");
@@ -150,7 +154,7 @@ describe("CompromisedBanner", () => {
     expect(screen.queryByRole("link", { name: /read the owner's post/i })).toBeNull();
   });
 
-  it("shows the owner's new account by name, with a way to follow it and its latest post", () => {
+  it("shows the owner's new account by name, with a way to follow it and its latest post", async () => {
     viewer.notes.set(NEW_KEY, [
       {
         id: "1".repeat(64),
@@ -162,7 +166,7 @@ describe("CompromisedBanner", () => {
       },
     ]);
     render(<CompromisedBanner status={status({ successorPubkey: NEW_KEY })} />);
-    const card = screen.getByTestId("compromised-successor");
+    const card = await screen.findByTestId("compromised-successor");
     expect(card).toHaveTextContent("The owner's new account");
     expect(within(card).getByRole("link", { name: /new account/i })).toHaveAttribute(
       "href",
@@ -174,7 +178,7 @@ describe("CompromisedBanner", () => {
     expect(social.followUser).toHaveBeenCalledWith(NEW_KEY);
   });
 
-  it("shows the owner's own post about the new account when one is recorded, not whatever they posted last", () => {
+  it("shows the owner's own post about the new account when one is recorded, not whatever they posted last", async () => {
     const ANNOUNCE = "9".repeat(64);
     viewer.byId.set(ANNOUNCE, {
       id: ANNOUNCE,
@@ -188,7 +192,7 @@ describe("CompromisedBanner", () => {
       { id: "1".repeat(64), kind: 1, pubkey: NEW_KEY, created_at: 1794860000, content: "gm", tags: [] },
     ]);
     render(<CompromisedBanner status={status({ successorPubkey: NEW_KEY, successorEventId: ANNOUNCE })} />);
-    const card = screen.getByTestId("compromised-successor");
+    const card = await screen.findByTestId("compromised-successor");
     expect(card).toHaveTextContent("Their post about the new account");
     expect(within(card).getByTestId("successor-note")).toHaveTextContent("New key. Here is why.");
     expect(card).not.toHaveTextContent("gm");
@@ -225,11 +229,12 @@ describe("CompromisedBanner", () => {
     expect(screen.queryByRole("button", { name: "Report" })).toBeNull();
   });
 
-  it("shows a signed-out reader the warning and the links, and no account actions", () => {
+  it("shows a signed-out reader the warning and the links, and no account actions", async () => {
     viewer.signedIn = false;
     render(<CompromisedBanner status={status({ successorPubkey: NEW_KEY })} />);
+    // The warning is there at once: only the new account's card waits for its code.
     expect(screen.getByRole("alert")).toHaveTextContent("This account is compromised");
-    expect(screen.getByTestId("compromised-successor")).toBeInTheDocument();
+    expect(await screen.findByTestId("compromised-successor")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
   });
 });

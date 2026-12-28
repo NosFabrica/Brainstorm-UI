@@ -314,6 +314,69 @@ describe("the dlist-items skill's helper", () => {
     expect(r.err).toContain(`-a ${AUTHOR} -t z=39998:${AUTHOR}:cat-breeds --paginate`);
   });
 
+  it("writes one tag per value at a field the list's items repeat, and joins a list elsewhere", () => {
+    const { header } = published();
+    const existing = write("repeating.jsonl", [
+      {
+        id: "7".repeat(64),
+        pubkey: AUTHOR,
+        kind: 39999,
+        created_at: 1,
+        tags: [
+          ["d", "egyptian-mau"],
+          ["z", `39998:${AUTHOR}:cat-breeds`],
+          ["name", "Egyptian Mau"],
+          ["origin", "Egypt"],
+          ["origin", "Italy"],
+        ],
+      },
+    ]);
+    const brief = JSON.parse(run("brief", header, "--existing", existing, "--json").out);
+    expect(brief.repeats).toEqual([{ field: "origin", items: 1 }]);
+
+    // Updating that item with fewer values says which ones the update would drop.
+    const update = write("repeat-update.jsonl", [
+      { d: "egyptian-mau", values: { name: "Egyptian Mau", origin: ["Egypt"] } },
+    ]);
+    const updated = JSON.parse(run("fit", header, update, "--existing", existing, "--signer", NPUB, "--json").out);
+    expect(updated.items[0].problems).toEqual([
+      expect.objectContaining({
+        code: "drops-values",
+        field: "origin",
+        message: expect.stringContaining('origin "Italy"'),
+      }),
+    ]);
+
+    const fitted = write("repeats.jsonl", [
+      { d: "aegean", values: { name: "Aegean", origin: ["Greece", "Cyprus", "Greece"] } },
+    ]);
+    const out = path.join(dir, "repeats");
+    const r = run("fit", header, fitted, "--existing", existing, "--out", out, "--json");
+    expect(r.code).toBe(0);
+    const report = JSON.parse(r.out);
+    expect(report.repeats).toEqual(["origin"]);
+    expect(report.items[0].problems.map((p: { code: string }) => p.code)).not.toContain("repeated");
+    const [item] = events(path.join(out, "items.unsigned.jsonl"));
+    expect(item.tags.filter((t) => t[0] === "origin")).toEqual([
+      ["origin", "Greece"],
+      ["origin", "Cyprus"],
+    ]);
+
+    // A list whose items don't repeat the field keeps it one value, unless the person names it.
+    const { existing: plain } = published();
+    const joined = path.join(dir, "joined");
+    run("fit", header, fitted, "--existing", plain, "--out", joined, "--json");
+    expect(events(path.join(joined, "items.unsigned.jsonl"))[0].tags.filter((t) => t[0] === "origin")).toEqual([
+      ["origin", "Greece, Cyprus, Greece"],
+    ]);
+    const named = path.join(dir, "named");
+    run("fit", header, fitted, "--existing", plain, "--repeat", "origin", "--out", named, "--json");
+    expect(events(path.join(named, "items.unsigned.jsonl"))[0].tags.filter((t) => t[0] === "origin")).toHaveLength(2);
+    expect(run("fit", header, fitted, "--repeat", "colour").err).toContain(
+      `--repeat colour: the list doesn't declare "colour"`,
+    );
+  });
+
   it("refuses a secret key for the signer", () => {
     const { header } = published();
     const r = run("brief", header, "--signer", "nsec1qqqq");

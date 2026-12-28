@@ -4,8 +4,8 @@ import { Check, Info, Loader2 } from "lucide-react";
 import { ConfirmNewFollowListDialog } from "@/components/ConfirmNewFollowListDialog";
 import { FollowPicker } from "@/components/FollowPicker";
 import { OnboardingHeader } from "@/components/OnboardingHeader";
-import { triggerScoringAndAnchor } from "@/services/trustAnchor";
-import { scoringNotice, scoringToast } from "@/lib/scoringStart";
+import { scoreOnceHeld } from "@/services/scoringDue";
+import { scoringToast } from "@/lib/scoringStart";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useVerifiedNoFollows } from "@/hooks/useVerifiedNoFollows";
 import {
@@ -78,8 +78,8 @@ export default function WelcomePage() {
   const checking = !addOnly && verdict === "checking";
 
   // Fire the toast + navigation + background scoring/NIP-85 chain — everything
-  // that happens after the kind-3 has been published and acked.
-  const proceedHome = (followList: FollowListDelivery | undefined) => {
+  // that happens after the relays have taken the kind-3.
+  const proceedHome = (followList: Promise<FollowListDelivery> | undefined) => {
     if (alreadyCommitted) {
       toast({
         title: "Follow list updated",
@@ -90,13 +90,11 @@ export default function WelcomePage() {
     // The kind-10040 no longer rides along here: activation is its own step on
     // the /setup checklist (→ /setup/activate), which the returnPath lands on.
     if (!user?.pubkey) return;
-    if (followList !== "ingested") {
-      toast(scoringNotice({ status: "followsNotReady" }));
-      return;
-    }
     const pubkey = user.pubkey;
     void (async () => {
-      const start = await triggerScoringAndAnchor(pubkey);
+      // Behind the page they land on: scoring starts only once the server holds these follows.
+      // A tab closed before that leaves it to the next visit (services/scoringDue).
+      const start = await scoreOnceHeld(pubkey, followList);
       if (alreadyCommitted && start.status === "queued") return;
       toast(scoringToast(start, "Follow list published"));
     })();
@@ -106,9 +104,8 @@ export default function WelcomePage() {
   // navigation, for everyone: followPubkeys may raise the extension prompt or
   // come back asking for from-scratch confirmation, and the user has to still
   // be here to answer either — and a rejected/failed publish must never leave
-  // the UI claiming a calculation that was never fed. `followPubkeys` ingests
-  // the signed kind-3 into the backend before returning, so scoring runs on
-  // fresh follows; the FollowPicker's busy spinner covers the wait.
+  // the UI claiming a calculation that was never fed. The FollowPicker's busy
+  // spinner covers that wait; the server's copy is waited for in `proceedHome`.
   const commitFollows = async (pks: string[], opts?: FollowOptions) => {
     setSubmitting(true);
     const res = await followPubkeys(pks, opts);
@@ -130,7 +127,7 @@ export default function WelcomePage() {
       });
       return;
     }
-    proceedHome(res.followList); // published and acked
+    proceedHome(res.followList); // on the relays
   };
 
   const finish = (pks: string[]) => {
@@ -152,7 +149,7 @@ export default function WelcomePage() {
       setConfirmPks(null);
       toast({
         title: "Follow list found",
-        description: `Recovered ${res.follows} follow${res.follows === 1 ? "" : "s"} — adding your new follows to it.`,
+        description: `Recovered ${res.follows} follow${res.follows === 1 ? "" : "s"}. We're adding your new ones.`,
       });
       if (pks) void commitFollows(pks, { cachedBase: res.event });
     }
@@ -200,7 +197,7 @@ export default function WelcomePage() {
             {addOnly ? (
               <p className="mt-3 text-[15px] text-slate-500 dark:text-slate-400" data-testid="welcome-add-only">
                 You follow {knownFollows > 0 ? `${knownFollows.toLocaleString()} people` : "people already"}. Anyone you
-                pick is added — nobody is removed.
+                pick is added to that list, and nobody is removed.
               </p>
             ) : (
               <>
@@ -221,15 +218,15 @@ export default function WelcomePage() {
                     <div className="flex items-start gap-2.5">
                       <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand-accent" />
                       <span className="text-[13px] leading-relaxed text-slate-700 dark:text-slate-300">
-                        Your Verification Score — and everyone you can see through Brainstorm — is computed from your
-                        follow list. No follows, no Web of Trust.
+                        Your trust scores are built from who you follow, so there's nothing to calculate until you
+                        follow someone.
                       </span>
                     </div>
                     <div className="flex items-start gap-2.5">
                       <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand-accent" />
                       <span className="text-[13px] leading-relaxed text-slate-700 dark:text-slate-300">
-                        One follow is enough to start. More follows make your scores richer — and you can change your
-                        list anytime.
+                        One follow is enough to start. More follows give your scores more to go on, and you can change
+                        your list anytime.
                       </span>
                     </div>
                   </div>

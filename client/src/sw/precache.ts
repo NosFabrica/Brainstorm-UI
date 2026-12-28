@@ -8,6 +8,8 @@
 export interface BuiltFile {
   type: "chunk" | "asset";
   fileName: string;
+  /** The chunk's own name: a page's module, for a page. */
+  name?: string;
   isEntry?: boolean;
   isDynamicEntry?: boolean;
   facadeModuleId?: string | null;
@@ -21,26 +23,35 @@ export interface BuiltFile {
  * visitor in a browser tab shouldn't download screens they never open.
  */
 export const APP_SCREENS = [
+  // The home page's results, a chunk of their own (components/search/lazySearchResults).
+  "SearchResults",
   "DashboardPage",
   "MessagesPage",
   "NetworkPage",
-  "ProfilePage",
   "EventPage",
   "SettingsPage",
   "AlertsPage",
   "ReadingPage",
   "LoginPage",
   "ConnectionListPage",
+  // Not a screen: the cards under a profile (components/share/lazyProfileCards).
+  "profileCards",
+  // The tags on it and on its posts (components/share/lazyProfileTags).
+  "profileTags",
 ];
 
 /**
  * App-wide parts the entry loads lazily (App.tsx mounts them on every page):
  * without them in the shell, an offline launch fails on their import.
  */
-export const SHELL_PARTS = ["PrintJobHost", "RoutstrPurchaseHost"];
+export const SHELL_PARTS = ["PrintJobHost", "NoticesHost", "RoutstrPurchaseHost", "DemoScoreDisplaySwitcher"];
 
-/** A lazy chunk's module name: `/…/pages/MessagesPage.tsx` → `MessagesPage`. */
-const moduleName = (file: BuiltFile) => (file.facadeModuleId ?? "").replace(/^.*\//, "").replace(/\.[jt]sx?$/, "");
+/**
+ * A lazy chunk's module name: `/…/pages/MessagesPage.tsx` → `MessagesPage`. Rollup names no module for
+ * one that also holds what other chunks import; its own name is then the module's.
+ */
+const moduleName = (file: BuiltFile): string =>
+  (file.facadeModuleId ?? file.name ?? "").replace(/^.*\//, "").replace(/\.[jt]sx?$/, "");
 
 /**
  * Fonts belong in the shell, or an offline launch draws in the fallback face —
@@ -73,9 +84,7 @@ export function precacheLists(
   for (const file of Object.values(bundle))
     if (file.type === "asset" && SHELL_FONT.test(file.fileName)) shell.add(file.fileName);
 
-  const lazyChunks = Object.values(bundle).filter(
-    (file) => file.type === "chunk" && file.isDynamicEntry && file.facadeModuleId,
-  );
+  const lazyChunks = Object.values(bundle).filter((file) => file.type === "chunk" && file.isDynamicEntry);
   const found = new Set<string>();
   for (const file of lazyChunks) {
     const name = moduleName(file);

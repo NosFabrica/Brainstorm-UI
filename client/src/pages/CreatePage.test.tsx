@@ -1,0 +1,637 @@
+// @vitest-environment jsdom
+/** The Create page (/create): posts, threads and articles, kept as they are typed and published when their writer says. */
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Router } from "wouter";
+import { memoryLocation } from "wouter/memory-location";
+import { AssistantContext, type Assistant } from "@/hooks/useAssistant";
+import { newArticle, type ArticleDraft } from "@/lib/articles/article";
+import { articleDraft, articleDrafts, keepArticle, keepSyncRow } from "@/lib/articles/drafts";
+import { wordsOf } from "@/lib/articles/sync";
+import { keepPostDraft, postDrafts } from "@/lib/postDrafts";
+
+const h = vi.hoisted(() => ({
+  publish: vi.fn(),
+  note: vi.fn(),
+  thread: vi.fn(),
+  sync: { state: "synced", long: [] } as { state: string; long: string[] },
+  outside: false,
+  syncNow: vi.fn(),
+  left: vi.fn(),
+  flags: { photos: true, chatThreads: true },
+  open: vi.fn(),
+  send: vi.fn(),
+  photoProps: null as null | { send: (f: File) => Promise<string>; onSending: (n: number) => void },
+}));
+const me = "a".repeat(64);
+vi.mock("@/hooks/useActiveAccountDisplay", () => ({
+  useActiveAccountDisplay: () => ({ pubkey: "a".repeat(64), displayName: "Reader" }),
+}));
+vi.mock("@/services/articleSync", () => ({
+  useArticleSync: () => h.sync,
+  syncArticles: h.syncNow,
+  sendOnLeaving: h.left,
+  beforeMeeting: () => () => {},
+  asksOutside: () => h.outside,
+}));
+vi.mock("@/config/featureFlags", async (real) => ({ ...(await real<object>()), FEATURES: h.flags }));
+vi.mock("@/services/photos", () => ({
+  openPhoto: h.open,
+  makePhoto: async (file: File, cover?: object) => ({ blob: file, size: { w: 1600, h: 900 }, cover }),
+  sendPhoto: h.send,
+  toLookAt: async () => "data:image/jpeg;base64,AA",
+}));
+vi.mock("@/services/notes", () => ({ publishArticle: h.publish, publishNote: h.note, publishThread: h.thread }));
+vi.mock("@/components/messages/usePeopleSearch", () => ({
+  usePeopleSearch: () => ({ people: [] }),
+  personLabel: () => "",
+}));
+vi.mock("@/components/AppHeader", () => ({ AppHeader: () => null }));
+// The editor itself needs a browser that lays text out: it is tried in one (its state is tested beside it).
+vi.mock("@/components/write/StoryEditor", () => ({
+  default: ({
+    story,
+    onChange,
+    photos,
+  }: {
+    story: string;
+    onChange: (s: string) => void;
+    photos: typeof h.photoProps;
+  }) => {
+    h.photoProps = photos;
+    return <textarea aria-label="Your story" value={story} onChange={(e) => onChange(e.target.value)} />;
+  },
+}));
+
+import WritePage from "./CreatePage";
+
+let at: ReturnType<typeof memoryLocation>;
+const open = (path: string) => {
+  at = memoryLocation({ path, record: true });
+  return render(
+    <Router hook={at.hook}>
+      <WritePage />
+    </Router>,
+  );
+};
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const here = () => at.history![at.history!.length - 1];
+
+beforeEach(() => {
+  localStorage.clear();
+  h.publish.mockReset();
+  h.note.mockReset();
+  h.thread.mockReset();
+  h.syncNow.mockReset();
+  h.left.mockReset();
+  h.sync = { state: "synced", long: [] };
+  h.outside = false;
+  h.flags.photos = true;
+  h.send.mockReset();
+  h.open.mockReset().mockResolvedValue({ url: "blob:x", size: { w: 1600, h: 1600 }, close: () => {} });
+});
+afterEach(cleanup);
+
+const post = (n = 1) => screen.getByLabelText<HTMLTextAreaElement>(n > 1 ? `Post ${n}` : "Your post");
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const sentPost = (id: string) => ({ id: id.repeat(64), pubkey: me, kind: 1, tags: [], content: "", created_at: 1 });
+const draftPost = (id: string, text: string, more = {}) => keepPostDraft(me, { id, text, people: [], ...more });
+
+describe("writing a post", () => {
+  it("is what the page opens on, empty, with nothing kept until something is typed", async () => {
+    draftPost("one", "Before");
+    open("/create");
+    expect(post().value).toBe("");
+    expect(screen.getByRole("button", { name: "Publish" })).toHaveProperty("disabled", true);
+    expect(postDrafts(me)).toHaveLength(1);
+    fireEvent.change(post(), { target: { value: "The last tram left at 12:52." } });
+    expect(postDrafts(me)[0]).toMatchObject({ text: "The last tram left at 12:52." });
+    expect(here()).toBe(`/create/${postDrafts(me)[0].id}`);
+    expect(screen.getByRole("status").textContent).toBe("Saved in this browser");
+  });
+
+  it("goes out in one press, and is shown; its draft is gone", async () => {
+    h.note.mockResolvedValue(sentPost("e"));
+    open("/create");
+    fireEvent.change(post(), { target: { value: " The last tram. " } });
+    press("Publish");
+    await waitFor(() => expect(here()).toMatch(/^\/e\/nevent1/));
+    expect(h.note).toHaveBeenCalledWith({ text: "The last tram.", people: [] });
+    expect(postDrafts(me)).toEqual([]);
+  });
+
+  it("stays, and says why, where it isn't published", async () => {
+    h.note.mockRejectedValue(new Error("No relay took the post."));
+    open("/create");
+    fireEvent.change(post(), { target: { value: "The last tram." } });
+    press("Publish");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/wasn't published/);
+    expect(postDrafts(me)).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Try again" })).toHaveProperty("disabled", false);
+  });
+
+  it("says so where the browser won't keep it", () => {
+    open("/create");
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    fireEvent.change(post(), { target: { value: "The last tram." } });
+    expect(screen.getByText(/^Not saved/)).toBeTruthy();
+    full.mockRestore();
+  });
+
+  it("goes on into a thread, and where that stops partway goes on from there", async () => {
+    h.thread.mockImplementation(async (_: unknown, __: unknown, step: (now: object) => void) => {
+      step({ out: [sentPost("a")] });
+      throw new Error("No relay took the post.");
+    });
+    const page = open("/create");
+    fireEvent.change(post(), { target: { value: "One" } });
+    press("Add another post");
+    fireEvent.change(post(2), { target: { value: "Two" } });
+    press("Publish all 2");
+    expect(await screen.findByText(/1 of 2 published/)).toBeTruthy();
+    expect(screen.queryByLabelText("Your post")).toBeNull();
+    page.unmount();
+    open(`/create/${postDrafts(me)[0].id}`);
+    h.thread.mockResolvedValue([sentPost("a"), sentPost("b")]);
+    press("Continue");
+    await waitFor(() => expect(here()).toMatch(/^\/e\/nevent1/));
+    expect(h.thread.mock.lastCall![0]).toMatchObject({ text: "One", then: ["Two"] });
+    expect(h.thread.mock.lastCall![1]).toMatchObject({ out: [{ id: "a".repeat(64) }] });
+    expect(h.note).not.toHaveBeenCalled();
+  });
+
+  it("isn't sent twice by coming back to it while it is on its way", async () => {
+    let done: (e: object) => void = () => {};
+    h.note.mockReturnValue(new Promise((r) => (done = r)));
+    const page = open("/create");
+    fireEvent.change(post(), { target: { value: "One" } });
+    press("Publish");
+    const { id } = postDrafts(me)[0];
+    page.unmount();
+    open(`/create/${id}`);
+    expect(screen.getByRole("button", { name: /Publishing/ })).toHaveProperty("disabled", true);
+    await act(async () => done(sentPost("e")));
+    expect(postDrafts(me)).toEqual([]);
+  });
+});
+
+describe("writing an article", () => {
+  it("opens empty, and keeps it as it is typed", async () => {
+    open("/create/article");
+    await screen.findByLabelText("Your story");
+    expect(articleDrafts(me)).toEqual([]);
+    type("Title", "Night trams");
+    type("Subtitle", "Who chose the hour?");
+    type("Your story", "The 28 stops at 12:52.");
+    expect(await screen.findByText(/^Saved/)).toBeTruthy();
+    expect(articleDrafts(me)[0]).toMatchObject({
+      title: "Night trams",
+      subtitle: "Who chose the hour?",
+      body: "The 28 stops at 12:52.",
+    });
+    expect(here()).toBe(`/create/${articleDrafts(me)[0].id}`);
+  });
+
+  it("keeps the last words where the page is left before they were", async () => {
+    const page = open("/create/article");
+    await screen.findByLabelText("Your story");
+    type("Title", "Night trams");
+    page.unmount();
+    expect(articleDrafts(me)[0].title).toBe("Night trams");
+  });
+
+  it("says so where the browser won't keep it", async () => {
+    open("/create/article");
+    await screen.findByLabelText("Your story");
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    type("Title", "Night trams");
+    expect(await screen.findByText(/^Not saved/)).toBeTruthy();
+    full.mockRestore();
+  });
+});
+
+describe("choosing what it is", () => {
+  // There twice: in the bar, and on a phone under it.
+  const picker = () => screen.getAllByRole("group", { name: "What you're making" })[0];
+  const kind = () => picker().querySelector("[aria-pressed=true]")?.textContent;
+  const turn = (name: string) => fireEvent.click(within(picker()).getByRole("button", { name }));
+  const story = async () => (await screen.findByLabelText<HTMLTextAreaElement>("Your story")).value;
+
+  it("keeps the words, and one draft of them", async () => {
+    open("/create");
+    expect(kind()).toBe("Post");
+    fireEvent.change(post(), { target: { value: "Night trams" } });
+    turn("Article");
+    expect(await story()).toBe("Night trams");
+    expect(kind()).toBe("Article");
+    type("Your story", "Night trams, and why");
+    await waitFor(() => expect(articleDrafts(me)).toHaveLength(1));
+    expect(postDrafts(me)).toEqual([]);
+    expect(here()).toBe(`/create/${articleDrafts(me)[0].id}`);
+    turn("Post");
+    expect(post().value).toBe("Night trams, and why");
+  });
+
+  it("isn't taken for leaving the article once its words are kept", async () => {
+    draftPost("one", "Night trams");
+    open("/create/one");
+    turn("Article");
+    await story();
+    type("Your story", "Night trams, and why");
+    await waitFor(() => expect(postDrafts(me)).toEqual([]));
+    expect(h.left).not.toHaveBeenCalled();
+  });
+
+  it("looked at and left, changes nothing", async () => {
+    keepArticle(me, { ...newArticle("one"), title: "Night trams", body: "**Loud** words" });
+    open("/create/one");
+    await story();
+    turn("Post");
+    expect(post().value).toBe("Night trams\n\nLoud words");
+    turn("Article");
+    expect(await story()).toBe("**Loud** words");
+    expect(postDrafts(me)).toEqual([]);
+    expect(articleDrafts(me)).toHaveLength(1);
+  });
+
+  it("never lets go of what the other can't hold, and says so", async () => {
+    keepArticle(me, { ...newArticle("one"), title: "Night trams", body: "**Loud** words" });
+    open("/create/one");
+    await story();
+    turn("Post");
+    expect(screen.getByText("Your article is still in your drafts, as it was.")).toBeTruthy();
+    fireEvent.change(post(), { target: { value: "Shorter" } });
+    expect(postDrafts(me)).toHaveLength(1);
+    expect(articleDraft(me, "one")).toMatchObject({ title: "Night trams", body: "**Loud** words" });
+  });
+
+  it("publishes one as it was turned, untouched", async () => {
+    h.note.mockResolvedValue(sentPost("e"));
+    keepArticle(me, { ...newArticle("one"), body: "Plain words" });
+    open("/create/one");
+    await story();
+    turn("Post");
+    press("Publish");
+    await waitFor(() => expect(here()).toMatch(/^\/e\/nevent1/));
+    expect(h.note).toHaveBeenCalledWith({ text: "Plain words", people: [] });
+    expect([...postDrafts(me), ...articleDrafts(me)]).toEqual([]);
+  });
+
+  it("isn't offered for changes to what is published, or a thread partly out", async () => {
+    const published = { d: "x", at: 1, tags: [] };
+    keepArticle(me, { ...newArticle("one"), title: "T", body: "B", published });
+    const page = open("/create/one");
+    await story();
+    expect(screen.queryByRole("group", { name: "What you're making" })).toBeNull();
+    page.unmount();
+    draftPost("two", "One", { then: ["Two"], sent: { out: [sentPost("a")] } });
+    open("/create/two");
+    expect(screen.queryByRole("group", { name: "What you're making" })).toBeNull();
+  });
+});
+
+describe("drafts already begun", () => {
+  beforeEach(() => {
+    keepArticle(me, { ...newArticle("one"), title: "Night trams", body: "Three words here" });
+  });
+  it("are counted beside a new one, the one being written among them", () => {
+    draftPost("two", "Hello");
+    open("/create");
+    expect(screen.getAllByRole("link", { name: "Drafts 2" })[0].getAttribute("href")).toBe("/create/drafts");
+  });
+  it("are listed whatever they are, the last written first", () => {
+    draftPost("two", "First words\nand more", { then: ["b", "c"] });
+    open("/create/drafts");
+    const rows = screen.getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toMatch(/First words.*Thread of 3/);
+    expect(screen.getByRole("link", { name: /First words/ }).getAttribute("href")).toBe("/create/two");
+    fireEvent.click(screen.getByRole("link", { name: /First words/ }));
+    expect(post().value).toBe("First words\nand more");
+  });
+  it("offers to sync articles, and says that posts stay here", () => {
+    h.sync = { state: "off", long: [] };
+    draftPost("two", "Hello");
+    const page = open("/create/drafts");
+    expect(screen.getByRole("button", { name: "Sync my drafts" })).toBeTruthy();
+    expect(screen.getByText(/Posts stay in this browser until you publish them/)).toBeTruthy();
+    page.unmount();
+    localStorage.clear();
+    draftPost("two", "Hello");
+    open("/create/drafts");
+    expect(screen.queryByRole("button", { name: "Sync my drafts" })).toBeNull();
+  });
+  it("say what stays, where a thread partly out is discarded", async () => {
+    draftPost("two", "One", { then: ["Two"], sent: { out: [sentPost("a")] } });
+    open("/create/drafts");
+    press("Discard One");
+    expect(await screen.findByText(/already published stay up/)).toBeTruthy();
+    press("Discard");
+    await waitFor(() => expect(postDrafts(me)).toEqual([]));
+  });
+  it("are listed, to go on with or discard, beside a new one", async () => {
+    open("/create/drafts");
+    expect(screen.getByRole("link", { name: /Night trams/ }).getAttribute("href")).toBe("/create/one");
+    expect(screen.getByRole("link", { name: "Create" }).getAttribute("href")).toBe("/create");
+    fireEvent.click(screen.getByRole("button", { name: "Discard Night trams" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(articleDrafts(me)).toEqual([]));
+  });
+  it("open where they were left", async () => {
+    open("/create/one");
+    expect(((await screen.findByLabelText("Your story")) as HTMLTextAreaElement).value).toBe("Three words here");
+    expect((screen.getByLabelText("Title") as HTMLTextAreaElement).value).toBe("Night trams");
+  });
+  it("don't include a published one opened and left as it was, until something is changed", async () => {
+    keepArticle(me, { ...newArticle("two"), title: "Walks", body: "Words", untouched: true });
+    const page = open("/create/drafts");
+    expect(screen.queryByRole("link", { name: /Walks/ })).toBeNull();
+    page.unmount();
+    const editing = open("/create/two");
+    await screen.findByLabelText("Your story");
+    type("Subtitle", "Mine");
+    editing.unmount();
+    open("/create/drafts");
+    expect(screen.getByRole("link", { name: /Walks/ })).toBeTruthy();
+  });
+  it("say so where this browser hasn't one", () => {
+    open("/create/gone");
+    expect(screen.getByText("That draft isn't in this browser.")).toBeTruthy();
+  });
+});
+
+describe("publishing", () => {
+  const begin = async () => {
+    keepArticle(me, { ...newArticle("one"), title: "Night trams", body: "Words." });
+    open("/create/one");
+    await screen.findByLabelText("Your story");
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    return screen.findByRole("dialog");
+  };
+  const press = () => {
+    const buttons = screen.getAllByRole("button", { name: "Publish now" });
+    fireEvent.click(buttons[buttons.length - 1]);
+  };
+
+  it("asks first, then publishes what is written with its topics, lets the draft go and shows the article", async () => {
+    h.publish.mockResolvedValue({ id: "e".repeat(64), pubkey: me, kind: 30023, tags: [["d", "night-trams-one"]] });
+    await begin();
+    expect(h.publish).not.toHaveBeenCalled();
+    type("Topics", "#Trams, lisbon");
+    press();
+    await waitFor(() => expect(here()).toMatch(/^\/e\/naddr1/));
+    expect(h.publish).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Night trams", topics: ["trams", "lisbon"] }),
+    );
+    expect(articleDrafts(me)).toEqual([]);
+  });
+
+  it("keeps the draft and says why where it isn't published", async () => {
+    h.publish.mockRejectedValue(new Error("No relay took the article."));
+    await begin();
+    press();
+    expect(await screen.findByText("No relay took the article.")).toBeTruthy();
+    expect(articleDrafts(me)).toHaveLength(1);
+  });
+
+  it("isn't offered until there is a title and a story", async () => {
+    open("/create/article");
+    await screen.findByLabelText("Your story");
+    expect(screen.getByRole("button", { name: "Publish" })).toHaveProperty("disabled", true);
+    type("Title", "T");
+    act(() => type("Your story", "S"));
+    expect(screen.getByRole("button", { name: "Publish" })).toHaveProperty("disabled", false);
+  });
+});
+
+describe("with the assistant beside it", () => {
+  const story = () => screen.getByLabelText<HTMLTextAreaElement>("Your story").value;
+  const suggest = (changes: ArticleDraft["changes"]) =>
+    act(() => void keepArticle(me, { ...articleDrafts(me)[0], changes }));
+  const heads = (texts: string[]) =>
+    texts.map((text, i) => ({ id: `t${i}`, part: "title" as const, was: "Night trams", text }));
+  beforeEach(() => {
+    keepArticle(me, { ...newArticle("one"), title: "Night trams", body: "One." });
+  });
+
+  it("takes up other titles as they come, and one is picked or the writer's stays", async () => {
+    open("/create/one");
+    await screen.findByLabelText("Your story");
+    suggest(heads(["Last tram", "One o'clock"]));
+    fireEvent.click(screen.getByRole("button", { name: /One o'clock/ }));
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Title").value).toBe("One o'clock");
+    expect(articleDrafts(me)[0]).toMatchObject({ title: "One o'clock", changes: [] });
+    suggest(heads(["Last tram"]));
+    fireEvent.click(screen.getByRole("button", { name: "Keep my title" }));
+    expect(screen.queryByRole("group", { name: /Other titles/ })).toBeNull();
+    expect(articleDrafts(me)[0].title).toBe("One o'clock");
+  });
+
+  it("keeps the words being typed when a suggestion comes in the middle of them", async () => {
+    open("/create/one");
+    await screen.findByLabelText("Your story");
+    type("Your story", "One. Two");
+    suggest(heads(["Last tram"]));
+    expect(story()).toBe("One. Two");
+    expect(screen.getByRole("button", { name: /Last tram/ })).toBeTruthy();
+    fireEvent.blur(screen.getByLabelText("Your story"));
+    expect(articleDrafts(me)[0]).toMatchObject({ body: "One. Two", changes: [{ text: "Last tram" }] });
+  });
+
+  it("shows what was drafted into an empty one, and says which article is on screen", async () => {
+    const setOnScreen = vi.fn();
+    at = memoryLocation({ path: "/create/article", record: true });
+    render(
+      <AssistantContext.Provider value={{ setOnScreen } as unknown as Assistant}>
+        <Router hook={at.hook}>
+          <WritePage />
+        </Router>
+      </AssistantContext.Provider>,
+    );
+    await screen.findByLabelText("Your story");
+    const on = setOnScreen.mock.lastCall![0];
+    expect(on).toMatchObject({ kind: "article", begun: false });
+    act(() => void keepArticle(me, { ...newArticle(on.id), title: "Trams", body: "Drafted." }));
+    expect(story()).toBe("Drafted.");
+    expect(here()).toBe(`/create/${on.id}`);
+    expect(setOnScreen.mock.lastCall![0]).toMatchObject({ id: on.id, title: "Trams", begun: true });
+  });
+});
+
+describe("on the writer's other devices", () => {
+  const keep = () => keepArticle(me, { ...newArticle("one"), title: "Night trams", body: "Words." });
+  const cloud = async (name: RegExp) => fireEvent.click(await screen.findByRole("button", { name }));
+
+  it("says once it is there too, and that only its writer can read it", async () => {
+    keep();
+    keepSyncRow(me, { drafts: { one: { event: "e", at: 1, words: wordsOf(articleDraft(me, "one")!) } } });
+    open("/create/one");
+    await cloud(/On all your devices/);
+    expect(await screen.findByText(/only you can read it/)).toBeTruthy();
+    await screen.findByLabelText("Your story");
+    type("Title", "Night trams, later");
+    expect(await screen.findByRole("button", { name: /Not synced yet/ })).toBeTruthy();
+  });
+
+  it("goes there as it is left for the list, with its last words", async () => {
+    open("/create/article");
+    await screen.findByLabelText("Your story");
+    type("Title", "Night trams");
+    h.left.mockImplementation(() => expect(articleDrafts(me)[0].title).toBe("Night trams"));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await screen.findByRole("heading", { name: "Your drafts" });
+    expect(h.left).toHaveBeenCalledWith(me);
+  });
+
+  it("asks nothing of an outside signer until its owner presses", async () => {
+    keep();
+    h.sync = { state: "off", long: [] };
+    h.outside = true;
+    open("/create/one");
+    await cloud(/Only in this browser/);
+    expect(await screen.findByText(/Your signer may ask you/)).toBeTruthy();
+    expect(h.syncNow).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Sync my drafts" }));
+    expect(h.syncNow).toHaveBeenCalledWith(me, { asked: true });
+  });
+
+  it("says it is safe here where the relays don't answer, and tries again", async () => {
+    keep();
+    h.sync = { state: "waiting", long: [] };
+    open("/create/one");
+    await cloud(/Not synced yet/);
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(h.syncNow).toHaveBeenCalled();
+  });
+
+  it("says which is too long to go", async () => {
+    keep();
+    h.sync = { state: "synced", long: ["one"] };
+    open("/create/one");
+    expect(await screen.findByRole("button", { name: /Too long to sync/ })).toBeTruthy();
+  });
+
+  it("looks for them before saying there are none, on a device that never had any", async () => {
+    h.sync = { state: "syncing", long: [] };
+    const page = open("/create/drafts");
+    expect(screen.getByText(/Looking for your drafts/)).toBeTruthy();
+    expect(screen.queryByText("No drafts yet")).toBeNull();
+    page.unmount();
+    keepSyncRow(me, { met: 1 });
+    open("/create/drafts");
+    expect(screen.getByText("No drafts yet")).toBeTruthy();
+  });
+
+  it("tells another device's version from the one it was kept beside, and what discarding does", async () => {
+    keep();
+    keepArticle(me, { ...newArticle("two"), title: "Night trams", body: "Other words.", copy: true });
+    keepSyncRow(me, { drafts: { two: { event: "e", at: 1, words: "w" } } });
+    open("/create/drafts");
+    expect(screen.getByText(/From your other device/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "Discard Night trams" })[0]);
+    expect(await screen.findByText(/deletes it from all your devices/)).toBeTruthy();
+  });
+});
+
+describe("photos", () => {
+  const url = "https://photos.test/a.jpg";
+  const tag = ["imeta", `url ${url}`, "m image/jpeg", "dim 1600x900", "x aa"];
+  const file = new File(["x"], "tram.jpg", { type: "image/jpeg" });
+  const begin = async (over: Partial<ArticleDraft> = {}, help = vi.fn()) => {
+    keepArticle(me, { ...newArticle("one"), title: "Night trams", body: "Words.", ...over });
+    at = memoryLocation({ path: "/create/one", record: true });
+    render(
+      <AssistantContext.Provider value={{ open: vi.fn(), setOnScreen: vi.fn(), help } as unknown as Assistant}>
+        <Router hook={at.hook}>
+          <WritePage />
+        </Router>
+      </AssistantContext.Provider>,
+    );
+    await screen.findByLabelText("Your story");
+  };
+  const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+  const choose = () => fireEvent.change(screen.getByLabelText("Cover photo"), { target: { files: [file] } });
+  const kept = () => articleDraft(me, "one")!;
+
+  it("aren't there at all while they are switched off", async () => {
+    h.flags.photos = false;
+    await begin();
+    expect(screen.queryByRole("button", { name: /cover/i })).toBeNull();
+    expect(screen.queryByText(/Photos are public/)).toBeNull();
+    expect(h.photoProps).toBeUndefined();
+  });
+
+  it("are said to be public before any is chosen, and still are with a cover on", async () => {
+    await begin();
+    const line = "Photos are public as soon as you add them, even before you publish.";
+    expect(screen.getByText(line)).toBeTruthy();
+    cleanup();
+    await begin({ cover: { url, alt: "" } });
+    expect(screen.getByText(line)).toBeTruthy();
+  });
+
+  it("a cover is cut to a shape, sent, and kept with the article until it's taken off", async () => {
+    h.send.mockResolvedValue({ url, tag });
+    await begin();
+    choose();
+    fireEvent.click(await screen.findByRole("radio", { name: "Wide" }));
+    fireEvent.change(screen.getByRole("slider", { name: /top to bottom/ }), { target: { value: "100" } });
+    expect(h.send).not.toHaveBeenCalled();
+    press("Use this cover");
+    await waitFor(() => expect(kept().cover).toEqual({ url, alt: "" }));
+    expect(h.send).toHaveBeenCalledWith(expect.objectContaining({ cover: { shape: "wide", at: 1 } }));
+    expect(kept().photos).toEqual([tag]);
+    press("Remove cover");
+    await waitFor(() => expect(kept().cover).toBeUndefined());
+    expect(kept().body).toBe("Words.");
+  });
+
+  it("a cover that isn't taken says why, and can be tried again", async () => {
+    h.send.mockRejectedValue(new Error("This photo wasn't accepted."));
+    await begin();
+    choose();
+    fireEvent.click(await screen.findByRole("button", { name: "Use this cover" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("This photo wasn't accepted.");
+    expect((screen.getByRole("button", { name: "Use this cover" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(kept().cover).toBeUndefined();
+  });
+
+  it("nothing is published while one is on its way, and its size is kept with the article", async () => {
+    let sent: (photo: object) => void = () => {};
+    h.send.mockReturnValue(new Promise((done) => (sent = done)));
+    await begin();
+    const button = () => screen.getByRole("button", { name: "Publish" }) as HTMLButtonElement;
+    act(() => h.photoProps!.onSending(1));
+    expect(button().disabled).toBe(true);
+    expect(screen.getByText("Adding your photo…")).toBeTruthy();
+    await act(async () => {
+      const going = h.photoProps!.send(file);
+      sent({ url, tag });
+      expect(await going).toBe(url);
+      h.photoProps!.onSending(0);
+    });
+    expect(button().disabled).toBe(false);
+    await waitFor(() => expect(kept().photos).toEqual([tag]));
+  });
+
+  it("what one shows is suggested only when asked for, is the writer's to change, and its lack is said at the end", async () => {
+    const help = vi.fn().mockResolvedValue({ text: "A yellow tram at night." });
+    await begin({ cover: { url, alt: "" }, photos: [tag] }, help);
+    press("Publish");
+    expect(await screen.findByText(/^One photo has no description/)).toBeTruthy();
+    press("Keep writing");
+    press("Add a description");
+    expect(help).not.toHaveBeenCalled();
+    press("Suggest one");
+    const box = (await screen.findByLabelText("Description")) as HTMLTextAreaElement;
+    await waitFor(() => expect(box.value).toBe("A yellow tram at night."));
+    expect(help.mock.calls[0][0]).toEqual({ photo: "data:image/jpeg;base64,AA", title: "Night trams", caption: "" });
+    fireEvent.change(box, { target: { value: "The 28 at night." } });
+    press("Save");
+    await waitFor(() => expect(kept().cover).toEqual({ url, alt: "The 28 at night." }));
+  });
+});

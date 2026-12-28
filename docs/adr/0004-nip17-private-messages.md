@@ -83,7 +83,7 @@ The send answers once every recipient has a relay that took their wrap; slower
 relays keep going in the background and fill in the delivery details, so a
 dead inbox relay doesn't hold the composer for its timeout.
 
-Many inbox relays (auth.nostr1.com among the suggested ones) hand over an
+Many inbox relays (inbox.nostr.wine, for one) hand over an
 inbox, or take a wrap, only from a signed-in reader (NIP-42). services/relayAuth
 signs in, without asking, to any relay that refuses a read or a write — the
 reader's own inbox relays and a recipient's alike. A refused publish

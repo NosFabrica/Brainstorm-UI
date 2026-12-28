@@ -96,7 +96,7 @@ export function useTrustAnchorActions(userPubkey: string | undefined, taPubkey: 
       setDeactivateState("success");
       toast({
         title: "Provider deactivated",
-        description: "Brainstorm no longer publishes your scores for other apps to use.",
+        description: "Other Nostr apps are told to stop using Brainstorm for your scores.",
         duration: 4000,
       });
       setTimeout(() => {

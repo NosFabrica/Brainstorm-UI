@@ -5,7 +5,8 @@
  * way a deleted post is; and a video is dated by when it was published, since a restored
  * Vine's `created_at` is the day it was imported.
  */
-import { describe, expect, it, vi } from "vitest";
+import { AssistantContext, type Assistant } from "@/hooks/useAssistant";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AccountManager } from "applesauce-accounts";
@@ -17,6 +18,16 @@ import type { MinimalEvent } from "@/lib/noteRefs";
 vi.mock("@/services/nostr", async () => ({ ...(await import("@/test/fakeNostr")).nostrReadDefaults }));
 // Author scores are batched on a timer (services/trustSignals): answered here, so a late
 // flush after a test has ended finds an API to ask.
+const early = vi.hoisted(() => vi.fn());
+vi.mock("@/services/threadReplies", async (original) => ({
+  ...(await original<typeof import("@/services/threadReplies")>()),
+  askRepliesEarly: early,
+}));
+// An event named by its id never arrives here: what the page does meanwhile is what's tested.
+vi.mock("@/services/eventPageLoad", () => ({
+  loadEventForPage: () => new Promise(() => {}),
+  seedSearchWithHeld: async () => {},
+}));
 vi.mock("@/services/api", () => ({
   apiClient: { getHouseInfluence: async () => null, getTrustSignals: async () => new Map() },
 }));
@@ -57,16 +68,56 @@ const vine = (tags: string[][] = []): MinimalEvent => ({
   ],
 });
 
-const open = (event: MinimalEvent) =>
+const onScreen = vi.fn();
+const chat = { setOnScreen: onScreen } as unknown as Assistant;
+const open = (event: MinimalEvent) => show({ event });
+const show = (page: Parameters<typeof EventScreen>[0]) =>
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
-      <EventStoreProvider eventStore={eventStore}>
-        <AccountsProvider manager={new AccountManager<AccountMetadata>()}>
-          <EventScreen event={event} />
-        </AccountsProvider>
-      </EventStoreProvider>
-    </QueryClientProvider>,
+    <AssistantContext.Provider value={chat}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
+        <EventStoreProvider eventStore={eventStore}>
+          <AccountsProvider manager={new AccountManager<AccountMetadata>()}>
+            <EventScreen {...page} />
+          </AccountsProvider>
+        </EventStoreProvider>
+      </QueryClientProvider>
+    </AssistantContext.Provider>,
   );
+
+describe("the chat opened over the event page", () => {
+  beforeEach(() => void onScreen.mockReset());
+  it("is told the post, whoever wrote it", () => {
+    open({ ...vine(), kind: 1, content: "Until one.", tags: [] });
+    expect(onScreen).toHaveBeenLastCalledWith({
+      kind: "post",
+      on: { event: expect.objectContaining({ content: "Until one." }), author: expect.any(String) },
+    });
+  });
+  it("is told an article once, by the page that draws it", () => {
+    open({ ...vine(), kind: 30023, content: "# Trams", tags: [["d", "trams"]] });
+    const told = onScreen.mock.calls.filter(([on]) => on);
+    expect(told).toHaveLength(1);
+    expect(told[0][0]).toMatchObject({ kind: "post", on: { event: { kind: 30023 } } });
+  });
+  it("is told nothing of a reaction, which nobody answers", () => {
+    open({ ...vine(), kind: 7, content: "+", tags: [["e", "2".repeat(64)]] });
+    expect(onScreen).not.toHaveBeenCalled();
+  });
+});
+
+describe("an event named by its id", () => {
+  it("has its replies asked for while it is still on its way", () => {
+    early.mockClear();
+    show({ ptr: { id: "4".repeat(64), relays: ["wss://hint.example"] } });
+    expect(early).toHaveBeenCalledExactlyOnceWith("4".repeat(64), ["wss://hint.example"]);
+  });
+
+  it("asks nothing ahead for one already here: its thread does, by every name it has", () => {
+    early.mockClear();
+    open(vine());
+    expect(early).not.toHaveBeenCalled();
+  });
+});
 
 describe("the event page — an expired event", () => {
   it("says the post has expired, in place of the event", () => {

@@ -137,6 +137,7 @@ export const SIGNED_KINDS = [
   24242, // Blossom upload auth
   27235, // NIP-98 HTTP auth
   30078, // NIP-78 app data
+  31234, // NIP-37 draft: an article being written, on the writer's other devices
   34817, // NIP-FB scheduled task (the Observer's morning paper)
   35128, // NIP-5A site manifest: the reader's Observer site
 ];

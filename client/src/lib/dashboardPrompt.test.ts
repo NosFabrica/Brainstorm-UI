@@ -11,7 +11,7 @@ describe("dashboardPrompt", () => {
   it("activation outranks everything: it is the one thing other apps need from the user", () => {
     expect(dashboardPrompt({ activatePending: true, consentDue: true, inviteDue: true })).toEqual({
       key: "activate",
-      label: "Not visible in apps yet",
+      label: "Other apps can't see your scores yet",
       action: "Activate Brainstorm",
     });
   });
@@ -23,7 +23,7 @@ describe("dashboardPrompt", () => {
   it("with scores live and nothing owed, the invite is the prompt", () => {
     expect(dashboardPrompt({ activatePending: false, consentDue: false, inviteDue: true })).toEqual({
       key: "invite",
-      label: "Your network is live",
+      label: "Your scores are ready",
       action: "Invite friends",
     });
   });

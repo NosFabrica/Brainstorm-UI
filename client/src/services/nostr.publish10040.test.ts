@@ -10,13 +10,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { finalizeEvent } from "nostr-tools/pure";
 
-const publish = vi.fn();
 const relayPublish = vi.fn();
 const outbox: { event: { tags: string[][] } | undefined } = { event: undefined };
 
 vi.mock("@/lib/relayPool", () => ({
   pool: {
-    publish: (...args: unknown[]) => publish(...args),
     relay: (url: string) => ({ publish: (...args: unknown[]) => relayPublish(url, ...args) }),
   },
 }));
@@ -66,17 +64,13 @@ let nostr: typeof import("./nostr");
 
 const signed = (kind: number) => finalizeEvent({ kind, created_at: 0, tags: [], content: "" } as never, SECRET);
 
-/** The relay list a publish actually targeted, however it was sent. */
-const targeted = (): string[] =>
-  publish.mock.calls.length
-    ? (publish.mock.calls[0]?.[0] as string[])
-    : relayPublish.mock.calls.map((call) => call[0] as string);
+/** The relays a publish was sent to. */
+const targeted = (): string[] => relayPublish.mock.calls.map((call) => call[0] as string);
 
 beforeEach(async () => {
   vi.clearAllMocks();
   vi.resetModules();
   outbox.event = undefined;
-  publish.mockResolvedValue([{ ok: true, from: "wss://relay.damus.io/", message: "" }]);
   relayPublish.mockResolvedValue({ ok: true, message: "" });
   nostr = await import("./nostr");
 });
@@ -103,7 +97,7 @@ describe("publishing a NIP-85 declaration", () => {
     expect(targeted().filter((url) => url.includes("nip85-staging"))).toHaveLength(1);
   });
 
-  it("reaches it on the quorum path too — the one the Activate and Update buttons use", async () => {
+  it("reaches it with the count the Activate and Update buttons ask for", async () => {
     await nostr.publishToRelays(signed(10040), undefined, { need: 2, timeoutMs: 8000 });
 
     expect(targeted()).toContain(`${NIP85}/`);

@@ -1,7 +1,7 @@
 import { useListKinds } from "@/hooks/useListKinds";
 import { HomeFooter } from "@/components/HomeFooter";
 import { useLocation, useSearch } from "wouter";
-import { hasHopped, markHopped, trackHistoryEntry } from "@/lib/historyState";
+import { hasHopped, markHopped } from "@/lib/historyState";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { pushRecentQuery, pushRecentScoped } from "@/lib/recentSearches";
 import { Suspense, useState, useEffect, useRef, useCallback, useMemo } from "react";
@@ -320,7 +320,6 @@ export default function Landing() {
             currentUrl.searchParams.delete("list");
             currentUrl.searchParams.delete("tagged");
             window.history.pushState({}, "", currentUrl.pathname + currentUrl.search);
-            trackHistoryEntry();
           }
         } catch {}
       }
@@ -586,7 +585,6 @@ export default function Landing() {
         if (tokens) url.searchParams.set("f", tokens);
         else url.searchParams.delete("f");
         window.history.pushState({}, "", url.pathname + url.search);
-        trackHistoryEntry();
       } catch {}
       setSubmitted(tokens);
     },
@@ -704,10 +702,9 @@ export default function Landing() {
           data-testid={hasSearched ? "search-band" : "search-hero"}
         >
           <style>{`@keyframes homeFadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }`}</style>
-          {/* The kinds' lists (Books, Places…), read once the page is idle, so a first search's previews come on time. */}
-          {kinds.map((k) => (
-            <k.Warm key={k.key} />
-          ))}
+          {/* The kinds' lists (Books, Places…), read ahead of a first search. A search's own
+              previews read them for themselves. */}
+          {!hasSearched && kinds.map((k) => <k.Warm key={k.key} />)}
 
           {/* The band's paint, on its own layer: the content row is only as
               wide as the results column, so painting the row itself drew a
@@ -979,9 +976,9 @@ export default function Landing() {
 
       {/* Footer (Google-search pattern): secondary/info links sit quietly at the
           bottom, muted and small, so they never compete with the search box.
-          Hidden on mobile — on a phone the viewport belongs to the search box,
-          and these wrap into a block that crowds it. The mobile tab bar already
-          carries the primary navigation. */}
+          A phone shows Privacy and Terms only: the viewport belongs to the search
+          box, and all six wrap into a block that crowds it. The mobile tab bar
+          already carries the primary navigation. */}
       <HomeFooter />
     </div>
   );

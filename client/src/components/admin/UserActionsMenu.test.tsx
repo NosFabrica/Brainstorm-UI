@@ -40,6 +40,15 @@ describe("UserActionsMenu", () => {
     expect(await screen.findByText("Resync published state")).toBeInTheDocument();
   });
 
+  it("reset weights opens its confirm dialog after the menu closes", async () => {
+    renderWithProviders(<UserActionsMenu pubkey={PK} onTrigger={() => {}} onView={() => {}} testIdSuffix="0" />);
+
+    await userEvent.click(screen.getByTestId("user-actions-0"));
+    await userEvent.click(await screen.findByTestId("user-action-reset-weights"));
+
+    expect(await screen.findByTestId("button-confirm-reset-weights")).toBeInTheDocument();
+  });
+
   it("disables triggering while a run is in flight", async () => {
     const onTrigger = vi.fn();
     renderWithProviders(

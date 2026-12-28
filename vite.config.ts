@@ -6,6 +6,7 @@ import { fileURLToPath } from "url";
 import zlib from "zlib";
 import { precacheLists, type BuiltFile } from "./client/src/sw/precache";
 import { bundleReport, type BudgetFile } from "./client/src/buildChecks/bundleBudget";
+import { assistantInstructions } from "./client/src/lib/assistant/instructions/plugin";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -246,6 +247,7 @@ export default defineConfig({
     spaFallbackPlugin(),
     serviceWorkerPlugin(),
     bundleBudgetPlugin(),
+    assistantInstructions(),
   ],
   define: {
     __BUILD_ID__: JSON.stringify(BUILD_ID),
@@ -304,6 +306,14 @@ export default defineConfig({
         target: "https://nominatim.openstreetmap.org",
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/osm/, ""),
+        headers: { "User-Agent": "Brainstorm-UI-dev" },
+      },
+      // Apple's podcast directory, the same way (services/podcastDirectory): the assistant
+      // asks our origin for the show someone named.
+      "/applepodcasts": {
+        target: "https://itunes.apple.com",
+        changeOrigin: true,
+        rewrite: (path) => `${path.replace(/^\/applepodcasts/, "")}&media=podcast&entity=podcast&limit=10`,
         headers: { "User-Agent": "Brainstorm-UI-dev" },
       },
       "/link-preview": {

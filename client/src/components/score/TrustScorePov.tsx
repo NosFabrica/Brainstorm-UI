@@ -55,14 +55,14 @@ export function PovTag({ pov }: { pov: ScorePov }) {
       className="inline-flex items-center gap-1 rounded-full border border-brand-primary/20 bg-brand-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-brand-primary dark:border-brand-primary/[0.3] dark:bg-brand-primary/15 dark:text-brand-link"
       data-testid="pov-tag"
     >
-      <UserRound className="h-2.5 w-2.5" /> Personalized
+      <UserRound className="h-2.5 w-2.5" /> My perspective
     </span>
   ) : (
     <span
       className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-400"
       data-testid="pov-tag"
     >
-      <Globe className="h-2.5 w-2.5" /> Global
+      <Globe className="h-2.5 w-2.5" /> Brainstorm
     </span>
   );
 }
@@ -213,8 +213,8 @@ export function TrustScoreModal({
         <DialogHeader>
           <DialogTitle>Verification Score</DialogTitle>
           <DialogDescription className="text-[13px] leading-relaxed">
-            A Verification Score (0–100) measures how verified an account is, based on real people's follows, mutes and
-            reports — not an algorithm. The same account can score differently depending on{" "}
+            A Verification Score runs from 0 to 100. It's worked out from who people follow, mute and report, so the
+            same account can score differently depending on{" "}
             <span className="font-semibold text-slate-700 dark:text-slate-200">whose network</span> you look through.
           </DialogDescription>
         </DialogHeader>
@@ -230,10 +230,10 @@ export function TrustScoreModal({
               <Lock className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
               <span className="min-w-0">
                 <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200">
-                  <UserRound className="h-3.5 w-3.5 text-brand-primary" /> Personalized — for you
+                  <UserRound className="h-3.5 w-3.5 text-brand-primary" /> My perspective
                 </span>
                 <span className="mt-0.5 block text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                  Scores through <span className="font-medium">your own</span> network. Sign in free to unlock it{" "}
+                  Scores through <span className="font-medium">your own</span> network. Sign in free to see them{" "}
                   <ArrowRight className="inline h-3 w-3" />
                 </span>
               </span>
@@ -249,7 +249,7 @@ export function TrustScoreModal({
               <UserRound className="mt-0.5 h-4 w-4 shrink-0 text-brand-primary" />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-800 dark:text-slate-200">
-                  Personalized — for you
+                  My perspective
                   {p.active && (
                     <span className="text-[10px] font-bold uppercase tracking-wide text-brand-primary dark:text-brand-link">
                       Current view
@@ -257,8 +257,8 @@ export function TrustScoreModal({
                   )}
                 </span>
                 <span className="mt-0.5 block text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                  Seen through <span className="font-medium">your own</span> network — the people you trust, and who
-                  they trust.
+                  Seen through <span className="font-medium">your own</span> network: the people you trust, and who they
+                  trust.
                 </span>
               </span>
               {scores && (
@@ -284,7 +284,7 @@ export function TrustScoreModal({
             <Globe className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-800 dark:text-slate-200">
-                Global — everyone
+                Brainstorm
                 {g.active && (
                   <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                     Current view
@@ -292,7 +292,7 @@ export function TrustScoreModal({
                 )}
               </span>
               <span className="mt-0.5 block text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                Brainstorm's network-wide view — the same number every visitor sees.
+                Brainstorm's own view of the network. Every visitor sees the same number.
               </span>
             </span>
             {scores && (

@@ -3,6 +3,8 @@ import type { NostrEvent } from "nostr-tools";
 import { Tag as TagIcon } from "lucide-react";
 import { useStoreEvents } from "@/hooks/useStoreEvents";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
+import { AnswerOnCard } from "@/components/share/answer/Answer";
+import { nameIn } from "@/lib/displayName";
 import { EmbeddedNoteCard } from "@/components/share/EmbeddedNoteCard";
 import { AllResults } from "@/components/search/AllResults";
 import { fetchAddressableEvents, fetchEventsByIds } from "@/services/nostr";
@@ -230,6 +232,12 @@ export function TaggedNotes({
                       author={profiles?.get(note.pubkey ?? "")}
                       profiles={profiles}
                       href={eventPath({ id: note.id, pubkey: note.pubkey })}
+                      footer={
+                        <AnswerOnCard
+                          event={note as unknown as MinimalEvent}
+                          author={nameIn(profiles?.get(note.pubkey ?? ""))}
+                        />
+                      }
                     />
                   ))}
                 </div>

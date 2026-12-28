@@ -18,11 +18,15 @@ import {
   Tag as TagIcon,
   CalendarClock,
   Gauge,
+  LayoutDashboard,
   MessageCircle,
   Smartphone,
   ListChecks,
   Newspaper,
+  PenLine,
+  Bookmark,
 } from "lucide-react";
+import { FEATURES } from "@/config/featureFlags";
 import { Chip } from "@/components/ui/chip";
 import { PovToggle } from "@/components/score/TrustScorePov";
 import { ShareProfileModal } from "@/components/ShareProfileModal";
@@ -55,6 +59,7 @@ import type { AppKey } from "@/components/AppsLauncher";
 import { Nip05Handle } from "@/components/Nip05Check";
 import { useInstallApp } from "@/components/InstallApp";
 import { hasOwnScores } from "@/lib/ownScores";
+import { useKeptScreens } from "@/lib/assistant/screens/kept";
 
 /**
  * Where "add another account" goes. Adding one is an errand, not a destination, so
@@ -152,8 +157,8 @@ export function useAccountMenu(user: AccountDisplay, onLogout: () => void, close
               <AlertDialogHeader>
                 <AlertDialogTitle>Save a backup before you remove this account?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This account's key lives in this browser and nowhere else. Removing it deletes the key — without a
-                  backup file it can't be recovered, here or anywhere. It takes a few seconds.
+                  This account's key is saved only in this browser. Removing the account deletes the key, and without a
+                  backup file there's no way to get it back. Saving one takes a few seconds.
                 </AlertDialogDescription>
                 <HeldPurchasesWarning account={removing.account} />
               </AlertDialogHeader>
@@ -186,8 +191,8 @@ export function useAccountMenu(user: AccountDisplay, onLogout: () => void, close
                 <AlertDialogTitle>Remove this account from this device?</AlertDialogTitle>
                 <AlertDialogDescription>
                   {removing && removalLosesKey(removing.account)
-                    ? "This account's key lives in this browser and nowhere else, and removing it deletes the key. Without a backup file it can't be recovered, here or anywhere."
-                    : "Everything this browser holds for it goes, including its npub. Anyone holding the key elsewhere can add it again; nobody else can."}
+                    ? "This account's key is saved only in this browser, and removing the account deletes it. Without a backup file, there's no way to get it back."
+                    : "This deletes everything this browser has saved for the account, including its npub. You can only add it again if you have its key somewhere else."}
                 </AlertDialogDescription>
                 <HeldPurchasesWarning account={removing?.account} />
               </AlertDialogHeader>
@@ -269,6 +274,8 @@ export function AccountMenuBody({
   // before "my perspective" means anything. Without it the control renders as
   // an honest single Brainstorm chip rather than a switch that does nothing.
   const calcDone = hasOwnScores(user.pubkey);
+  // Built in the chat and kept: a row once there is one to open.
+  const screens = useKeptScreens(user.pubkey);
   const canPersonalize = !!user.pubkey && calcDone;
 
   if (pane === "switcher") {
@@ -350,6 +357,7 @@ export function AccountMenuBody({
         </button>
         <button
           type="button"
+          data-to={`/p/${user.npub}`}
           onClick={() => onNavigate(`/p/${user.npub}`)}
           className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-full border border-slate-300/70 bg-white/50 px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:border-brand-accent/40 hover:bg-white/80 dark:border-white/15 dark:bg-white/[0.06] dark:text-slate-100 dark:hover:bg-white/[0.12]"
           data-testid="dropdown-view-profile"
@@ -381,6 +389,7 @@ export function AccountMenuBody({
           <PovToggle canPersonalize avatarUrl={user.picture} className="w-full justify-center" />
           <button
             type="button"
+            data-to="/personalization"
             onClick={() => onNavigate("/personalization")}
             className="mt-1.5 block w-full rounded text-center text-[11px] text-brand-link transition-colors hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40"
             data-testid="menu-pov-learn-more"
@@ -401,6 +410,7 @@ export function AccountMenuBody({
       <div className="px-3 pb-3">
         <button
           type="button"
+          data-to="/tags/mine"
           onClick={() => onNavigate("/tags/mine")}
           className="flex w-full items-center justify-center gap-1.5 rounded-full border border-slate-300/70 bg-white/50 px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:border-brand-accent/40 hover:bg-white/80 dark:border-white/15 dark:bg-white/[0.06] dark:text-slate-100 dark:hover:bg-white/[0.12]"
           data-testid="dropdown-my-tags"
@@ -419,6 +429,7 @@ export function AccountMenuBody({
               <button
                 key={t.key}
                 type="button"
+                data-to={t.path}
                 onClick={() => onNavigate(t.path)}
                 className={
                   "flex flex-col items-center justify-center gap-1.5 rounded-xl border px-2 py-3 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent/50 " +
@@ -476,10 +487,44 @@ export function AccountMenuBody({
         <MenuRow
           icon={Newspaper}
           label="The Observer"
+          to="/front-page"
           onClick={() => onNavigate("/front-page")}
           testId="dropdown-front-page"
         />
-        <MenuRow icon={Gauge} label="Insights" onClick={() => onNavigate("/insights")} testId="dropdown-insights" />
+        {FEATURES.chatScreens && screens.length > 0 && (
+          <MenuRow
+            icon={LayoutDashboard}
+            label="Your screens"
+            to="/screens"
+            onClick={() => onNavigate("/screens")}
+            testId="dropdown-screens"
+          />
+        )}
+        {FEATURES.saves && (
+          <MenuRow
+            icon={Bookmark}
+            label="Saved"
+            to="/saved"
+            onClick={() => onNavigate("/saved")}
+            testId="dropdown-saved"
+          />
+        )}
+        {FEATURES.articles && (
+          <MenuRow
+            icon={PenLine}
+            label="Create"
+            to="/create"
+            onClick={() => onNavigate("/create")}
+            testId="dropdown-create"
+          />
+        )}
+        <MenuRow
+          icon={Gauge}
+          label="Insights"
+          to="/insights"
+          onClick={() => onNavigate("/insights")}
+          testId="dropdown-insights"
+        />
         {isFree && billingAvailable !== false && (
           // NOT a lightning bolt. On a Nostr client ⚡ means zaps and Lightning,
           // and plans are billed by card — the icon implied a payment rail we
@@ -491,6 +536,7 @@ export function AccountMenuBody({
           <MenuRow
             icon={CalendarClock}
             label={solePurchasableName ? `Get ${solePurchasableName}` : "See plans"}
+            to="/pricing"
             onClick={() => onNavigate("/pricing")}
             testId="dropdown-get-priority"
           />
@@ -500,14 +546,22 @@ export function AccountMenuBody({
         <MenuRow
           icon={SettingsIcon}
           label="Settings"
+          to="/settings"
           onClick={() => onNavigate("/settings")}
           testId="dropdown-settings"
         />
         <InstallAppRow close={close} />
-        <MenuRow icon={HelpCircle} label="Help & FAQ" onClick={() => onNavigate("/faq")} testId="dropdown-faq" />
+        <MenuRow
+          icon={HelpCircle}
+          label="Help & FAQ"
+          to="/faq"
+          onClick={() => onNavigate("/faq")}
+          testId="dropdown-faq"
+        />
         <MenuRow
           icon={LifeBuoy}
           label="Support"
+          to="/support"
           onClick={() => onNavigate("/support")}
           testId="dropdown-support"
           dot={supportUnread > 0}
@@ -521,6 +575,7 @@ export function AccountMenuBody({
         <div className="px-3 pb-2 pt-1">
           <button
             type="button"
+            data-to="/admin"
             onClick={() => onNavigate("/admin")}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-primary-hover"
             data-testid="dropdown-admin"
@@ -572,6 +627,7 @@ function AccountSetupRow({ onNavigate }: { onNavigate: (path: string) => void })
     <MenuRow
       icon={ListChecks}
       label="Account setup"
+      to="/setup"
       onClick={() => onNavigate("/setup")}
       testId="dropdown-account-setup"
       badge={count}
@@ -599,6 +655,7 @@ function InstallAppRow({ close }: { close: () => void }) {
 function MenuRow({
   icon: Icon,
   label,
+  to,
   onClick,
   tone = "default",
   testId,
@@ -607,6 +664,8 @@ function MenuRow({
 }: {
   icon: React.ComponentType<{ className?: string }>;
   label: string;
+  /** Where it goes, where it goes somewhere: that page's code is fetched as it is reached for (lib/linkIntent). */
+  to?: string;
   onClick: () => void;
   tone?: "default" | "danger";
   testId?: string;
@@ -622,6 +681,7 @@ function MenuRow({
   return (
     <button
       type="button"
+      data-to={to}
       onClick={onClick}
       className={
         "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent/40 " +

@@ -12,6 +12,9 @@ import {
   offerCornerDock,
   registerBottomChrome,
   registerCornerChrome,
+  stepTabBarAside,
+  tabBarAside,
+  watchTabBarAside,
   watchCornerDock,
   __resetBottomChrome,
 } from "./bottomChrome";
@@ -91,5 +94,22 @@ describe("bottomChrome — the stack of things at the bottom of the window", () 
     registerBottomChrome("player", "56px");
     registerBottomChrome("player", "64px");
     expect(bottomChromeTotal()).toBe("calc(0px + 64px)");
+  });
+
+  it("lets the tab bar step aside for a page being read, without moving the page", () => {
+    registerBottomChrome("tabbar", "64px");
+    const padded = document.body.style.paddingBottom;
+    let told = 0;
+    const off = watchTabBarAside(() => told++);
+    const back = stepTabBarAside();
+    expect(tabBarAside()).toBe(true);
+    expect(root().getPropertyValue("--bs-aside")).toContain("--bs-chrome-tabbar");
+    expect(document.body.style.paddingBottom).toBe(padded);
+    back();
+    back();
+    expect(tabBarAside()).toBe(false);
+    expect(root().getPropertyValue("--bs-aside")).toBe("");
+    expect(told).toBe(2);
+    off();
   });
 });

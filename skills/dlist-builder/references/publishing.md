@@ -50,8 +50,9 @@ JSON Lines, one record per line:
 
 - `d`: the item's stable id, from the thing itself (modeling.md, principle 3). Without one,
   the item gets a random `d`, and running the build again publishes it twice.
-- `values`: field → value. Numbers become text, arrays are joined with ", ", empty values are
-  dropped. A field the list doesn't declare blocks the item.
+- `values`: field → value. Numbers become text, arrays are joined with ", " (at a field named
+  with `--repeat`, one tag per value instead), empty values are dropped. A field the list
+  doesn't declare blocks the item.
 - `at`: a point. The list's `location` field gets its 9-character geohash, plus the
   6-, 5- and 4-character cells that relays find it by area with.
 - `tags`: extra single-letter index tags (`i`, `k`, `t`), written after the fields. Never a

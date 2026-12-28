@@ -188,15 +188,15 @@ export function ListField({
                 <li key={item} className="break-words">
                   {of(item)?.state === "unsearchable" ? (
                     <>
-                      <strong className="font-semibold">{item}</strong> has nothing a paper can search for, so a print
-                      skips it.
+                      <strong className="font-semibold">{item}</strong> isn't something we can search for, so your paper
+                      leaves it out.
                     </>
                   ) : quiet ? (
                     quiet(item)
                   ) : (
                     <>
                       Nothing about <strong className="font-semibold">{item}</strong> from the people you trust this
-                      week. {listed?.(item) ? "Keep it" : "Check the spelling, or keep it"} if it has only been quiet.
+                      week. {listed?.(item) ? "Keep it" : "Check the spelling, or keep it"} if it's just been quiet.
                     </>
                   )}
                 </li>

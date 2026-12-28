@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { Link } from "wouter";
 import { Search, Tag as TagIcon, User as UserIcon, Users } from "lucide-react";
 import { TagsPageShell } from "@/components/tags/TagsPageShell";
@@ -27,8 +28,8 @@ type Sort = "used" | "az";
 export default function TagIndexPage() {
   const { data, isLoading } = useTagIndex();
   const signedIn = !!useActiveAccountDisplay()?.pubkey;
-  const [sort, setSort] = useState<Sort>("used");
-  const [filter, setFilter] = useState("");
+  const [sort, setSort] = useEntryState<Sort>("tagIndex.sort", "used");
+  const [filter, setFilter] = useEntryState("tagIndex.filter", "");
 
   const q = filter.trim().toLowerCase();
 
@@ -64,7 +65,7 @@ export default function TagIndexPage() {
   );
 
   return (
-    <TagsPageShell view="browse" title="Tags" subtitle="What the network says people are known for.">
+    <TagsPageShell view="browse" title="Tags" subtitle="Tags people have added to each other's profiles.">
       <div data-testid="tag-index-page">
         <div className="mt-5 flex flex-wrap items-center gap-2">
           <div className="relative min-w-0 flex-1">
@@ -132,7 +133,7 @@ export default function TagIndexPage() {
               href="/tags/mine"
               icon={UserIcon}
               title="Your tags"
-              description="What people say about you, and what you've said about them"
+              description="Tags people have put on you, and the ones you've put on other people"
               testId="tag-index-mine"
             />
           </div>

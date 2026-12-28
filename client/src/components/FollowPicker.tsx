@@ -231,7 +231,7 @@ export function FollowPicker({ onContinue, continueLabel, busy = false, addOnly 
           </div>
         )}
         {searched && !searching && query.trim().length >= 2 && results.length === 0 && (
-          <p className="mt-2 text-sm text-slate-400 dark:text-slate-500">No matches — try a different name.</p>
+          <p className="mt-2 text-sm text-slate-400 dark:text-slate-500">No matches. Try a different name.</p>
         )}
       </section>
 

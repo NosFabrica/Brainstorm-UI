@@ -42,7 +42,8 @@ export function MoreResults({
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) onMoreRef.current();
       },
-      { rootMargin: "0px 0px 600px 0px" },
+      // Two screens ahead: a page takes about a second, and a fast scroll covers 600px in less.
+      { rootMargin: "0px 0px 200% 0px" },
     );
     io.observe(el);
     return () => io.disconnect();

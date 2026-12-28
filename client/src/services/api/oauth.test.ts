@@ -127,7 +127,7 @@ describe("decideOAuthRequest", () => {
 
   it("refuses an answer with nowhere to go", async () => {
     session.fetch.mockResolvedValue(json(200, {}));
-    await expect(oauthApi.decideOAuthRequest(ID, true)).rejects.toThrow(/way back/);
+    await expect(oauthApi.decideOAuthRequest(ID, true)).rejects.toThrow(/without the app's address/);
   });
 });
 
@@ -230,8 +230,8 @@ describe("failureReason", () => {
   });
 
   it("is what was wrong with an answer the page couldn't use", () => {
-    expect(failureReason(new OAuthRequestError("The answer came back without a way back to the app", 200))).toBe(
-      "The answer came back without a way back to the app.",
+    expect(failureReason(new OAuthRequestError("The answer came back without the app's address", 200))).toBe(
+      "The answer came back without the app's address.",
     );
   });
 

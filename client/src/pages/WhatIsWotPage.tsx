@@ -9,8 +9,8 @@ import {
   User,
   Users,
   HelpCircle,
-  MousePointerClick,
-  MessageSquareQuote,
+  UserPlus,
+  Flag,
   Globe,
   Building2,
   Store,
@@ -33,9 +33,9 @@ import { cn } from "@/lib/utils";
  *
  * Positioning: plain-English "search that just works." The underlying tech
  * (nostr, relays, keys, signatures) and the formula/parameter tuning from the
- * old dark build are intentionally hidden. Two concepts from the old page are
- * preserved but de-jargoned: trust fades with distance, and actions speak
- * louder than claims.
+ * old dark build are intentionally hidden. One concept from the old page is
+ * preserved but de-jargoned: trust fades with distance. What counts towards a
+ * score is said plainly: follows, mutes and reports.
  */
 
 // Trust fades with distance — the four rings, most-trusted to least.
@@ -43,109 +43,108 @@ const trustRings = [
   {
     icon: User,
     label: "You",
-    detail: "This is you. Everyone else is measured by how close they are to your circle.",
+    detail: "Everyone else is measured by how close they are to you.",
     level: 4,
     levelLabel: "Anchor",
   },
   {
     icon: Users,
     label: "People you trust",
-    detail: "The people you follow and actually talk to. Their take counts the most.",
+    detail: "The people you follow. Their opinion counts the most.",
     level: 3,
     levelLabel: "High trust",
   },
   {
     icon: ConnectionsIcon,
     label: "Their connections",
-    detail: "People your friends vouch for. Still trusted, just a little less, since they're one step further out.",
+    detail: "The people your friends follow. They count a little less, since they're one step further out.",
     level: 2,
     levelLabel: "Some trust",
   },
   {
     icon: HelpCircle,
     label: "Strangers",
-    detail: "People with no link to your circle yet. They start from scratch and earn trust over time.",
+    detail: "People with no link to you yet. They stay at zero until somebody you trust follows them.",
     level: 1,
     levelLabel: "Unproven",
   },
 ];
 
-// Actions speak louder than claims — the two kinds of signal.
+// What counts: the signals GrapeRank reads (follows, mutes and reports).
 const signalColumns = [
   {
-    icon: MousePointerClick,
-    kicker: "What people do",
-    title: "Actions",
+    icon: UserPlus,
+    kicker: "Raises a score",
+    title: "Follows",
     examples: [
-      "Followed them and kept up with their content",
-      "Hired them again, or kept coming back",
-      "Recommended them to other people",
+      "Somebody you follow follows them",
+      "Several people you trust follow them",
+      "Somebody two steps away follows them (this counts for less)",
     ],
-    insight: "Actions are hard to fake, so they're the strongest sign of real trust.",
+    insight: "A follow from an account nobody trusts counts for nothing, so buying followers doesn't help.",
     accent: "indigo" as const,
   },
   {
-    icon: MessageSquareQuote,
-    kicker: "What people say",
-    title: "Endorsements",
+    icon: Flag,
+    kicker: "Lowers a score",
+    title: "Mutes and reports",
     examples: [
-      "Left a five-star review",
-      "Called them reliable or vouched for them",
-      "Flagged or reported a bad actor",
+      "Somebody you trust mutes them",
+      "Somebody you trust reports them for spam or for pretending to be someone else",
     ],
-    insight: "Endorsements add the why. They tell you what someone is actually trusted for.",
+    insight: "These only count from trusted accounts too. A crowd of bots can't report someone down.",
     accent: "violet" as const,
   },
 ];
 
-// Where it shines — enterprise-friendly use cases (no crypto framing).
+// Where it helps — enterprise-friendly use cases (no crypto framing).
 const useCases = [
   {
     icon: Search,
     title: "Find real people",
-    body: "Skip the bots, spam, and fake accounts. The people your circle vouches for show up first.",
+    body: "The accounts your network vouches for show up first, ahead of the bots and the copies.",
   },
   {
     icon: Building2,
-    title: "Vet vendors & partners",
-    body: "See which providers people you trust have actually worked with, not just who paid to show up first.",
+    title: "Check a seller",
+    body: "Look through things for sale with the sellers your network trusts at the top.",
   },
   {
     icon: Store,
-    title: "Stronger communities",
-    body: "Good communities stay good when trusted members count for more than random newcomers.",
+    title: "Communities",
+    body: "These are coming next. Trusted members will count for more than somebody who joined yesterday.",
   },
 ];
 
-// At-a-glance facts (descriptive, not fabricated metrics).
+// Facts strip (descriptive, not fabricated metrics).
 const facts = [
   { value: "0 to 100", label: "Trust scale" },
-  { value: "Real time", label: "Updates as your circle acts" },
-  { value: "No setup", label: "Works the moment you search" },
-  { value: "Everywhere", label: "Follows you across Brainstorm" },
+  { value: "Recalculated", label: "On a schedule, as your network changes" },
+  { value: "No account", label: "Needed to start searching" },
+  { value: "One score", label: "Used in search, profiles and the shop" },
 ];
 
 // Plain-English FAQ — ideology and protocol jargon removed.
 const faqs = [
   {
     q: "How is this different from followers or likes?",
-    a: "Followers and likes treat everyone the same, so anyone can buy a million or spin up bots to look popular. Brainstorm looks at who is actually vouching instead. An account with 800 followers that a few people you trust recommend ranks higher for you than a stranger with 500,000 you have never heard of.",
+    a: "Followers and likes count everyone the same, and anyone can buy a million of them. Brainstorm looks at who the followers are. If a few people you trust follow an account with 800 followers, it can rank above a stranger with 500,000.",
   },
   {
     q: "Will I see the same results as everyone else?",
-    a: "Nope, and that's the whole point. Your results are shaped by the people you trust, so they get better the more you use them. Two people can search the same thing and see different results, because their circles are different.",
+    a: "Not once you've signed in and switched to your own view. Your results are ranked by the people you trust, and somebody else trusts different people.",
   },
   {
     q: "What if someone I trust turns out to be a bad actor?",
-    a: "Trust isn't set in stone. The moment you or people you trust mute, block, or report someone, their standing drops across your network. It keeps updating as your circle reacts.",
+    a: "Unfollow, mute or report them. The next time your scores are calculated theirs drops, and so does their say in everyone else's. If other people you trust do the same, it drops further.",
   },
   {
     q: "Do I have to set anything up?",
-    a: "Nope. Search works right away using a trusted community we set up for everyone. Sign in whenever you want results tuned to your own circle. It's optional, and there's nothing to configure.",
+    a: "No. Search works without an account, ranked through a community we chose. If you'd like it ranked through your own network, sign in and we'll calculate your scores.",
   },
   {
     q: "Is this a “social credit score”?",
-    a: "Not at all. There's no single score that one company controls. Everyone sees their own view, built from their own circle and visible only to them. And you can always see why something ranked where it did.",
+    a: "No. Nobody here has one official score. Each view is built from one person's network, so the same account can score high for you and low for somebody else.",
   },
 ];
 
@@ -236,7 +235,7 @@ export default function WhatIsWotPage() {
             <div className="mb-5 flex items-center justify-center gap-2.5">
               <div className="h-px w-8 bg-brand-accent/40" />
               <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.25em] text-brand-accent">
-                How it works
+                Web of Trust
               </span>
               <div className="h-px w-8 bg-brand-accent/40" />
             </div>
@@ -245,15 +244,14 @@ export default function WhatIsWotPage() {
               style={{ fontFamily: "var(--font-display)" }}
               data-testid="text-wot-title"
             >
-              Search that knows <span className="text-brand-link">who to trust</span>.
+              Search that starts with <span className="text-brand-link">people you trust</span>.
             </h1>
             <p
               className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-300"
               data-testid="text-wot-subtitle"
             >
-              When you search, Brainstorm quietly looks at what the people you trust (and the people they trust) already
-              think about each result. Real people rise to the top, and bots and fakes sink. No setup, no jargon. It
-              just works.
+              When you search, Brainstorm looks at which accounts the people you trust follow (and the people they
+              trust, too). Those come up first. Bots and fakes rarely do, because hardly anyone you trust follows them.
             </p>
 
             {/* Live search — the same box as home and every header (pills,
@@ -263,7 +261,7 @@ export default function WhatIsWotPage() {
               value={query}
               onChange={setQuery}
               onClear={() => setQuery("")}
-              placeholder={<span className={SEARCH_PLACEHOLDER_CLASS}>Search for real people and trusted voices</span>}
+              placeholder={<span className={SEARCH_PLACEHOLDER_CLASS}>Search people and topics…</span>}
               ariaLabel="Search Brainstorm"
               trailing={
                 <button
@@ -312,7 +310,7 @@ export default function WhatIsWotPage() {
             <Motion>
               <m.img
                 src={heroPhoto}
-                alt="A diverse group of friends laughing together at a coffee shop"
+                alt="Friends laughing together at a coffee shop"
                 // Above the fold and the page's largest paint: fetched first, never deferred.
                 fetchPriority="high"
                 className="absolute inset-0 h-full w-full origin-center object-cover object-[center_35%]"
@@ -336,13 +334,12 @@ export default function WhatIsWotPage() {
                 <TrustedTipIcon className="h-[18px] w-[18px] text-brand-deep" />
               </div>
               <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-brand-accent">
-                Think of it like this
+                A tip from a friend{" "}
               </span>
             </div>
             <p className="max-w-3xl text-lg leading-relaxed text-slate-700 dark:text-slate-200">
-              Think about the last time a friend told you "you have to try this." That one tip probably beat a hundred
-              ads and a pile of anonymous reviews. Brainstorm works the same way. It pays attention to the people you
-              already trust, so the real stuff rises and the noise fades out.
+              You'd take a friend's recommendation over an ad or an anonymous review. Brainstorm treats accounts that
+              way, and goes by the people you already trust.
             </p>
           </section>
 
@@ -353,13 +350,13 @@ export default function WhatIsWotPage() {
                 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
                 style={{ fontFamily: "var(--font-display)" }}
               >
-                Trust fades with distance
+                {" "}
+                Closer people count for more
               </h2>
               <div className="h-px flex-1 bg-slate-100 dark:bg-slate-800" />
             </div>
             <p className="mb-7 max-w-2xl text-[15px] leading-relaxed text-slate-500 dark:text-slate-400">
-              Just like real life. You trust your friends more than strangers, and their recommendations more than a
-              stranger's. The further someone is from your circle, the less they count, until they earn it.
+              The further someone is from you, the less their follows, mutes and reports count.
             </p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {trustRings.map((ring, i) => {
@@ -410,22 +407,20 @@ export default function WhatIsWotPage() {
             </div>
           </section>
 
-          {/* Actions speak louder than claims */}
+          {/* What counts */}
           <section data-testid="section-wot-signals">
             <div className="mb-2.5 flex items-center gap-2.5">
               <h2
                 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
                 style={{ fontFamily: "var(--font-display)" }}
               >
-                Actions speak louder than claims
+                What counts{" "}
               </h2>
               <div className="h-px flex-1 bg-slate-100 dark:bg-slate-800" />
             </div>
             <p className="mb-7 max-w-2xl text-[15px] leading-relaxed text-slate-500 dark:text-slate-400">
-              Brainstorm picks up two kinds of trust signal from your community: what people{" "}
-              <span className="font-semibold text-slate-700 dark:text-slate-200">do</span>, and what they{" "}
-              <span className="font-semibold text-slate-700 dark:text-slate-200">say</span>. Together they tell a fuller
-              story than either one alone.
+              Scores come from who people follow, mute and report. Each of those counts for as much as the person doing
+              it is trusted.
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
               {signalColumns.map((col, i) => {
@@ -480,24 +475,24 @@ export default function WhatIsWotPage() {
                   className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-2xl"
                   style={{ fontFamily: "var(--font-display)" }}
                 >
-                  Your network goes with you
+                  {" "}
+                  Use the Nostr account you have
                 </h2>
                 <p className="mt-2 text-[15px] leading-relaxed text-[#0A0E18] dark:text-slate-100 sm:text-base">
-                  Your trusted connections aren't locked inside one app. Your reputation and your network come with you
-                  across Brainstorm. Nothing to rebuild, nothing to manage. It just works.
+                  Sign in to Brainstorm with it and the people you follow are already there.
                 </p>
               </div>
             </div>
           </section>
 
-          {/* Where it shines */}
+          {/* Where it helps */}
           <section data-testid="section-wot-usecases">
             <div className="mb-7 flex items-center gap-2.5">
               <h2
                 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
                 style={{ fontFamily: "var(--font-display)" }}
               >
-                Where it shines
+                Where it helps{" "}
               </h2>
               <div className="h-px flex-1 bg-slate-100 dark:bg-slate-800" />
             </div>
@@ -604,9 +599,7 @@ export default function WhatIsWotPage() {
                   >
                     See who your network trusts
                   </h2>
-                  <p className="mt-3 leading-relaxed text-white/80">
-                    Start searching for real people and trusted voices. No account needed to jump in.
-                  </p>
+                  <p className="mt-3 leading-relaxed text-white/80">You don't need an account to start.</p>
                   <div className="mt-7 flex flex-wrap items-center gap-3">
                     <button
                       onClick={() => navigate("/")}

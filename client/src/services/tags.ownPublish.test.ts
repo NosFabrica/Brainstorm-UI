@@ -16,6 +16,10 @@ const OTHER = "2aa46e1f18c8" + "2".repeat(52);
 const OBSERVER_TA = "78ed0837eba0ba24" + "0".repeat(48);
 const OBSERVER_RELAY = "wss://scores.brainstorm.world";
 
+// Reads that must be answered go through the same fake relay (services/tags/answered).
+vi.mock("@/services/tags/answered", async () => ({
+  fetchAnswered: (await import("@/services/nostr")).fetchEventsByFilter,
+}));
 vi.mock("./nostr", () => ({
   pool: { publish: async (relays: string[]) => relays.map((from) => ({ ok: true, from })) },
   // The relays hold nothing yet — neither tags nor any trust score for the viewer.

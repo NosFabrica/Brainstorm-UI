@@ -22,6 +22,10 @@ h.sk = generateSecretKey();
 const VIEWER = getPublicKey(h.sk);
 const NOTE_ID = "9".repeat(64);
 
+// Reads that must be answered go through the same fake relay (services/tags/answered).
+vi.mock("@/services/tags/answered", async () => ({
+  fetchAnswered: (await import("@/services/nostr")).fetchEventsByFilter,
+}));
 vi.mock("./nostr", () => ({
   pool: {
     publish: async (relays: string[], event: NostrEvent) => {

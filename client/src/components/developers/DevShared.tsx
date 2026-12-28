@@ -1,4 +1,4 @@
-import { Link } from "wouter";
+import { UpLink } from "@/components/UpLink";
 import { Card } from "@/components/ui/card";
 import { Github, ExternalLink, ArrowLeft } from "lucide-react";
 
@@ -57,13 +57,13 @@ export const ConnectionIcon = ({ className }: { className?: string }) => (
 
 export function DevBackLink() {
   return (
-    <Link
+    <UpLink
       href="/developers"
       className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 transition-colors hover:text-brand-deep dark:text-slate-400"
       data-testid="link-dev-back"
     >
       <ArrowLeft className="h-4 w-4" /> Developers
-    </Link>
+    </UpLink>
   );
 }
 
@@ -114,7 +114,7 @@ export function OpenSourceSection() {
   return (
     <SectionCard icon={<Github className="h-5 w-5 text-brand-deep" />} title="Open-source" testId="card-dev-opensource">
       <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-        Brainstorm is built in the open. Explore the code, file issues, or contribute:
+        The code is on GitHub. Read it, file an issue, or send a pull request:
       </p>
       <div className="flex flex-wrap gap-3">
         {GITHUB_REPOS.map((repo) => (

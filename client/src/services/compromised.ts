@@ -57,9 +57,9 @@ function announce(): void {
   for (const listener of [...listeners]) listener();
 }
 
-async function ask(pubkeys: string[]): Promise<Map<string, CompromisedStatus>> {
-  const out = new Map<string, CompromisedStatus>();
-  if (serverLacksCheck) return out;
+/** The server's rows for these keys; null where it couldn't be asked, or has no such check. */
+async function rowsFor(pubkeys: string[]): Promise<unknown[] | null> {
+  if (serverLacksCheck) return null;
   try {
     const response = await fetch(`${getBrainstormApi()}/compromised`, {
       method: "POST",
@@ -68,19 +68,35 @@ async function ask(pubkeys: string[]): Promise<Map<string, CompromisedStatus>> {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (response.status === 404 || response.status === 405) serverLacksCheck = true;
-    if (!response.ok) return out;
+    if (!response.ok) return null;
     const json = (await response.json()) as { data?: { results?: unknown[] } };
-    for (const row of json.data?.results ?? []) {
-      const status = statusFromServer(row);
-      if (status) out.set(status.pubkey, status);
-      const replaced = replacesFromServer(row);
-      const asked = (row as { pubkey?: unknown })?.pubkey;
-      if (replaced && typeof asked === "string") replacing.set(asked.toLowerCase(), replaced);
-    }
+    return json.data?.results ?? null;
   } catch {
-    // not marked, as far as this session can tell
+    return null;
+  }
+}
+
+async function ask(pubkeys: string[]): Promise<Map<string, CompromisedStatus>> {
+  const out = new Map<string, CompromisedStatus>();
+  // None: not marked, as far as this session can tell.
+  for (const row of (await rowsFor(pubkeys)) ?? []) {
+    const status = statusFromServer(row);
+    if (status) out.set(status.pubkey, status);
+    const replaced = replacesFromServer(row);
+    const asked = (row as { pubkey?: unknown })?.pubkey;
+    if (replaced && typeof asked === "string") replacing.set(asked.toLowerCase(), replaced);
   }
   return out;
+}
+
+/**
+ * Whether this one account is Compromised, asked now. Undefined where the server didn't say, which
+ * `lookupCompromised` can't tell from "no": the chat's account check must not call that healthy.
+ */
+export async function askCompromised(pubkey: string): Promise<boolean | undefined> {
+  const rows = await rowsFor([pubkey]);
+  const row = rows?.find((r) => (r as { pubkey?: unknown } | null)?.pubkey === pubkey);
+  return row ? !!statusFromServer(row) : undefined;
 }
 
 function flush(): void {

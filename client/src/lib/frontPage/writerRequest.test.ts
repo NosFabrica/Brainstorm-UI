@@ -16,6 +16,7 @@ import {
   DEFAULT_OUTPUT_TOKENS,
   EXPECTED_OUTPUT_TOKENS,
   MIN_PAGE_TOKENS,
+  LOSS_TOKENS,
   approxTokens,
   chatRequestBody,
   editionTokens,
@@ -161,16 +162,26 @@ describe("the writing effort", () => {
     expect(effortOf(" Deep ")).toBe("deep");
   });
 
-  it("counts in the estimate: both passes, the full block, and Deep's reasoning", () => {
+  it("counts in the estimate: the reading for losses, both passes, the full block, and Deep's reasoning", () => {
     const standard = editionTokens(200_000, 50_000);
     const prompt = approxTokens(250_000);
-    expect(standard.prompt).toBe(2 * prompt + approxTokens(60_000));
-    expect(standard.completion).toBe(4_000 + EXPECTED_OUTPUT_TOKENS);
-    expect(standard.requests).toBe(2);
+    expect(standard.prompt).toBe(LOSS_TOKENS.prompt + 2 * prompt + approxTokens(60_000));
+    expect(standard.completion).toBe(LOSS_TOKENS.completion + 4_000 + EXPECTED_OUTPUT_TOKENS);
+    expect(standard.requests).toBe(LOSS_TOKENS.requests + 2);
     const deep = editionTokens(200_000, 50_000, "deep");
     expect(deep.completion - standard.completion).toBe(2 * DEEP_REASONING_TOKENS);
-    // Each of the two requests pays a node's per-request fee.
-    expect(estimateCost({ prompt: 0, completion: 0, request: 3, maxCost: null }, standard)).toBe(6);
+    // Each request pays a node's per-request fee.
+    expect(estimateCost({ prompt: 0, completion: 0, request: 3, maxCost: null }, standard)).toBe(
+      3 * (LOSS_TOKENS.requests + 2),
+    );
     expect(estimateCost({ prompt: 0, completion: 0, request: 3, maxCost: null }, { prompt: 0, completion: 0 })).toBe(3);
+  });
+});
+
+describe("chatRequestBody and text cut in the middle of an emoji", () => {
+  it("sends no half of one: a provider refuses the whole call for it", () => {
+    const cut = "sad 😢".slice(0, 5);
+    const body = chatRequestBody("https://x.example/v1", "m", [{ role: "user", content: `${cut} and 😢` }], false);
+    expect((body.messages as { content: string }[])[0].content).toBe("sad \ufffd and 😢");
   });
 });

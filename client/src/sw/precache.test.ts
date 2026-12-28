@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { precacheLists, type BuiltFile } from "./precache";
+import app from "../App.tsx?raw";
+import { precacheLists, SHELL_PARTS, type BuiltFile } from "./precache";
 
 const chunk = (fileName: string, extra: Partial<BuiltFile> = {}): BuiltFile => ({ type: "chunk", fileName, ...extra });
 const asset = (fileName: string): BuiltFile => ({ type: "asset", fileName });
@@ -63,10 +64,31 @@ describe("precacheLists", () => {
     expect(routes).not.toContain("assets/AdminPage.js");
   });
 
+  // Rollup leaves the module out for a page whose chunk also holds what other pages share: EventPage's was
+  // dropped from the installed app that way, with only a warning in the build.
+  it("knows a screen by its chunk's name where the build doesn't say which module it is", () => {
+    const shared = bundle([
+      chunk("assets/index.js", { isEntry: true }),
+      chunk("assets/EventPage.js", { isDynamicEntry: true, facadeModuleId: null, name: "EventPage" }),
+    ]);
+    const { routes, missing } = precacheLists(shared, ["EventPage"], []);
+    expect(routes).toEqual(["assets/EventPage.js"]);
+    expect(missing).toEqual([]);
+  });
+
   it("names a screen the build has no chunk for, so a rename can't drop it silently", () => {
     expect(precacheLists(BUILD, ["MessagesPage", "GonePage"], ["PrintJobHost", "GoneHost"]).missing).toEqual([
       "GonePage",
       "GoneHost",
     ]);
+  });
+});
+
+describe("the shell's parts", () => {
+  it("are every lazy part the app mounts on all its pages: one left out fails an offline launch", () => {
+    const lazy = [...app.matchAll(/^const (\w+) = lazyWithReload/gm)].map((m) => m[1]);
+    const everywhere = lazy.filter((name) => new RegExp(`^(?!.*<Route).*<${name}\\b`, "m").test(app));
+    expect(everywhere).toContain("PrintJobHost");
+    expect([...SHELL_PARTS].sort()).toEqual(everywhere.sort());
   });
 });

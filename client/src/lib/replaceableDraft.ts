@@ -32,7 +32,7 @@ export type ListReadStatus =
 
 /** Said when a publish stops because the list changed under the draft. */
 export const NEWER_VERSION_ARRIVED =
-  "A newer version arrived while you were editing. Load it, then make your change again: nothing was published.";
+  "Nothing was published, because a newer version arrived while you were editing. Load it, then make your change again.";
 
 /** Said when a publish is attempted before the list has been read. */
 export const LIST_NOT_READ = "Your current list hasn't loaded yet, so publishing now could replace it. Try again.";

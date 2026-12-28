@@ -13,6 +13,7 @@ import {
   assemble,
   corpusEvents,
   digest,
+  madeAt,
   editionCode,
   fit,
   parseImeta,
@@ -229,6 +230,9 @@ describe("the digest", () => {
     expect(text).not.toMatch(/watch:|zap\.stream|https:\/\/brainstorm\.world/);
     expect(text).toContain("returned 2 notes");
     expect(corpus.overlap).toBe(1);
+    // A sentence that says what the overlap means gets printed in the paper as the editor's own.
+    expect(text).toContain("print the two counts alone, in The Instrument");
+    expect(text).not.toMatch(/is the measurement|doing the work/);
     expect(text).not.toContain(SOMEBODY);
     expect(text).toContain("edition code: " + corpus.code);
   });
@@ -250,6 +254,149 @@ describe("the digest", () => {
     );
     expect(text).toContain(" · 2026-11-13 03:53");
     expect(digest(corpus)).toContain("on the reader's clock: UTC.");
+  });
+
+  it("writes a post's time and a listing's as an English paper prints them", async () => {
+    const listing = ev({
+      id: "2".repeat(64),
+      kind: 31923,
+      content: "",
+      created_at: 1_794_560_000,
+      tags: [
+        ["d", "x"],
+        ["title", "Meetup"],
+        ["start", "1796493600"],
+        ["end", "1796500800"],
+        ["start_tzid", "Europe/Lisbon"],
+      ],
+    });
+    const corpus = await assemble({
+      observer: OBSERVER,
+      relay: "wss://search.example/",
+      floor: 20,
+      since: 1_794_487_620,
+      until: 1_794_574_020,
+      desks: { calendar: [listing] },
+      control: [],
+      profiles: {},
+    });
+    const text = digest(corpus, undefined, EditionClock.fixed("America/New_York", -5 * 3600).writing("en-US"));
+    expect(text).toContain("Window: 2026-11-12 7:47 a.m. to 2026-11-13 7:47 a.m. (24 hours, fixed)");
+    expect(text).toContain(" · 2026-11-13 3:53 a.m.");
+    expect(text).toContain("WHEN: Saturday, December 5, 2026, 6:00 p.m. to 8:00 p.m. (Europe/Lisbon, UTC+00:00)");
+  });
+});
+
+describe("when a post was made", () => {
+  const clock = EditionClock.fixed("America/New_York", -5 * 3600);
+  const at = Date.UTC(2026, 11, 22, 23, 34) / 1000;
+  const stream = (...tags: string[][]) => ev({ kind: 30311, created_at: at, tags: [["status", "live"], ...tags] });
+
+  it("a note has its own time", () => {
+    expect(madeAt(ev({ created_at: at }), clock)).toBe(clock.stamp(at));
+  });
+
+  it("a stream has the start it names, never its last update", () => {
+    expect(madeAt(stream(["starts", String(at - 86_400 * 2)]), clock)).toBe(`started ${clock.stamp(at - 86_400 * 2)}`);
+  });
+
+  it("a stream that names no start, or one that can't be, says so", () => {
+    for (const tags of [
+      [],
+      [["starts", ""]],
+      [["starts", "soon"]],
+      [["starts", String(at + 3600)]],
+      [["starts", String(at * 1000)]],
+    ]) {
+      expect(madeAt(stream(...tags), clock)).toBe("start not given");
+    }
+  });
+
+  it("the digest carries it", async () => {
+    const live = [{ ...stream(["title", "Glass Radio"], ["starts", String(at - 7200)]), id: "e".repeat(64) }];
+    const corpus = await assemble({
+      observer: OBSERVER,
+      relay: "wss://search.example/",
+      floor: 20,
+      since: at - 86_400,
+      until: at + 60,
+      desks: { live },
+      control: [],
+      profiles: {},
+    });
+    const text = digest(corpus, undefined, clock);
+    expect(text).toContain(`started ${clock.stamp(at - 7200)}`);
+    expect(text).not.toContain(clock.stamp(at));
+  });
+});
+
+describe("events already over when the paper closes", () => {
+  // The close is Sunday, August 16, 2026, 13:20 UTC.
+  const HOUR = 3600;
+  const listing = (id: string, kind: number, start: string | null, end?: string) =>
+    ev({
+      id: id.repeat(64),
+      kind,
+      tags: [["d", id], ...(start === null ? [] : [["start", start]]), ...(end === undefined ? [] : [["end", end]])],
+    });
+  const kept = async (...calendar: NostrEvent[]) => {
+    const corpus = await assemble({
+      observer: OBSERVER,
+      relay: "r",
+      floor: 20,
+      since: SINCE,
+      until: UNTIL,
+      desks: { notes: [ev({ id: "f".repeat(64) })], calendar },
+      control: [],
+      profiles: {},
+    });
+    expect(corpus.desks.notes).toHaveLength(1);
+    return corpus.desks.calendar.map((e) => e.id[0]);
+  };
+  const at = (hours: number) => String(UNTIL + hours * HOUR);
+
+  it("a timed one goes once it has ended, and stays while it runs", async () => {
+    expect(
+      await kept(
+        listing("1", 31923, at(-3), at(-1)),
+        listing("2", 31923, at(-3), at(0)),
+        listing("3", 31923, at(-48), at(1)),
+        listing("4", 31923, at(2), at(4)),
+      ),
+    ).toEqual(["3", "4"]);
+  });
+
+  it("a timed one with no end, or one before its start, goes once it has started", async () => {
+    expect(
+      await kept(
+        listing("1", 31923, at(-1)),
+        listing("2", 31923, at(1)),
+        listing("3", 31923, at(1), at(-5)),
+        listing("4", 31923, at(-1), "soon"),
+      ),
+    ).toEqual(["2", "3"]);
+  });
+
+  it("an all-day one stays until its last day is over everywhere", async () => {
+    expect(
+      await kept(
+        listing("1", 31922, "2026-08-14"),
+        // The 15th ended at 12:00 UTC on the 16th in the last place to leave it.
+        listing("2", 31922, "2026-08-15"),
+        listing("3", 31922, "2026-08-16"),
+        listing("4", 31922, "2026-08-10", "2026-08-15"),
+        listing("5", 31922, "2026-08-10", "2026-08-16"),
+        listing("6", 31922, "2026-08-20"),
+      ),
+    ).toEqual(["3", "5", "6"]);
+  });
+
+  it("one with no readable date is left for the brief, which says not to print it", async () => {
+    expect(await kept(listing("1", 31923, null), listing("2", 31922, "next week"), listing("3", 31923, "0"))).toEqual([
+      "1",
+      "2",
+      "3",
+    ]);
   });
 });
 

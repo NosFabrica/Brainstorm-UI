@@ -1,4 +1,6 @@
+import type { NostrEvent } from "nostr-tools";
 import { CompromisedWatermark, WATERMARK_HOST } from "@/components/compromised/CompromisedWatermark";
+import { useOnScreen } from "@/hooks/useAssistant";
 import { CompromisedAuthorNotice } from "@/components/compromised/CompromisedAuthorNotice";
 import { RetiredAuthorNotice } from "@/components/retired/RetiredAuthorNotice";
 import { useMemo, useState } from "react";
@@ -8,11 +10,12 @@ import { naddrForEvent } from "@/lib/articleLinks";
 import { isBlankEvent } from "@/lib/blankEvent";
 import { useEventDeleted } from "@/components/share/eventDeletion";
 import { eventStore } from "@/lib/eventStore";
+import { askRepliesEarly } from "@/services/threadReplies";
 import { loadEventForPage, seedSearchWithHeld } from "@/services/eventPageLoad";
 import { NoteTagChips } from "@/components/share/NoteTagChips";
 import { tagAddressOf } from "@/lib/tagTarget";
 import { useBackupNeed } from "@/hooks/useBackupNeed";
-import { replyRefs, type MinimalEvent } from "@/lib/noteRefs";
+import { addressCoordOf, replyRefs, type MinimalEvent } from "@/lib/noteRefs";
 import { TechnicalStrip } from "@/components/share/TechnicalStrip";
 import { CuratorFooter } from "@/components/search/cards";
 import { ItemPage } from "@/components/items/ItemPage";
@@ -60,14 +63,6 @@ import { useEventRefs } from "@/components/share/eventPage/useEventRefs";
 // Where the app's routes have always found them.
 export { decodeEventId, type EventPointer } from "@/components/share/eventPage/eventPointer";
 
-/** Addressable kinds (30000–39999) are commented on by coordinate, not id —
- *  a listing's questions tag `30402:<seller>:<d>`, never the event id. */
-function addressCoordOf(ev: { kind: number; pubkey: string; tags: string[][] }): string | undefined {
-  if (ev.kind < 30000 || ev.kind >= 40000) return undefined;
-  const d = ev.tags.find((t) => t[0] === "d")?.[1];
-  return d === undefined ? undefined : `${ev.kind}:${ev.pubkey}:${d}`;
-}
-
 /**
  * On-site event/note landing page (`/e/:nevent`) — Brainstorm's njump replacement
  * for notes. Resolves an `nevent`/`note` to the event, renders it with our rich
@@ -99,7 +94,11 @@ export function EventScreen({ ptr: given, event }: { ptr?: EventPointer | null; 
     ptr?.id && !event ? [{ ids: [ptr.id] }] : null,
     () => {
       const held = eventStore.getEvent(ptr!.id);
-      if (!held) return loadEventForPage({ id: ptr!.id, relays: relayHints });
+      if (!held) {
+        // What answers it is under its id: asked for now, not once the event is in.
+        askRepliesEarly(ptr!.id, relayHints);
+        return loadEventForPage({ id: ptr!.id, relays: relayHints });
+      }
       void seedSearchWithHeld(held).catch(() => {});
       return Promise.resolve([held]);
     },
@@ -254,6 +253,8 @@ function EventView({
     ptr && nevent && note ? (
       <EventMenu
         note={note}
+        // A list's items and headers have a chat of their own to ask: the list's.
+        author={surface && !surface.quietAuthor ? authorName : undefined}
         id={ptr.id}
         nevent={nevent}
         naddr={naddr}
@@ -276,8 +277,17 @@ function EventView({
   const showAncestors = surface?.threads ?? true;
   const thread = useMemo(() => (note && showAncestors ? replyRefs(note) : {}), [note, showAncestors]);
 
+  // What the chat opened over this page is told "this" is: something someone said, that others answer.
+  const said = !!note && !!surface && !quietAuthor && !activityPage;
+  useOnScreen(
+    useMemo(
+      () => (note && said ? { kind: "post", on: { event: note as NostrEvent, author: authorName } } : null),
+      [note, said, authorName],
+    ),
+  );
+
   // When the thread's anon signup gate is showing, suppress the page's own
-  // (now-duplicate) "Who can you trust online?" funnel.
+  // (now-duplicate) "See who your network trusts" funnel.
   const [threadGated, setThreadGated] = useState(false);
 
   // Sign up from here → come back to this exact event afterward.
@@ -418,6 +428,7 @@ function EventView({
                 authorNpub={authorNpub}
                 relayHints={relayHints}
                 onGateChange={setThreadGated}
+                answer={{ event: note, author: authorName }}
               />
             )}
 
@@ -454,8 +465,7 @@ function EventView({
                 Shared via{" "}
                 <Link href="/" className="font-semibold text-brand-deep hover:underline">
                   Brainstorm
-                </Link>{" "}
-                — trust, made visible.
+                </Link>
               </p>
             </div>
           </ShareNavProvider>

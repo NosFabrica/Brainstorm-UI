@@ -561,7 +561,7 @@ describe("NIP-FB's quorum: the user's write relays and nothing else", () => {
       expect(res.success).toBe(false);
       expect(res.retryable).toBeFalsy();
       expect(res.error).toBe(
-        "None of your 2 write relays take this kind of event, so there's nowhere your devices would see this. Add a general relay to your relay list, then try again.",
+        "None of your 2 write relays take this kind of event, so your other devices wouldn't get this. Add a general relay to your relay list, then try again.",
       );
     });
   });

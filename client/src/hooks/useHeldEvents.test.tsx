@@ -40,8 +40,11 @@ const profile = (pubkey: string, created_at: number, name: string) =>
 const device = (rows: CachedRow[]): CacheStore => ({
   get: async (addrs) => rows.filter((row) => addrs.includes(row.addr)),
   put: async () => {},
+  touch: async () => {},
   count: async () => rows.length,
   oldest: async () => [],
+  newest: async () => [],
+  unconfirmed: async () => [],
   remove: async () => {},
   clear: async () => {},
 });
@@ -83,6 +86,22 @@ describe("useHeldReplaceable", () => {
       eventStore.add(article("fresh", 300));
     });
     await waitFor(() => expect(result.current?.content).toBe("v300"));
+  });
+
+  it.each(["a", "e"])("lets go of what its author deletes by %s, not of what anyone else names", (by) => {
+    const event = article(`gone-${by}`, 500);
+    eventStore.add(event);
+    const { result } = renderHook(() => useHeldReplaceable(30023, AUTHOR, `gone-${by}`));
+    const deletion = (pubkey: string) => ({
+      ...article("", 600),
+      kind: 5,
+      pubkey,
+      tags: [by === "e" ? ["e", event.id] : ["a", `30023:${AUTHOR}:gone-${by}`]],
+    });
+    act(() => void eventStore.add(deletion("6".repeat(64))));
+    expect(result.current?.content).toBe("v500");
+    act(() => void eventStore.add(deletion(AUTHOR)));
+    expect(result.current).toBeUndefined();
   });
 
   it("does not take another address's events", () => {

@@ -12,6 +12,8 @@
  * search API returns list items with their definitions (ADR 0004).
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useBackToClose } from "@/hooks/useBackToClose";
+import { useEntryState } from "@/hooks/useEntryState";
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { ToggleChip } from "@/components/ui/toggle-chip";
@@ -42,6 +44,7 @@ import { useSearchPriority } from "@/hooks/useSearchPriority";
 import { useDictionary } from "@/hooks/useDictionary";
 import type { ListKindSearch, PreviewSlot } from "@/hooks/useListKinds";
 import { KIND_INFO, kindOf, useWhenIdle, type KindParts } from "@/components/items/listKinds";
+import type { ResolvedConcept } from "@/lib/conceptResolution";
 import { presentItem, type ItemPresentation } from "@/lib/itemPresentation";
 import { coversTitle, matchListItems, wordsToFind } from "@/lib/listSearch";
 import { orderByTrust } from "@/lib/itemEngagement";
@@ -69,6 +72,26 @@ import { fetchAreaEvents, fetchTownEvents } from "@/services/townEvents";
 import { cellsCovering } from "@/lib/geohash";
 
 type Item = { id: string; kind: number; pubkey: string; tags: string[][] };
+
+const readings = new WeakMap<ResolvedConcept, (item: { tags: string[][] }) => ItemPresentation>();
+
+/** How this list's cards read an item, each item read once: every keystroke matches the whole list again. */
+function readerOf(resolved: ResolvedConcept): (item: { tags: string[][] }) => ItemPresentation {
+  let read = readings.get(resolved);
+  if (!read) {
+    const shown = new WeakMap<object, ItemPresentation>();
+    read = (item) => {
+      let card = shown.get(item);
+      if (!card) {
+        card = tierThreePresentation(item, resolved, presentItem(item, resolved.governing));
+        shown.set(item, card);
+      }
+      return card;
+    };
+    readings.set(resolved, read);
+  }
+  return read;
+}
 
 /** One item as search shows it: how its card reads it, where it opens, and for a place, the place. */
 export interface KindHit {
@@ -119,7 +142,7 @@ function useKindHits(
   const hits = useMemo(() => {
     if (!resolved || !items.data || (!browse && words.length === 0)) return [];
     const definition = resolved.governing;
-    const read = (item: { tags: string[][] }) => tierThreePresentation(item, resolved, presentItem(item, definition));
+    const read = readerOf(resolved);
     // The relay's matches first, then what the page read and they don't repeat (by address).
     const loaded = items.data as Item[];
     const extra = (matches.data ?? []) as Item[];
@@ -1121,7 +1144,7 @@ function PlacesPage({ query, onTabChange }: { query: string; onTabChange?: (tab:
   // the area searched, said as "near you"; a refusal is said once. The explainer is a tap away.
   const [nearYou, setNearYou] = useState(false);
   // The events under the places: folded to a count until tapped, or until a diamond is.
-  const [eventsOpen, setEventsOpen] = useState(false);
+  const [eventsOpen, setEventsOpen] = useEntryState("places.eventsOpen", false);
   const [you, setYou] = useState<Position | null>(null);
   const [nearNotice, setNearNotice] = useState<string | null>(null);
   const [explain, setExplain] = useState(false);
@@ -1140,7 +1163,7 @@ function PlacesPage({ query, onTabChange }: { query: string; onTabChange?: (tab:
       const reason = e instanceof LocateError ? e.reason : "unavailable";
       setNearNotice(
         reason === "declined"
-          ? "Location declined — the results stay as they were. You can allow it in your browser any time."
+          ? "Location declined, so the results stay as they were. You can allow it in your browser any time."
           : reason === "unsupported"
             ? "This browser can't share a location."
             : "Couldn't get a position just now.",
@@ -1181,13 +1204,14 @@ function PlacesPage({ query, onTabChange }: { query: string; onTabChange?: (tab:
   });
   const found = area ? areaFound : townFound;
   const { rated: hits, lineOf, ratingLine, starsOf } = useRatedPlaces(found, area ? areaSettled : townSettled);
-  const [filter, setFilter] = useState<PlaceFilter>({ category: null, openNow: false });
-  const [sort, setSort] = useState<PlaceSort>("best");
+  const [filter, setFilter] = useEntryState<PlaceFilter>("places.filter", { category: null, openNow: false });
+  const [sort, setSort] = useEntryState<PlaceSort>("places.sort", "best");
   // A filter or a sort frames its places afresh: the area the reader had moved to is gone.
   useEffect(() => setMoved(null), [filter.category, filter.openNow, sort]);
   // On a phone the list comes first and the map opens over it, full screen.
   const narrow = useIsMobile(1024);
   const [mapOpen, setMapOpen] = useState(false);
+  useBackToClose(mapOpen && narrow, () => setMapOpen(false));
   // Closed, the map hands focus back to the button that opened it.
   const mapButton = useRef<HTMLButtonElement>(null);
   const mapWasOpen = useRef(false);
@@ -1360,9 +1384,9 @@ function PlacesPage({ query, onTabChange }: { query: string; onTabChange?: (tab:
         </p>
       )}
       <p className="-mt-1 pb-2 text-[11px] text-slate-400 dark:text-slate-500">
-        Near me · asked once, used for this search, not stored ·{" "}
+        Near me asks for your location once, for this search, and we don&apos;t store it ·{" "}
         <button type="button" onClick={() => setExplain(true)} className="text-brand-link hover:underline">
-          How do we know where you are?
+          How we work out where you are
         </button>
       </p>
       <LocationExplainer open={explain} onOpenChange={setExplain} />

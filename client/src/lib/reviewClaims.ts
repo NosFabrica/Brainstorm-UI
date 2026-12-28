@@ -22,7 +22,7 @@ export function reviewClaims(kind: ReviewSubjectKind): [ReviewClaim, ReviewClaim
   if (kind === "thing") {
     return [
       { type: "vouch", label: "I recommend it", help: "I've used it and would send people to it." },
-      { type: "identity", label: "This is the real one", help: "I can confirm this is the genuine one, not a copy." },
+      { type: "identity", label: "This is the real one", help: "I can confirm this is the genuine one." },
     ];
   }
   return [

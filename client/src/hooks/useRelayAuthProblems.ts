@@ -1,6 +1,6 @@
 /**
  * Relays whose NIP-42 login didn't happen, and why (services/relayAuth) — so
- * Messages can offer "Rejected - Ask again" for a signer's no, and "Try again"
+ * Messages can offer "Ask again" for a signer's no, and "Try again"
  * with the reason for anything else.
  */
 import { useSyncExternalStore } from "react";

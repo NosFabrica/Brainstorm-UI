@@ -1,20 +1,21 @@
-import { memo, useMemo, useState, useRef, useEffect, useCallback } from "react";
-import type { Filter } from "applesauce-core/helpers/filter";
-import { useStoreEvents } from "@/hooks/useStoreEvents";
+import { useMemo, useState, useRef, useEffect, useSyncExternalStore } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { Link } from "wouter";
 import { MessageSquare, ArrowRight, SlidersHorizontal, Loader2 } from "lucide-react";
-import { fetchEventsByFilter, fetchFromSearchRelayByFilters } from "@/services/nostr";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
-import { fetchCommentsByAddress } from "@/services/search";
-import { PROFILE_RELAYS } from "@/lib/relays";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useThreadReplies } from "@/hooks/useThreadReplies";
+import { threadRelays } from "@/services/threadReplies";
+import { ThreadBranch } from "@/components/share/ThreadBranch";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useVerifiedNoFollows } from "@/hooks/useVerifiedNoFollows";
-import { apiClient } from "@/services/api";
-import { lookupTrustSignals } from "@/services/trustSignals";
+import { onReaderScores, readerScoresVersion, readerTrustFor } from "@/services/readerScores";
 import { collectRefs, type MinimalEvent } from "@/lib/noteRefs";
-import { EmbeddedNoteCard } from "@/components/share/EmbeddedNoteCard";
-import { eventPath } from "@/lib/shareId";
+import { AnswerRow } from "@/components/share/answer/Answer";
+import { useOpenAnswer, useSaid, wantedOn } from "@/lib/answerBox";
+import { answerWays } from "@/lib/answerWays";
+import { eventsIn, firstOf, sieve, threadTree, without } from "@/lib/threadTree";
 import { DEFAULT_VERIFIED_LINE, TIER_THRESHOLDS, TIER_LABELS } from "@/services/trustThreshold";
 import { useTierGranularity } from "@/hooks/useTierGranularity";
 import { useActivePerspective } from "@/hooks/useActivePerspective";
@@ -34,8 +35,6 @@ import { useHasSession } from "@/hooks/useHasSession";
 type ProfileLite = { name?: string; display_name?: string; picture?: string; nip05?: string };
 
 const TEASER_COUNT = 5;
-/** What threads by NIP-22 scopes: comments (1111) and voice replies (1244). */
-const NIP22_KINDS = [1111, 1244];
 const TRUST_FILTERS = [
   { key: "all", label: "All", min: 0 },
   { key: "trusted", label: `${TIER_LABELS.trusted}+`, min: TIER_THRESHOLDS.medium_high },
@@ -47,13 +46,6 @@ const SIMPLE_TRUST_FILTERS = [
   { key: "verified", label: "Verified", min: DEFAULT_VERIFIED_LINE },
 ] as const;
 
-/**
- * The reply thread for an event. Anonymous viewers see a teaser (top few) then a
- * signup gate; logged-in viewers get the full thread plus a CLIENT-CONTROLLED
- * trust filter — hide comments from people below their Web-of-Trust bar (the
- * game-changer: a decentralized, user-owned discussion filter). House scores
- * come from one batched lookup; personal scores are still per-pubkey.
- */
 /** The name of the scoped coordinate a comment is on — its parent's (`a`) before its root's (`A`) — unless it is on the page's own. */
 function scopeOf(reply: MinimalEvent, scope: ReadonlyMap<string, string>, own?: string): string | null {
   for (const name of ["a", "A"]) {
@@ -68,42 +60,12 @@ function scopeOf(reply: MinimalEvent, scope: ReadonlyMap<string, string>, own?: 
 }
 
 /**
- * One comment. Memoised, and handed its own score as a value: each batch of
- * scores (setScoreVersion) re-renders the thread, and only the rows whose
- * commenter was just scored draw again.
- *
- * Skipped while offscreen (`content-visibility: auto`), a thread can hold a
- * few hundred: nothing in a row measures its layout or the scroll, and the
- * remembered size (`auto`) keeps the scrollbar from jumping once a row has
- * been seen.
+ * The reply thread for an event. Anonymous viewers see a teaser (top few) then a
+ * signup gate; logged-in viewers get the full thread plus a CLIENT-CONTROLLED
+ * trust filter — hide comments from people below their Web-of-Trust bar (the
+ * game-changer: a decentralized, user-owned discussion filter). Scores, the
+ * house's or the reader's own, come in one batched lookup.
  */
-const CommentRow = memo(function CommentRow({
-  reply,
-  on,
-  author,
-  profiles,
-  href,
-  score,
-}: {
-  reply: MinimalEvent;
-  on: string | null;
-  author: ProfileLite | undefined;
-  profiles: Map<string, ProfileLite>;
-  href: string;
-  score: number | null | undefined;
-}) {
-  return (
-    <div className="[contain-intrinsic-size:auto_180px] [content-visibility:auto]" data-testid="thread-comment">
-      {on && (
-        <p className="mb-1 text-xs text-slate-500 dark:text-slate-400" data-testid="thread-comment-on">
-          on <span className="font-semibold text-slate-700 dark:text-slate-200">{on}</span>
-        </p>
-      )}
-      <EmbeddedNoteCard event={reply} author={author} profiles={profiles} href={href} trustScore01={score} />
-    </div>
-  );
-});
-
 export function EventThread({
   eventId,
   addressCoord,
@@ -111,6 +73,7 @@ export function EventThread({
   relayHints,
   onGateChange,
   scope,
+  answer,
 }: {
   eventId: string;
   /** For addressable roots (e.g. NIP-23 articles): the `kind:pubkey:dtag`
@@ -124,12 +87,13 @@ export function EventThread({
   /** Reports whether the anon signup gate is showing, so the page can hide its
       own (now-redundant) funnel. */
   onGateChange?: (gated: boolean) => void;
+  /** What the conversation is on, to be answered or quoted from its head; left out where it isn't to be. */
+  answer?: { event: MinimalEvent; author: string };
 }) {
   const loggedIn = useHasSession();
   const [pov] = useActivePerspective();
   const { canUseMywot } = useCanSearchMywot();
   const usePersonal = loggedIn && canUseMywot && pov === "mywot";
-  const povTag = usePersonal ? "mywot" : "house";
 
   // Return-here-after-auth: the current /e URL, so signup/onboarding brings them
   // straight back to this thread.
@@ -152,71 +116,10 @@ export function EventThread({
   // fire triggerScoringAndAnchor on the first tap with no confirmation.
   const [confirmCalc, setConfirmCalc] = useState(false);
 
-  const relays = useMemo(() => Array.from(new Set([...relayHints, ...PROFILE_RELAYS])), [relayHints]);
+  const relays = useMemo(() => threadRelays(relayHints), [relayHints]);
   // The scope as a value: a new Map with the same coordinates is the same ask.
   const scopeKey = scope ? [...scope.keys()].sort().join("\n") : "";
-  const scopeFilters = useMemo((): Filter[] => {
-    if (!scopeKey) return [];
-    const coords = scopeKey.split("\n");
-    return [
-      { "#A": coords, kinds: NIP22_KINDS, limit: 150 },
-      { "#a": coords, kinds: NIP22_KINDS, limit: 150 },
-    ];
-  }, [scopeKey]);
-
-  // kind-1 = NIP-10 replies (notes); kind-1111 = NIP-22 comments (pictures,
-  // videos, articles, …); kind-1244 = voice replies (NIP-A0), which thread by
-  // the same NIP-22 tags. NIP-22 tags the parent with lowercase `#e`/`#a` and
-  // the root scope with uppercase `#E`/`#A` — query each so every kind of thread
-  // fills in. Addressable roots (articles) are referenced by their coordinate.
-  const replyFilters = useMemo(() => {
-    const filters: Filter[] = [
-      { "#e": [eventId], kinds: [1, ...NIP22_KINDS], limit: 150 },
-      { "#E": [eventId], kinds: NIP22_KINDS, limit: 150 },
-    ];
-    if (addressCoord) {
-      filters.push({ "#A": [addressCoord], kinds: NIP22_KINDS, limit: 150 });
-      filters.push({ "#a": [addressCoord], kinds: NIP22_KINDS, limit: 150 });
-    }
-    return filters;
-  }, [eventId, addressCoord]);
-  const repliesQuery = useStoreEvents(
-    eventId ? `thread-replies:${eventId}:${addressCoord ?? ""}` : null,
-    eventId ? replyFilters : null,
-    // The profile relays AND the search relay: marketplace apps publish
-    // comments to their own relays, which the search relay indexes and the
-    // profile relays never see. One conversation, deduped by id.
-    async () => {
-      const [results, indexed] = await Promise.all([
-        Promise.all(replyFilters.map((f) => fetchEventsByFilter(f as Record<string, unknown>, relays, 7000))),
-        fetchCommentsByAddress(addressCoord ?? null, eventId).catch(() => [] as MinimalEvent[]),
-      ]);
-      return [...results.flat(), ...indexed];
-    },
-    { minMs: 60_000 },
-  );
-  // A book's chapters' comments, asked on their own once the book knows its
-  // chapters: joining the thread's own ask would send it again, and bring its
-  // spinner back, when the scope arrives. The search relay holds most of them.
-  const scopeQuery = useStoreEvents(
-    eventId && scopeKey ? `thread-scope:${eventId}:${scopeKey}` : null,
-    scopeFilters.length ? scopeFilters : null,
-    async () => {
-      const [results, indexed] = await Promise.all([
-        Promise.all(scopeFilters.map((f) => fetchEventsByFilter(f as Record<string, unknown>, relays, 7000))),
-        fetchFromSearchRelayByFilters(scopeFilters as Record<string, unknown>[], 7000).catch(() => []),
-      ]);
-      return [...results.flat(), ...indexed];
-    },
-    { minMs: 60_000 },
-  );
-
-  const replies = useMemo(() => {
-    const byId = new Map<string, MinimalEvent>();
-    for (const e of [...repliesQuery.events, ...scopeQuery.events] as MinimalEvent[])
-      if (e.id !== eventId) byId.set(e.id, e);
-    return [...byId.values()].sort((a, b) => a.created_at - b.created_at);
-  }, [repliesQuery.events, scopeQuery.events, eventId]);
+  const { replies, loading, settled } = useThreadReplies(eventId, addressCoord, scopeKey, relays);
 
   const refs = useMemo(() => collectRefs(replies), [replies]);
   const authorPubkeys = useMemo(
@@ -226,67 +129,70 @@ export function EventThread({
   const profiles = useLiveProfiles(authorPubkeys) as Map<string, ProfileLite>;
 
   // --- Trust filter (logged-in) -------------------------------------------
-  const [minTrust, setMinTrust] = useState(0);
+  const [minTrust, setMinTrust] = useEntryState("thread.minTrust", 0);
   const [granularity] = useTierGranularity();
-  const scoreCache = useRef(new Map<string, number | null>());
-  const [scoreVersion, setScoreVersion] = useState(0);
-  const [scoring, setScoring] = useState(false);
-
-  const fetchScores = useCallback(
-    async (pubkeys: string[]) => {
-      const key = (pk: string) => `${povTag}:${pk}`;
-      const todo = pubkeys.filter((pk) => !scoreCache.current.has(key(pk)));
-      if (!todo.length) return;
-      setScoring(true);
-      if (!usePersonal) {
-        const res = await Promise.all(todo.map(async (pk) => ({ pk, s: (await lookupTrustSignals(pk)).influence })));
-        res.forEach((r) => scoreCache.current.set(key(r.pk), r.s));
-        setScoreVersion((v) => v + 1);
-        setScoring(false);
-        return;
-      }
-      for (let i = 0; i < todo.length; i += 8) {
-        const batch = todo.slice(i, i + 8);
-        const res = await Promise.allSettled(
-          batch.map(async (pk) => {
-            const ov = (await apiClient.getUserOverview(pk)) as { data?: { influence?: unknown } };
-            const s = ov?.data?.influence;
-            return { pk, s: typeof s === "number" && Number.isFinite(s) ? s : null };
-          }),
-        );
-        res.forEach((r) => {
-          if (r.status === "fulfilled") scoreCache.current.set(key(r.value.pk), r.value.s);
-        });
-        setScoreVersion((v) => v + 1);
-      }
-      setScoring(false);
-    },
-    [povTag, usePersonal],
-  );
-
   // Score every commenter as soon as the thread loads — the per-comment trust
   // ring/pill is always-on, not gated behind the filter. Anonymous viewers get
   // house scores (the batched lookup is unauthenticated), so their comment
-  // avatars wear rings too.
+  // avatars wear rings too. Read off the memo their notifications (or every
+  // ring, for the house's) use: a thread returned to asks nothing again, and a
+  // comment arriving late is the only one asked about.
+  const trust = readerTrustFor(usePersonal, loggedIn);
+  const rescored = useSyncExternalStore(onReaderScores, readerScoresVersion);
+  const [landed, setLanded] = useState(0);
+  const mounted = useRef(true);
   useEffect(() => {
-    if (replies.length) {
-      void fetchScores(Array.from(new Set(replies.map((r) => r.pubkey))));
-    }
-  }, [replies, fetchScores]);
+    mounted.current = true;
+    return () => void (mounted.current = false);
+  }, []);
+  const [scoring, setScoring] = useState(false);
+  const commenters = useMemo(() => [...new Set(replies.map((r) => r.pubkey))].sort().join(","), [replies]);
+  useEffect(() => {
+    const todo = commenters ? commenters.split(",").filter((pk) => !trust.hasSettled(pk)) : [];
+    setScoring(todo.length > 0);
+    if (!todo.length) return;
+    let latest = true;
+    void Promise.all(todo.map((pk) => trust.lookup(pk))).then(() => {
+      if (!mounted.current) return;
+      setLanded((n) => n + 1);
+      if (latest) setScoring(false);
+    });
+    return () => {
+      latest = false;
+    };
+  }, [commenters, trust, rescored]);
 
-  const scoreFor = (pk: string) => scoreCache.current.get(`${povTag}:${pk}`);
+  const scoreFor = (pk: string) => trust.settled(pk)?.influence;
 
+  const tree = useMemo(() => threadTree(eventId, replies), [eventId, replies]);
+  // What was just published from this page shows under what it answers (AnswerPlace), so not here as well.
+  const said = useSaid();
+  const listed = useMemo(
+    () => without(tree, new Set(said.flatMap((s) => (s.thread ?? [s.event]).map((e) => e.id)))),
+    [tree, said],
+  );
+  // Comments being answered here, or just answered: the box and the answer show under them, so they stay in sight.
+  const writingOn = useOpenAnswer()?.on;
+  const [wanted] = useState(wantedOn);
+  const kept = useMemo(
+    () => new Set([writingOn, wanted, ...said.map((s) => s.on)].filter((id): id is string => !!id)),
+    [writingOn, wanted, said],
+  );
   const filtered = useMemo(() => {
-    if (minTrust <= 0) return replies;
-    return replies.filter((r) => {
+    if (minTrust <= 0) return listed;
+    return sieve(listed, (r) => {
+      // The reader's own is never theirs to be kept from.
+      if (r.pubkey === myPubkey || kept.has(r.id)) return true;
       const s = scoreFor(r.pubkey);
       return s == null ? true : s >= minTrust; // not-yet-scored stays visible
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [replies, minTrust, scoreVersion, povTag]);
+  }, [listed, minTrust, landed, rescored, trust, myPubkey, kept]);
 
-  const hiddenCount = replies.length - filtered.length;
-  const shown = loggedIn ? filtered : replies.slice(0, TEASER_COUNT);
+  const hiddenCount = eventsIn(listed).length - eventsIn(filtered).length;
+  const shown = loggedIn ? filtered : firstOf(tree, TEASER_COUNT);
+  const deepest = useIsMobile() ? 2 : 3;
+  const look = { profiles, scoreOf: scoreFor, relayHints, deepest, kept };
   const gatedCount = replies.length - TEASER_COUNT;
   const isAnonGated = !loggedIn && gatedCount > 0;
 
@@ -296,17 +202,23 @@ export function EventThread({
     return () => onGateChange?.(false);
   }, [isAnonGated, onGateChange]);
 
-  if (repliesQuery.loading) {
+  const start = answer && answerWays(answer.event).length > 0 && (
+    <AnswerRow event={answer.event} author={answer.author} none={!loading && replies.length === 0} />
+  );
+  if (loading) {
     return (
-      <div
-        className="mt-6 flex items-center gap-2 text-sm text-slate-400 dark:text-slate-500"
-        data-testid="thread-loading"
-      >
-        <Loader2 className="h-4 w-4 animate-spin" /> Loading comments…
+      <div className="mt-6">
+        {start}
+        <div
+          className="mt-6 flex items-center gap-2 text-sm text-slate-400 dark:text-slate-500"
+          data-testid="thread-loading"
+        >
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading comments…
+        </div>
       </div>
     );
   }
-  if (replies.length === 0) return null;
+  if (replies.length === 0) return start ? <section className="mt-6">{start}</section> : null;
 
   return (
     <section className="mt-6" data-testid="event-thread">
@@ -338,10 +250,10 @@ export function EventThread({
       </div>
 
       {loggedIn && !usePersonal && (
-        <p className="mb-2 text-xs text-slate-500 dark:text-slate-400" data-testid="thread-filter-unlock">
+        <p className="mb-3 text-xs text-slate-500 dark:text-slate-400" data-testid="thread-filter-unlock">
           {calcTriggered ? (
             <span className="inline-flex items-center gap-1 text-brand-deep">
-              <Loader2 className="h-3 w-3 animate-spin" /> Calculating your network — the filter switches to your
+              <Loader2 className="h-3 w-3 animate-spin" /> Calculating your network. The filter switches to your
               perspective when it's ready.
             </span>
           ) : hasFollows ? (
@@ -383,17 +295,16 @@ export function EventThread({
         </p>
       )}
 
+      {start && <div className="mb-3">{start}</div>}
       <div className="space-y-2">
-        {shown.map((reply) => (
-          <CommentRow
-            key={reply.id}
-            reply={reply}
+        {shown.map((node) => (
+          <ThreadBranch
+            key={node.event.id}
+            // Not said to be missing while it is still being looked for.
+            node={settled ? node : { ...node, lost: false }}
+            look={look}
             // A comment left on one of the scope's parts says which.
-            on={scope ? scopeOf(reply, scope, addressCoord) : null}
-            author={profiles.get(reply.pubkey)}
-            profiles={profiles}
-            href={eventPath(reply, relayHints)}
-            score={scoreFor(reply.pubkey)}
+            on={scope ? scopeOf(node.event, scope, addressCoord) : null}
           />
         ))}
       </div>
@@ -405,7 +316,7 @@ export function EventThread({
         >
           <p className="text-sm font-bold text-slate-900 dark:text-slate-100">See the whole conversation</p>
           <p className="mx-auto mt-1 max-w-md text-sm text-slate-600 dark:text-slate-300">
-            Create a free account to read all {replies.length} comments, see who engaged, and{" "}
+            Create a free account to read all {replies.length} comments and{" "}
             <span className="font-semibold text-brand-deep">filter the thread through your own network</span>.
           </p>
           <Link
@@ -415,11 +326,9 @@ export function EventThread({
           >
             Create your free account <ArrowRight className="h-4 w-4" />
           </Link>
-          <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">
-            Free, takes a minute — no email required
-          </p>
+          <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">Free, and you don&apos;t need an email</p>
           <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-            Already part of the network?{" "}
+            Already have an account?{" "}
             <Link
               href={loginHref}
               className="font-semibold text-brand-link hover:underline"

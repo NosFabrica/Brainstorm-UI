@@ -122,7 +122,7 @@ export function TrustCalcCard({
               style={{ fontFamily: "var(--font-display)" }}
               data-testid="text-gr-title"
             >
-              Trust Calculation
+              Trust calculation
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="text-gr-subtitle">
               GrapeRank network analysis
@@ -213,7 +213,7 @@ export function TrustCalcCard({
                   data-testid="alert-gr-failed-state"
                 >
                   <p className="text-xs font-medium text-amber-800">
-                    Your last calculation didn't complete successfully. You can try again below.
+                    Your last calculation didn't finish. You can try again below.
                   </p>
                 </div>
               )}
@@ -232,7 +232,7 @@ export function TrustCalcCard({
                 data-testid="alert-gr-success"
               >
                 <p className="text-xs font-medium text-emerald-700">
-                  Recalculation triggered. This typically takes about 5 minutes.
+                  Recalculation started. It usually takes about 5 minutes.
                 </p>
               </div>
             )}
@@ -345,8 +345,8 @@ export function TrustCalcCard({
                         className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300"
                         data-testid="text-confirm-recalculate-settings-desc"
                       >
-                        This re-runs your full network trust calculation. It typically takes about 5 minutes and your
-                        current scores will be replaced with updated results.
+                        This re-runs your full network trust calculation. It usually takes about 5 minutes, and the new
+                        scores replace your current ones.
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter className="mt-5 gap-2 sm:gap-2">

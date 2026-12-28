@@ -11,7 +11,7 @@ import { useEffect } from "react";
 import { BrainLogo } from "@/components/BrainLogo";
 import { useAssistant } from "@/components/items/assistant/AssistantProvider";
 import { wayInToList } from "@/components/items/assistant/chatName";
-import { readyFor } from "@/components/items/assistant/readyLists";
+import { readyFor } from "@/components/items/assistant/lists/readyLists";
 import { useDictionaryConcepts } from "@/hooks/useDictionaryConcepts";
 import type { HeaderEvent } from "@/lib/conceptResolution";
 import { coordinateOf, headerNames } from "@/lib/dlistFields";

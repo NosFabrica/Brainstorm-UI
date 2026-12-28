@@ -46,11 +46,11 @@ export function useListsUpdate() {
 
   function announce(res: TrustAnchorPublishResult) {
     if (res.status === "success") {
-      toast({ title: "Updated — your lists are live.", variant: "brand" });
+      toast({ title: "Your lists are live", variant: "brand" });
     } else if (res.status === "cancelled") {
       toast({
         title: "Update skipped",
-        description: "Other apps can't find your new lists yet. Tap Update whenever you're ready.",
+        description: "Other apps can't find your new lists until you tap Update.",
         variant: "brand",
       });
     } else {
@@ -58,7 +58,9 @@ export function useListsUpdate() {
       const retry = res.retry;
       toast({
         title: "Couldn't reach your relays",
-        description: retry ? "Your update is signed — Retry sends it again, no new signature." : res.message,
+        description: retry
+          ? "Your update is already signed. Retry sends it again without a new signature."
+          : res.message,
         variant: "destructive",
         action: retry ? (
           <ToastAction altText="Retry the update" onClick={() => void run(retry)}>
@@ -140,7 +142,7 @@ export function ListsUpdateLine() {
     >
       <span className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
         <BrainLogo size={16} className="shrink-0" />
-        Update available — new lists from your network
+        New lists from your network
       </span>
       <UpdateButton busy={busy} onClick={() => void update()} />
     </div>

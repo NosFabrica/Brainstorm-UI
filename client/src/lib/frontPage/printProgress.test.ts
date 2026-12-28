@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   editionDayLabel,
+  editionTabs,
   latestHeadline,
   reduceProgress,
   startProgress,
@@ -182,6 +183,44 @@ describe("print progress", () => {
     expect(p.log.map((l) => l.text)).toContain("Repair request sent: 3 problems to fix");
   });
 
+  it("says what the check found, and when a small fix gives way to the whole page", () => {
+    const found = [
+      { kind: "QUOTE" as const, detail: "not found verbatim in any source event", excerpt: "The tide  waits" },
+      { kind: "LINK" as const, detail: "only citations may be links", excerpt: "https://example.com/" },
+    ];
+    const p = run([
+      [0, w({ type: "sent", streamed: true })],
+      [1, { type: "checked", round: 1, quotes: 2, violations: 2, removed: 0, found }],
+      [2, w({ type: "sent", streamed: true }, 2)],
+      [3, { type: "repair-whole", round: 2 }],
+      [4, w({ type: "sent", streamed: true }, 2)],
+    ]);
+    expect(p.log.slice(-6).map((l) => l.text)).toEqual([
+      "Check found 2 problems",
+      "Quote: not found verbatim in any source event \u00b7 The tide waits",
+      "Link: only citations may be links \u00b7 https://example.com/",
+      "Repair request sent: 2 problems to fix",
+      "That fix didn't work, so we're asking for the whole page",
+      "Repair request sent: 2 problems to fix",
+    ]);
+  });
+
+  it("says a page stopped partway, and how many quotes were mended", () => {
+    const p = run([
+      [0, w({ type: "sent", streamed: true })],
+      [1, { type: "cut-short", round: 1 }],
+      [2, { type: "checked", round: 1, quotes: 3, violations: 1, removed: 0, mended: 2 }],
+      [3, { type: "checked", round: 2, quotes: 3, violations: 0, removed: 0, mended: 1 }],
+    ]);
+    expect(p.log.slice(-5).map((l) => l.text)).toEqual([
+      "The page was cut off, so we're asking for it again",
+      "Fixed the punctuation in 2 quotes",
+      "Check found 1 problem",
+      "Fixed the punctuation in 1 quote",
+      "Check passed: 3 quotes verified",
+    ]);
+  });
+
   it("logs publishing and how the print ended", () => {
     const p = run([
       [0, { type: "end", outcome: "printed" }],
@@ -193,6 +232,26 @@ describe("print progress", () => {
       "Publishing to your Observer",
       "Publishing failed: no servers",
     ]);
+  });
+});
+
+describe("editionTabs", () => {
+  const CHICAGO = "America/Chicago";
+  const now = Date.parse("2026-11-12T05:30:00Z"); // Wednesday the 11th, 23:30 in Chicago
+  const at = (iso: string, timed = true) => ({ at: Date.parse(iso), timed });
+
+  it("gives an earlier paper of the same day its time, so no two tabs read the same", () => {
+    // This morning's, yesterday evening's and yesterday morning's, under tonight's paper.
+    const past = [at("2026-11-11T12:00:00Z"), at("2026-11-11T02:15:00Z"), at("2026-11-10T12:00:00Z")];
+    expect(editionTabs(past, now, CHICAGO, true)).toEqual([
+      { label: "Today, 6:00 AM", fullDate: "Wednesday, November 11, 2026, 6:00 AM" },
+      { label: "Yesterday", fullDate: "Tuesday, November 10, 2026" },
+      { label: "Yesterday, 6:00 AM", fullDate: "Tuesday, November 10, 2026, 6:00 AM" },
+    ]);
+  });
+
+  it("never makes a time up: a paper that doesn't say when it was printed gets its date", () => {
+    expect(editionTabs([at("2026-11-11T12:00:00Z", false)], now, CHICAGO, true)[0].label).toBe("Nov 11");
   });
 });
 
@@ -249,6 +308,24 @@ describe("the plan pass", () => {
     expect(writing.step).toBe("write");
     expect(writing.thinking).toBe("");
     expect(writing.log.filter((l) => l.text.startsWith("Read ")).length).toBe(1);
+  });
+
+  it("shows the check for posts that need care as part of planning, and says when it was partial", () => {
+    const events: [number, PrintEvent][] = [
+      [100, { type: "pull", progress: { desksDone: 16, desksTotal: 16, events: 1200 } }],
+      [200, { type: "screening" }],
+      [300, { type: "screened", read: 2, of: 3 }],
+      [400, plan({ type: "sent", streamed: true })],
+    ];
+    expect(run(events.slice(0, 2)).step).toBe("plan");
+    expect(run(events).log.map((l) => l.text)).toEqual([
+      "OpenRouter · deepseek/deepseek-r1",
+      "Reading 16 desks",
+      "Read 1,200 posts from 16/16 desks",
+      "Checking for sensitive posts",
+      "Posts checked in part: 2 of 3 requests came back",
+      "Planning the paper",
+    ]);
   });
 
   it("each repair round is a fix, and only the last refusal means no paper", () => {

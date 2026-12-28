@@ -25,7 +25,8 @@ function sessionStore(): ReloadDeps["storage"] {
  * `preload()` fetches the page's code ahead of a visit (the app warms the
  * common pages once it's idle, lib/warmRoutes): the visit then uses that one
  * download. A warm-up that fails is forgotten — the visit tries again, with
- * the reload above if it must — and never reloads the page itself.
+ * the reload above if it must — and never reloads the page itself. It says
+ * whether the code is here.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same constraint as React.lazy
 export function lazyWithReload<T extends ComponentType<any>>(
@@ -64,10 +65,10 @@ export function lazyWithReload<T extends ComponentType<any>>(
     }
   });
   return Object.assign(Page, {
-    preload: (): Promise<void> =>
+    preload: (): Promise<boolean> =>
       fetchOnce().then(
-        () => undefined,
-        () => undefined,
+        () => true,
+        () => false,
       ),
   });
 }

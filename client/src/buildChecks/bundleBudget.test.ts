@@ -73,6 +73,13 @@ describe("modules only a lazy page loads", () => {
   it("include the consent page's calls and checks", () => {
     for (const id of [OAUTH, CONSENT]) expect(LAZY_ONLY.some((re) => re.test(id))).toBe(true);
     expect(LAZY_ONLY.some((re) => re.test("/app/client/src/services/api/index.ts"))).toBe(false);
+    expect(LAZY_ONLY.some((re) => re.test("/app/client/src/services/tags/noteTags.ts"))).toBe(true);
+  });
+
+  it("include the Assistant's lookups, but not the line that opens it", () => {
+    const items = "/app/client/src/components/items";
+    expect(LAZY_ONLY.some((re) => re.test(`${items}/assistant/lists/placeLookup.ts`))).toBe(true);
+    expect(LAZY_ONLY.some((re) => re.test(`${items}/assistant/AssistantProvider.tsx`))).toBe(false);
   });
 
   // The barrel spreading `oauthApi` into apiClient shipped both on every first visit.
@@ -95,5 +102,15 @@ describe("modules only a lazy page loads", () => {
       chunk("oauth.js", [], "", false, [OAUTH, CONSENT]),
     );
     expect(bundleReport(bundle, length).problems).toEqual([]);
+  });
+
+  it("include the cards under a profile, which come once its top is drawn", () => {
+    for (const name of ["ShareNoteCard", "EmbeddedNoteCard", "EmbeddedArticleCard", "SellingBlock"]) {
+      const id = `/app/client/src/components/share/${name}.tsx`;
+      expect(
+        LAZY_ONLY.some((lazy) => lazy.test(id)),
+        name,
+      ).toBe(true);
+    }
   });
 });

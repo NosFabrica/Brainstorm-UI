@@ -1,6 +1,6 @@
 /**
  * The models a provider offers, asked of the provider itself from the
- * reader's browser (as services/addModel asks it for an answer), so the list
+ * reader's browser (as services/assistant/model asks it for an answer), so the list
  * a person picks from is never ours to keep up. Asking also says whether the
  * provider takes the person's key, before the first thing is said to a model.
  *
@@ -91,7 +91,7 @@ async function keyed(
   return { status: "ready", models: read(rows(list.body)), key: proves ? "accepted" : "unchecked" };
 }
 
-/** Anthropic's own names for its models, asked the way it asks a web page to (services/addModel). */
+/** Anthropic's own names for its models, asked the way it asks a web page to (services/assistant/model). */
 const anthropic = (root: string, key: string, fetcher: Fetcher) =>
   keyed(
     `${root}/models?limit=100`,

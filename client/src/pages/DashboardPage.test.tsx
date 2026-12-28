@@ -6,7 +6,7 @@
  * the one, as on every other page. The network itself lives on /network.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { renderWithProviders } from "@/test/utils";
@@ -15,6 +15,10 @@ import { accountKey } from "@/lib/accountStorage";
 const ME = "f".repeat(64);
 
 // The header carries the page's one search box (the real bar's default).
+vi.mock("@/services/savedSearches", async (original) => ({
+  ...(await original<object>()),
+  lookAtSearches: async () => {},
+}));
 vi.mock("@/components/AppHeader", () => ({
   AppHeader: ({ search = true }: { search?: boolean }) => (
     <div data-testid="app-header" data-search={String(search)}>
@@ -72,16 +76,21 @@ vi.mock("@/hooks/useSelf", () => ({
 }));
 // When the run last finished; a test moves it to make the scores old or fresh.
 let runUpdatedAt = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19);
+/** Whether the run's status ever answers. */
+let statusAnswers = true;
 vi.mock("@/services/api", () => ({
   apiClient: {
-    getGrapeRankResult: async () => ({
-      data: {
-        internal_publication_status: "success",
-        ta_status: "success",
-        average: 0.4321,
-        updated_at: runUpdatedAt,
-      },
-    }),
+    getGrapeRankResult: async () => {
+      if (!statusAnswers) await new Promise(() => {});
+      return {
+        data: {
+          internal_publication_status: "success",
+          ta_status: "success",
+          average: 0.4321,
+          updated_at: runUpdatedAt,
+        },
+      };
+    },
     triggerGrapeRank: async () => ({ data: {} }),
   },
   isAuthRedirecting: () => false,
@@ -100,6 +109,7 @@ function show() {
 beforeEach(() => {
   localStorage.clear();
   provider = "none";
+  statusAnswers = true;
   runUpdatedAt = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19);
   // A returning user: scores existed before this visit, and the invite card was never seen.
   localStorage.setItem(accountKey("brainstorm_calc_completed", ME), "true");
@@ -112,13 +122,13 @@ describe("DashboardPage for a returning user", () => {
   it("mentions activation once — a line in the status strip — with no Activate or Invite panel", async () => {
     show();
     const prompt = await screen.findByTestId("dashboard-prompt");
-    expect(prompt).toHaveTextContent("Not visible in apps yet");
+    expect(prompt).toHaveTextContent("Other apps can't see your scores yet");
     expect(within(prompt).getByRole("button", { name: /Activate Brainstorm/ })).toBeInTheDocument();
     expect(screen.queryByTestId("card-activate-brainstorm")).toBeNull();
     expect(screen.queryByTestId("card-invite-grow")).toBeNull();
     expect(screen.queryByTestId("card-nip85-cta")).toBeNull();
     // The strip's status no longer repeats the prompt: it says what the reader has.
-    expect(screen.getByTestId("text-overall-trust-score-sub")).toHaveTextContent("Scores ready");
+    await waitFor(() => expect(screen.getByTestId("text-overall-trust-score-sub")).toHaveTextContent("Scores ready"));
     expect(screen.getAllByText(/Activate/)).toHaveLength(1);
   });
 
@@ -142,6 +152,21 @@ describe("DashboardPage for a returning user", () => {
     expect(before(alerts, feed)).toBe(true);
     expect(feed).toHaveAttribute("data-enabled", "true");
     expect(screen.queryByTestId("card-your-network")).toBeNull();
+  });
+
+  it("shows the feed and alerts to someone scored before, without waiting for the run's status", async () => {
+    statusAnswers = false;
+    show();
+    expect(await screen.findByTestId("dashboard-feed")).toHaveAttribute("data-enabled", "true");
+    expect(screen.getByTestId("alerts-banner")).toBeInTheDocument();
+  });
+
+  it("holds the feed for someone never scored until a calculation is done", async () => {
+    statusAnswers = false;
+    localStorage.clear();
+    show();
+    expect(await screen.findByTestId("dashboard-feed")).toHaveAttribute("data-enabled", "false");
+    expect(screen.queryByTestId("alerts-banner")).toBeNull();
   });
 
   it("has one search box, the header's, where it is on every other page: none of its own above the feed", async () => {
@@ -172,7 +197,9 @@ describe("DashboardPage for a returning user", () => {
     runUpdatedAt = new Date(Date.now() - 49 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19);
     show();
     const strip = await screen.findByTestId("card-overall-trust-score");
-    expect(within(strip).getByTestId("text-overall-trust-score-sub")).toHaveTextContent("Scores are 7 weeks old");
+    await waitFor(() =>
+      expect(within(strip).getByTestId("text-overall-trust-score-sub")).toHaveTextContent("Scores are 7 weeks old"),
+    );
     expect(strip).not.toHaveTextContent("Scores ready");
     expect(within(strip).getByTestId("button-trigger-graperank")).toHaveTextContent("Recalculate now");
   });
@@ -181,7 +208,9 @@ describe("DashboardPage for a returning user", () => {
     runUpdatedAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19);
     show();
     const strip = await screen.findByTestId("card-overall-trust-score");
-    expect(within(strip).getByTestId("text-overall-trust-score-sub")).toHaveTextContent("Scores ready");
+    await waitFor(() =>
+      expect(within(strip).getByTestId("text-overall-trust-score-sub")).toHaveTextContent("Scores ready"),
+    );
     expect(within(strip).getByTestId("text-trust-signals-updated")).toHaveTextContent("Updated 3 days ago");
     expect(within(strip).getByTestId("button-trigger-graperank")).toHaveTextContent(/^Recalculate$/);
   });
@@ -206,7 +235,7 @@ describe("DashboardPage for a returning user", () => {
     localStorage.setItem(accountKey("brainstorm_invite_card_seen", ME), "true");
     show();
     const strip = await screen.findByTestId("card-overall-trust-score");
-    expect(strip).toHaveTextContent("Active");
+    await waitFor(() => expect(strip).toHaveTextContent("Active"));
     expect(within(strip).getByTestId("button-trigger-graperank")).toHaveTextContent("Recalculate");
     expect(within(strip).getByTestId("link-view-insights")).toBeInTheDocument();
     expect(screen.queryByTestId("button-wot-expand")).toBeNull();

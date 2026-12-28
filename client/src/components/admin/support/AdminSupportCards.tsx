@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -244,13 +245,11 @@ export function filterAndSort(
  * The admin side of priority support: every ticket, the thread, reply + close.
  */
 export function AdminSupportCards({ active }: { active: boolean }) {
-  const [openId, setOpenId] = useTicketParam((id) =>
-    id ? `/admin?tab=support&ticket=${encodeURIComponent(id)}` : "/admin?tab=support",
-  );
-  const [filters, setFilters] = useState<QueueFilters>(NO_FILTERS);
+  const [openId, setOpenId] = useTicketParam();
+  const [filters, setFilters] = useEntryState<QueueFilters>("adminSupport.filters", NO_FILTERS);
   const setFilter = (patch: Partial<QueueFilters>) => setFilters((f) => ({ ...f, ...patch }));
   const setSearch = (search: string) => setFilter({ search });
-  const [sort, setSort] = useState<SortState>(null);
+  const [sort, setSort] = useEntryState<SortState>("adminSupport.sort", null);
   const toggleSort = (key: SortKey) =>
     setSort((prev) => (prev?.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }));
 

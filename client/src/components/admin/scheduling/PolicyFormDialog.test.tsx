@@ -33,6 +33,7 @@ describe("PolicyFormDialog", () => {
       is_default: false,
       is_public: false,
       support_included: false,
+      score_tuning_included: false,
       manual_quota_limit: 20,
       manual_quota_window_seconds: 604800,
       ai_token_limit: null,
@@ -113,6 +114,32 @@ describe("PolicyFormDialog", () => {
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit).toHaveBeenCalledWith({ support_included: true });
+  });
+
+  it("toggles score tuning, sending only that change", async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<PolicyFormDialog open mode="edit" initial={DAILY} onOpenChange={() => {}} onSubmit={onSubmit} />);
+
+    const toggle = screen.getByLabelText("Includes score tuning");
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit).toHaveBeenCalledWith({ score_tuning_included: true });
+  });
+
+  it("shows a policy that already includes score tuning as ticked", () => {
+    render(
+      <PolicyFormDialog
+        open
+        mode="edit"
+        initial={{ ...DAILY, score_tuning_included: true }}
+        onOpenChange={() => {}}
+        onSubmit={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("Includes score tuning")).toBeChecked();
   });
 
   it("shows a policy that already includes support as ticked", () => {

@@ -4,7 +4,7 @@
 
 Brainstorm Shell is a web application built with React, TypeScript, and Vite, providing a user interface for the Brainstorm platform. It integrates Nostr login via NIP-07, offering social graph visualization, GrapeRank reputation scoring, and Web of Trust (WoT) concepts. The application aims to give users insights into their social network and influence within the Nostr ecosystem, including profile metadata fetching, social graph exploration, and NIP-85 service provider activation.
 
-**Anonymous, search-first experience:** Logged-out visitors land on a Google-style search-first home at `/`, and can run searches and view full profile pages using the NosFabrica ("house") trust perspective with no login. Sign-in via NIP-07 stays optional and unlocks the personalized "My WoT" perspective plus account-only pages (Dashboard/Network/Settings/My Panel/Admin/Onboarding), which are hidden from anonymous visitors via a `RequireAuth` wrapper in `client/src/App.tsx` (redirect to `/`, no previews). Routes are code-split: every route except the search-first home, the public profile page (`/p/:id`) and the 404 loads on demand (`client/src/lib/lazyWithReload.ts`, which reloads once if a deploy removed the chunk), behind one `<Suspense>` in `client/src/App.tsx`. Within the eager routes the heavy parts still load on demand: the home's results (`components/search/lazySearchResults`, whose download `main.tsx` starts on `?q=` and every SearchBox starts on focus), tier three's views and list-kind search UI, the profile page's dialogs (customizer, zap, share), the account menu's body and the tag pickers' command menu. The admin guard lives in `client/src/pages/AdminRoute.tsx` and loads the console as its own chunk. Public routes: `/`, `/search`, `/profile/:npub`, `/faq`, `/what-is-wot`, `/connect` (the MCP consent page, below). The header on public pages shows a subtle "Sign in" button (`client/src/components/SignInButton.tsx` — NIP-07 + KeySignInModal), and locked features (e.g. follow/mute/report on a profile) show inline sign-in prompts. Anon-viewable data calls (`getUserByPubkey/getUserOverview/getUserStats/getUserConnections`) use `optionalAuthFetch` in `client/src/services/api/core.ts`: it routes through `authenticatedFetch` only when a session exists (`brainstorm_session_token` OR `nostr_user`), otherwise a plain fetch with NO redirect/storage-wipe side effects — so anon 401s degrade gracefully (e.g. "Profile not found") instead of bouncing to `/`. **Backend gap:** token-less serving of house-POV profile scores (`/user/{pubkey}/overview|stats|connections`) is coordinated separately; until it lands, anonymous profile data 401s and the page shows the graceful empty state.
+**Anonymous, search-first experience:** Logged-out visitors land on a Google-style search-first home at `/`, and can run searches and view full profile pages using the NosFabrica ("house") trust perspective with no login. Sign-in via NIP-07 stays optional and unlocks the personalized "My WoT" perspective plus account-only pages (Dashboard/Network/Settings/My Panel/Admin/Onboarding), which are hidden from anonymous visitors via a `RequireAuth` wrapper in `client/src/App.tsx` (redirect to `/`, no previews). Routes are code-split: every route except the search-first home, the public profile page (`/p/:id`) and the 404 loads on demand (`client/src/lib/lazyWithReload.ts`, which reloads once if a deploy removed the chunk), behind one `<Suspense>` in `client/src/App.tsx`. Within the eager routes the heavy parts still load on demand: the home's results (`components/search/lazySearchResults`, whose download `main.tsx` starts on `?q=` and every SearchBox starts on focus), tier three's views and list-kind search UI, the profile page's cards (posts, articles, songs, things for sale: `components/share/lazyProfileCards`, which the page starts as it opens) and dialogs (customizer, zap, share), the account menu's body and the tag pickers' command menu. The admin guard lives in `client/src/pages/AdminRoute.tsx` and loads the console as its own chunk. Public routes: `/`, `/search`, `/profile/:npub`, `/faq`, `/what-is-wot`, `/connect` (the MCP consent page, below). The header on public pages shows a subtle "Sign in" button (`client/src/components/SignInButton.tsx` — NIP-07 + KeySignInModal), and locked features (e.g. follow/mute/report on a profile) show inline sign-in prompts. Anon-viewable data calls (`getUserByPubkey/getUserOverview/getUserStats/getUserConnections`) use `optionalAuthFetch` in `client/src/services/api/core.ts`: it routes through `authenticatedFetch` only when a session exists (`brainstorm_session_token` OR `nostr_user`), otherwise a plain fetch with NO redirect/storage-wipe side effects — so anon 401s degrade gracefully (e.g. "Profile not found") instead of bouncing to `/`. **Backend gap:** token-less serving of house-POV profile scores (`/user/{pubkey}/overview|stats|connections`) is coordinated separately; until it lands, anonymous profile data 401s and the page shows the graceful empty state.
 
 ## System Architecture
 
@@ -45,6 +45,22 @@ The application uses a React 18 frontend with TypeScript, Vite, Tailwind CSS, an
   Network page's header, filters, results and `useRowScores` (each row's score, cached per
   perspective and, for the reader's own, per viewer and preset), and `pages/agentsuite/`
   My Panel's cards, its form hook and its model.
+- **The chat in the drawer** is capabilities and instructions (ADR 0015). `lib/assistant/turn.ts` is the
+  one loop; each capability (lists, posts, actions, feed, pages, settings, search, screens, relays, screen) is a module in
+  `lib/assistant/<capability>/`, listed in `lib/assistant/capabilities.ts`, with its port in
+  `services/assistant/` and its entries and cards in `components/items/assistant/<capability>/`. What
+  the model is told is markdown under `brainstorm-assistant-skills/<area>/` at the repo's root, checked and indexed at
+  build time by a vite plugin (`virtual:assistant-instructions`), and mostly read on demand.
+  `lib/assistant/prompt.snapshot.md` records what a model call carries. Guides:
+  `docs/agents/assistant-capabilities.md`, `docs/agents/assistant-instructions.md`.
+- **Screens** (ADR 0016, `FEATURES.chatScreens`, staging first) are programs the chat writes to rank and lay out Nostr
+  posts its own way. `services/assistant/screenFrame.ts` runs one in a worker inside a hidden sandboxed iframe
+  (`client/public/screen-frame.html`) with no origin and no network; `services/assistant/screens.ts` answers the few
+  reads it may ask for; `lib/assistant/screens/view.ts` checks what it lays out, and `components/screens/` draws it, in
+  the chat and at `/screens`.
+- **Acts** (ADR 0017, `FEATURES.chatActions`, staging first) are follows, mutes, reports, reposts and reactions the chat
+  proposes or a screen offers. `lib/assistant/actions/act.ts` is the model, `components/acts/ActCard.tsx` the card, and
+  `services/assistant/actions.ts` signs one only when its card is pressed.
 - **Search and tags behind their barrels.** `services/search.ts` and `services/tags.ts` are
   the only entry points; the work is in `services/search/` (`tabs`, `query`, `stream`,
   `counts`, `lists`, `suggest`, `sideAsks` for the per-row side-socket questions) and
@@ -182,6 +198,9 @@ four relays of the cached list, and asks kinds 3/10000 under the hooks' own
 (`lib/storePruning`); replaceable kinds and the signed-in accounts' own events
 are never dropped. Sockets stay open for minutes only for the search, profile
 and inbox relays; the rest close after the library's 30 s.
+After the first render the search relay's and the first two profile relays'
+sockets are opened ahead of any read (`services/warmConnections`), except on a
+slow connection or with data-saver on.
 
 ## Where tags are read from
 
@@ -262,6 +281,28 @@ idle, or all at once when Messages opens.
   `ItemPage`'s Suspense; a list kind's search parts are stand-ins that load
   `ListKindSearch`'s chunk the first time one is drawn. A new view or kind keeps
   its UI out of `itemViews`/`listKinds`, which are in the entry.
+- **Pages are fetched ahead.** Code: the likely next pages while the browser is
+  idle, one at a time, by who is visiting (`WARM_PAGES` in `App.tsx`,
+  `lib/warmRoutes`). Code and data: a link the reader reaches for (150 ms under a
+  mouse, 60 ms under a finger that isn't scrolling, keyboard focus), by one
+  listener at the root (`lib/linkIntent`) with `PAGE_CODE`, App.tsx's one map from
+  path to page; `services/linkData` asks for a person's profile or the first page of
+  their followers under the pages' own keys, and for nothing else (never a
+  conversation). A button that navigates says where with `data-to`, and brings its
+  page's code at once. Nothing on Data Saver or a slow connection, and never because a
+  link came into view. A new page goes in `PAGE_CODE`.
+
+## Browser history
+
+`lib/historyState` owns `window.history` ([ADR 0019](docs/adr/0019-one-owner-of-browser-history.md)):
+installed in `main.tsx` before the first render, it stamps every entry the app makes. Built on it:
+
+- `lib/scrollMemory` puts an entry's scroll position back, on Back, Forward and reload.
+- `hooks/useUrlParam` (a tab, in the address), `hooks/useEntryState` (a sort or filter, on the entry),
+  `hooks/useBackToClose` (anything over the page; the shared dialogs, sheets and drawers have it built in).
+- `hooks/useGoBack` and `components/UpLink`, for the buttons in the page.
+
+Which to use when: [docs/agents/back-navigation.md](docs/agents/back-navigation.md).
 
 ## Installed app (PWA)
 
@@ -280,6 +321,37 @@ screen size. `scripts/pwa-assets.mjs` draws all the raster art from `favicon.svg
 - **Notifications** go through the worker (`showAppNotification`); a tapped one
   focuses the open app and navigates (`onOpenUrl`). The unread count is also on the
   app icon (`lib/appBadge`).
+- **Creating** (`/create`; staging only, `FEATURES.articles`): one page for whatever is made to be
+  published. It opens on an empty post (`components/write/WritePost`), which can go on into a thread and is
+  published in one press; asked to, it turns into an article with its words kept (`lib/turnInto`). What the
+  other kind can't hold (a title, formatting, photos, the people named) is never let go of: the first stays
+  among the drafts, listed at `/create/drafts`. Posts begun here are kept in the browser only
+  (`lib/postDrafts`). `/write`, where articles were written before, redirects.
+- **Articles** (on the same page): long-form content (kind 30023)
+  written in place, set as the reader sets it. The editor is ProseMirror and loads with the page
+  (`components/write`); what it holds, keeps and publishes is Markdown (`lib/articles`), and what it
+  can't write (a table, HTML) it gives back letter for letter. Drafts are kept in the browser, per
+  account, and outlast signing out. Each also goes to the writer's own relays, encrypted to their key
+  (kind 31234, NIP-37; `services/articleSync`), for their other devices: by itself with a key held
+  here, and with an outside signer only once they press for it. Written further on two devices, both
+  versions are kept (`lib/articles/sync`). A suggested change is kept beside the draft and drawn over the
+  story: it becomes the words only when the writer keeps it. The chat plans and drafts one
+  (`lib/assistant/articles`) and sits beside it on its page (`useAssistantPage` `beside`); the two
+  meet only in the kept draft, so what is typed meanwhile is never written over.
+  **Photos** are there only where a deployment names a server that checks each one before anyone sees it
+  (`VITE_PHOTO_SERVER` → `FEATURES.photos`), and are sent nowhere else. `services/photos` redraws each
+  first, which turns it upright, sizes it and drops what the camera wrote in it. In the story one is a
+  Markdown image, its title the caption; sizes travel as `imeta` tags (NIP-92), so a page holds each
+  one's place before it loads. A photo is sent as it is added: its address works before the article is published.
+- **Replies and mentions** (`/notifications`, the bell in the header; staging only,
+  `FEATURES.notices`): replies, comments, quotes, mentions and reposts that `p`-tag the
+  reader, read from their inbox relays (`services/notices`) and sorted by `lib/notices`:
+  people they follow, or whom their own web of trust puts at the verified line
+  (`services/readerScores`; the house's scores until they have their own), count under
+  "Your network"; everyone else waits under "Others". The work is
+  in a chunk fetched after the page (`components/notices/NoticesHost`), which looks each
+  minute while the app is open; a closed app hears nothing. When they last looked and the
+  device switch are kept on the device (`lib/noticePrefs`).
 - **Coming back** (`lib/appResume` → `services/appResume`): relays skip their
   reconnect backoff (`wakeRelays`; the DM live subscription's retry is woken too),
   a newer build is looked for, and after 10 minutes away the API queries are
@@ -331,14 +403,18 @@ Real-device checks before shipping a change here: `docs/agents/pwa-checklist.md`
   even after a revert; raise it (a year is 31536000) once every host serving the
   image is https only. A location with its own
   `add_header` inherits none of the server's, so each one includes the file again
-  (`client/src/test/securityHeaders.test.ts`). Dev and the APK send no CSP.
+  (`client/src/test/securityHeaders.test.ts`). `/screen-frame.html` alone has a
+  policy of its own instead, stricter, and enforced whatever `CSP_MODE` is: it is
+  where a screen's program runs. Dev and the APK send no CSP.
 - **Third-party JSON**: `/github/*` and `/openlibrary/*` are proxied and cached by
   nginx (1 day, stale on error or rate limit), and in dev by Vite. `/osm/search` and
   `/osm/lookup` go to OpenStreetMap's search the same way, for the assistant's Food and
   Drink Places: the query is rewritten to the one question asked, and the whole app is
   held to one request a second, which is that service's limit for an application.
   `/openlibrary/search.json` is Open Library's search, for the assistant's Books, held
-  the same way. The APK has no such proxy.
+  the same way. `/applepodcasts/search` and `/applepodcasts/lookup` are Apple's podcast
+  directory, for the assistant's Podcasts, held to about 20 requests a minute. The APK
+  has no such proxy.
 
 ## Accounts at rest
 

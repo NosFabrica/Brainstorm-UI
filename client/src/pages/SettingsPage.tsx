@@ -19,6 +19,9 @@ import { Footer } from "@/components/Footer";
 import { BillingCard } from "@/components/billing/BillingCard";
 import { AiUsageCard } from "@/components/billing/AiUsageCard";
 import { BrainstormAssistantCard } from "@/components/BrainstormAssistantCard";
+import { OwnVoiceCard } from "@/components/settings/OwnVoiceCard";
+import { FEATURES } from "@/config/featureFlags";
+import { NoticesSettingsCard } from "@/components/settings/NoticesSettingsCard";
 import { MessagesSettingsCard } from "@/components/settings/MessagesSettingsCard";
 import {
   assistantViewsFor,
@@ -33,7 +36,7 @@ import { TreasureMapTab } from "@/components/settings/TreasureMapTab";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import { YourAssistants } from "@/components/settings/YourAssistants";
 import { markOwnScores } from "@/lib/ownScores";
-import { InternalChip } from "@/components/InternalChip";
+import { TabRow } from "@/components/settings/TabRow";
 import { pageWidth } from "@/lib/pageWidth";
 import { cn } from "@/lib/utils";
 import { useTrustAnchorActions } from "./settings/useTrustAnchorActions";
@@ -42,6 +45,7 @@ import { useRecalculateGrapeRank } from "./settings/useRecalculateGrapeRank";
 import { ServiceProviderCard } from "./settings/ServiceProviderCard";
 import { TrustCalcCard } from "./settings/TrustCalcCard";
 import { useTrustPresetChoice } from "./settings/useTrustPresetChoice";
+import { useScoreTuning } from "./settings/useScoreTuning";
 import { PresetsCard } from "./settings/PresetsCard";
 import { PersonalizationCard } from "./settings/PersonalizationCard";
 import { NetworkAlertsCard, useNetworkAlertsSummary } from "./settings/NetworkAlertsCard";
@@ -58,11 +62,8 @@ const AiModelTab = lazyWithReload(() =>
 
 type SettingsTab = SettingsTabKey;
 
-// "About" not "About & support": three labels share a 339px track at 375px
-// wide and only fitted after a padding fix (see the tab-bar comment below).
-// A fourth tab was briefly here for Tags; it moved to /tags/mine because
-// nothing on it was a setting. Which relays to read IS one, and lives under
-// Trust & search.
+// Tags has no tab here: nothing on it was a setting (/tags/mine). Which relays to read IS one,
+// and lives under Trust & search.
 const TABS: { key: SettingsTab; label: string; icon: typeof User }[] = [
   { key: "profile", label: "Profile", icon: User },
   { key: "trust", label: "Trust & Search", icon: ShieldCheck },
@@ -75,7 +76,7 @@ const TABS: { key: SettingsTab; label: string; icon: typeof User }[] = [
   // under "Messages". Where the inbox's "Manage" (and its settings icon) lands.
   { key: "messages", label: "Messages", icon: MessageCircle },
   // The concepts the reader's Assistant keeps for them (2026-10-01: a Settings
-  // tab by the team's choice). Past the 375px track, so phones scroll to it.
+  // tab by the team's choice).
   // Admins only while it's an internal demo (2026-10-05): see ADMIN_ONLY_TABS.
   { key: "dictionary", label: "Dictionary", icon: BookOpen },
   // Billing lives in Settings because Settings is where you CHANGE things —
@@ -114,6 +115,7 @@ export default function SettingsPage() {
   //   ?focus=backup      → Account > Back up
   //   ?focus=connected-apps → Account > Connected apps (the /connect page's revoke hint)
   //   ?tab=trust&focus=tag-relays → Trust > Advanced > Where tags come from
+  //   ?tab=messages&focus=notifications → Messages > Replies and mentions
   //   ?tab=messages&focus=file-servers → Messages > File servers
   const focusParam = new URLSearchParams(search).get("focus");
   const [highlighted, setHighlighted] = useState<string | null>(null);
@@ -129,11 +131,13 @@ export default function SettingsPage() {
           ? "tag-relays-section"
           : focusParam === "messages"
             ? "messages-section"
-            : focusParam === "file-servers"
-              ? "file-servers-section"
-              : focusParam === "connected-apps"
-                ? CONNECTED_APPS_ID
-                : null;
+            : focusParam === "notifications"
+              ? "notifications-section"
+              : focusParam === "file-servers"
+                ? "file-servers-section"
+                : focusParam === "connected-apps"
+                  ? CONNECTED_APPS_ID
+                  : null;
     if (!target) return;
     const t = setTimeout(() => {
       document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -153,6 +157,7 @@ export default function SettingsPage() {
   const { toast } = useToast();
 
   const presetChoice = useTrustPresetChoice(user?.pubkey, !!user, () => triggerGrapeRankMutation.mutate());
+  const scoreTuning = useScoreTuning(user?.pubkey, !!user, presetChoice, () => triggerGrapeRankMutation.mutate());
 
   useEffect(() => {
     if (!user) navigate("/", { replace: true });
@@ -261,7 +266,7 @@ export default function SettingsPage() {
     />
   );
 
-  const presetsCard = <PresetsCard choice={presetChoice} />;
+  const presetsCard = <PresetsCard choice={presetChoice} tuning={scoreTuning} />;
 
   const personalizationCard = <PersonalizationCard npub={user?.npub} />;
 
@@ -295,45 +300,19 @@ export default function SettingsPage() {
           <PageHeader
             kicker="Brainstorm Settings"
             title="Settings"
-            subtitle="Manage your profile, trust, and account — all in one place."
+            subtitle="Your profile, trust and account settings."
+            size="compact"
             testId="section-settings-header"
           />
 
-          {/* Tab navigation — segmented pill, matching the FAQ page.
-              The three labels measure 367px against a 339px track at 375px wide,
-              so "About & support" was being sliced mid-word at the container's
-              padding edge — which reads as broken layout, not as a scroller.
-              Two fixes: tighter horizontal padding below `sm` buys back ~48px so
-              all three fit on a normal phone, and the scroll track bleeds to the
-              true screen edge (-mx-4 cancelling the page's px-4, re-padded
-              inside) so on a narrow device like an SE the cut lands at the edge
-              of the display, which is the universal "this scrolls" cue. */}
-          <div
-            className="scrollbar-hide -mx-4 max-w-[100vw] overflow-x-auto px-4 sm:mx-0 sm:max-w-full sm:px-0"
-            data-testid="settings-tab-bar"
-          >
-            <div className="border-brand-accent/12 inline-flex rounded-full border bg-white/70 p-1 shadow-sm backdrop-blur-sm dark:bg-slate-900/70">
-              {tabs.map((tab) => {
-                const active = activeTab === tab.key;
-                return (
-                  <button
-                    key={tab.key}
-                    onClick={() => goTab(tab.key)}
-                    aria-current={active ? "page" : undefined}
-                    className={`whitespace-nowrap rounded-full px-3 py-2 text-sm font-semibold transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40 sm:px-5 ${
-                      active
-                        ? "bg-brand-primary text-white shadow-lg shadow-brand-primary/[0.3]"
-                        : "text-slate-500 hover:text-brand-deep dark:text-slate-400"
-                    }`}
-                    data-testid={`tab-${tab.key}`}
-                  >
-                    {tab.label}
-                    {tab.internal && <InternalChip />}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <TabRow
+            label="Settings"
+            tabs={tabs}
+            active={activeTab}
+            onPick={goTab}
+            testId="settings-tab-bar"
+            tabTestId="tab-"
+          />
 
           {/* Tab content */}
           {activeTab === "profile" && (
@@ -357,37 +336,26 @@ export default function SettingsPage() {
               {/* The views, for a reader who has more than one: Yours for everyone; the list,
                   the duties and the map for admins while they're internal. */}
               {assistantViews.length > 1 && (
-                <div
-                  className="inline-flex gap-0.5 rounded-lg border-2 border-brand-accent/40 bg-white p-1 shadow-sm dark:bg-slate-900"
-                  role="tablist"
-                  aria-label="Assistants view"
-                  data-testid="assistants-views"
-                >
-                  {assistantViews.map((v) => (
-                    <button
-                      key={v.key}
-                      type="button"
-                      role="tab"
-                      aria-selected={assistantView === v.key}
-                      onClick={() =>
-                        navigate(
-                          v.key === "yours" ? "/settings?tab=assistants" : `/settings?tab=assistants&view=${v.key}`,
-                        )
-                      }
-                      className={`cursor-pointer rounded-md px-3 py-1 text-[12px] font-bold transition-all active:scale-95 ${assistantView === v.key ? "bg-brand-primary text-white shadow-md ring-1 ring-brand-primary/[0.4]" : "bg-slate-50 text-slate-600 hover:bg-brand-accent/10 hover:text-brand-deep hover:shadow-sm dark:bg-slate-900 dark:text-slate-300"}`}
-                      data-testid={`assistants-view-${v.key}`}
-                    >
-                      {v.label}
-                      {v.internal && <InternalChip />}
-                    </button>
-                  ))}
-                </div>
+                <TabRow
+                  variant="sub"
+                  label="Assistants"
+                  tabs={assistantViews}
+                  active={assistantView}
+                  onPick={(view) =>
+                    navigate(view === "yours" ? "/settings?tab=assistants" : `/settings?tab=assistants&view=${view}`)
+                  }
+                  testId="assistants-views"
+                  tabTestId="assistants-view-"
+                />
               )}
               {/* One card while everything happens on this site; the others join it once there are some. */}
               {assistantView === "yours" && (
-                <YourAssistants viewer={user?.pubkey}>
-                  <BrainstormAssistantCard variant="settings" lastCalculated={lastCalculated} />
-                </YourAssistants>
+                <>
+                  <YourAssistants viewer={user?.pubkey}>
+                    <BrainstormAssistantCard variant="settings" lastCalculated={lastCalculated} />
+                  </YourAssistants>
+                  <OwnVoiceCard />
+                </>
               )}
               {(assistantView === "all" || assistantView === "duties") && (
                 <AssistantsTab viewer={user?.pubkey} view={assistantView === "duties" ? "duties" : "assistants"} />
@@ -403,6 +371,7 @@ export default function SettingsPage() {
 
           {activeTab === "messages" && (
             <div className="space-y-6" data-testid="tab-content-messages">
+              {FEATURES.notices && <NoticesSettingsCard />}
               <MessagesSettingsCard />
             </div>
           )}

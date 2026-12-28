@@ -7,6 +7,9 @@ import { eventStore } from "@/lib/eventStore";
 import { loadReplaceable } from "@/lib/loaders";
 import { PROFILE_RELAYS } from "@/lib/relays";
 import { outboxRelays } from "@/lib/relayRouting";
+import { normalizeServer } from "@/lib/serverAddress";
+
+export { normalizeServer };
 
 export const BLOSSOM_SERVER_LIST_KIND = 10063;
 
@@ -14,24 +17,11 @@ export const BLOSSOM_SERVER_LIST_KIND = 10063;
  * Where encrypted attachments go when a person's own servers won't take them, and
  * what we suggest to someone with no list. Most servers accept only media they can
  * recognise and refuse ciphertext (application/octet-stream) with 415 — Primal,
- * nostr.build/blossom.band, nostrcheck and 24242.io all did (2026-10-01). These took
- * it, from a browser, and served the same bytes back.
+ * nostr.build/blossom.band, nostrcheck and 24242.io all did (2026-10-01). This one
+ * takes it, from a browser, and serves the same bytes back (2026-12-23); blossom.yakihonne.com did, and
+ * by then refused it with 415 too.
  */
-export const ENCRYPTED_BLOSSOM_SERVERS = ["https://nostr.download", "https://blossom.yakihonne.com"];
-
-/** A server address as kept and compared: https, no trailing slash; null if it isn't one. */
-export function normalizeServer(raw: string): string | null {
-  const value = raw.trim();
-  if (!value) return null;
-  try {
-    const url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-    if (!url.hostname.includes(".")) return null;
-    return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`;
-  } catch {
-    return null;
-  }
-}
+export const ENCRYPTED_BLOSSOM_SERVERS = ["https://nostr.download"];
 
 function dedupe(urls: Iterable<string>): string[] {
   const out: string[] = [];

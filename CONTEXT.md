@@ -234,6 +234,48 @@ copy, else their Assistant's, else Brainstorm's, else the community's. Renderers
 read only this (ADR 0004).
 _Avoid_: effective schema, resolved header
 
+### The AI chat
+
+**AI chat**:
+The chat in the drawer, where a model works for the User in their own tab and
+on their own key: it drafts, and they sign. Named "Brainstorm" to people
+(`chatName.ts`). Not a Chat (NIP-17), and not their Assistant, which signs for
+itself. The code's `lib/assistant/` is the name's history.
+_Avoid_: the Assistant, the agent (in prose)
+
+**Capability**:
+One thing the AI chat can do — lists, posts, actions, feed, pages, settings,
+search, relays, screens — as its tools and the code that runs a call (`lib/assistant/<capability>/`,
+ADR 0015). What must never happen is held in that code.
+_Avoid_: skill, plugin, tool (a Capability has tools)
+
+**Instruction**:
+What the AI chat's model is told about using its tools: Brainstorm's own facts,
+or this chat's ways where a model's defaults differ. A markdown file, mostly read
+on demand; only what a model can't already know or would do otherwise
+(`docs/agents/assistant-instructions.md`).
+_Avoid_: prompt, rule (for one file), system prompt (that is all of them, joined)
+
+**Proposal**:
+What a turn of the AI chat leaves waiting on the User: an item's draft, a post's
+draft, a setting change or an Act to confirm. Nothing is published or applied until they
+act on its card.
+_Avoid_: suggestion, pending action
+
+**Act**:
+Something to be done to people or posts, waiting on the User's press: follow,
+unfollow, mute, unmute, report, repost or react, with exactly whom or what it is
+for (ADR 0017). The AI chat proposes one, or a Screen offers it; only its card
+signs it.
+_Avoid_: action (in code, for this), bulk operation
+
+**Screen**:
+A program the AI chat wrote for the User, and what it lays out: posts, people,
+charts and text, ranked by an algorithm of their own, with controls they set. It runs in
+a sandbox in their browser that can only read public events (ADR 0016). A Kept
+Screen is one they saved, on this device, for this Account: it runs again without a model.
+_Avoid_: app, widget, artifact, dashboard (that is the signed-in home), feed
+
 ### Private messages
 
 **Chat**:

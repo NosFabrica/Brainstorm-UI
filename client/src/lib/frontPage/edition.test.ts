@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import type { NostrEvent } from "nostr-tools";
 import { assemble } from "./corpus";
@@ -6,11 +7,14 @@ import {
   MASTHEAD,
   announcedIn,
   editionNumber,
+  printedNumber,
+  setNumber,
   emptyContext,
   longDay,
   recentHeadlines,
   standingPaper,
 } from "./edition";
+import { parsePage } from "./validate";
 import { corpusPrefix, editionHeader } from "./writer";
 
 // Amethyst's FrontPageEditionTest, case for case.
@@ -22,6 +26,20 @@ describe("continuity", () => {
     const days = ["2026-11-10", "2026-11-11", "2026-11-11", "2026-11-12", "2026-11-13"];
     expect(editionNumber(days, "2026-11-13")).toBe(4);
     expect(editionNumber([], "2026-11-13")).toBe(1);
+  });
+
+  it("reads the number a page prints, and sets it wherever the page says it", () => {
+    const html =
+      '<div class="folio"><span>Vol. I · No. 48</span></div><p>No. 7 bus. This edition Vol. I · No. 47, made here.</p>';
+    expect(printedNumber(html)).toBe(48);
+    expect(printedNumber("<p>No. 7 bus</p>")).toBeNull();
+
+    const doc = parsePage(html);
+    setNumber(doc, 11);
+    expect(doc.body.textContent).toBe("Vol. I · No. 11No. 7 bus. This edition Vol. I · No. 11, made here.");
+    // Not known: what the page says stands.
+    setNumber(doc, null);
+    expect(doc.body.textContent).toContain("Vol. I · No. 11");
   });
 
   it("recent headlines are the last five days before today", () => {
@@ -45,6 +63,15 @@ describe("continuity", () => {
     expect(paper.motto).toBe("Read through one reader's trust");
     expect(paper.sections).toEqual(["The Diary", "Long Reads", "The Classifieds"]);
     expect(standingPaper([]).masthead).toBe(MASTHEAD);
+    // Another voice keeps the paper's name, and writes its own motto and sections.
+    expect(standingPaper([newest, older], "letter")).toEqual({
+      masthead: "The Purple Gazette",
+      motto: null,
+      sections: [],
+    });
+    const letter = "<!-- sections: From Abroad · The Post --><p>x</p><!-- voice: letter -->";
+    expect(standingPaper([newest, letter, older], "letter").sections).toEqual(["From Abroad", "The Post"]);
+    expect(standingPaper([letter, newest, older]).sections).toEqual(["The Diary", "Long Reads", "The Classifieds"]);
     // The writer's words come back as one plain line: no markup.
     expect(announcedIn("<!-- masthead: <b>Bold</b>\n name | x -->").masthead).toBe("Bold name");
     expect(announcedIn("<!-- restyle: black borders -->").masthead).toBeNull();
@@ -63,6 +90,28 @@ describe("the reader's clock", () => {
     expect(longDay("1970-01-01")).toBe("Thursday, January 1, 1970");
     expect(longDay("2028-02-29")).toBe("Tuesday, February 29, 2028");
     expect(EditionClock.UTC.zoneLabel(at)).toBe("UTC");
+  });
+
+  it("writes times as an English paper prints them, and on 24 hours in any other language", () => {
+    const clock = EditionClock.fixed("America/New_York", -5 * 3600);
+    const day = 1_794_546_000; // 2026-11-13 00:00 in New York
+    const at = (hours: number, minutes: number) => day + hours * 3600 + minutes * 60;
+    for (const english of ["en", "en-US", "en-GB", "EN-us", null]) {
+      const written = clock.writing(english);
+      expect(written.time(at(0, 0))).toBe("12:00 a.m.");
+      expect(written.time(at(0, 41))).toBe("12:41 a.m.");
+      expect(written.time(at(7, 5))).toBe("7:05 a.m.");
+      expect(written.time(at(11, 59))).toBe("11:59 a.m.");
+      expect(written.time(at(12, 0))).toBe("12:00 p.m.");
+      expect(written.time(at(12, 41))).toBe("12:41 p.m.");
+      expect(written.time(at(22, 36))).toBe("10:36 p.m.");
+    }
+    expect(clock.writing("en").stamp(at(12, 41))).toBe("2026-11-13 12:41 p.m.");
+    expect(clock.writing("pt-BR").time(at(12, 41))).toBe("12:41");
+    expect(clock.writing("en").writing("de").time(at(22, 36))).toBe("22:36");
+    // The day and the zone are the clock's own either way.
+    expect(clock.writing("en").date(at(12, 41))).toBe("Friday, November 13, 2026");
+    expect(clock.writing("en").zoneLabel(at(12, 41))).toBe("America/New_York, UTC-05:00");
   });
 
   it("is the schedule's zone, else the browser's, else UTC, and follows the zone's own offset", () => {

@@ -73,7 +73,7 @@ export const MAX_IMPORT_LOGN = 19;
 
 /** Never "wrong password": scrypt reports both failures the same way. */
 export const UNUSABLE_BACKUP_MESSAGE =
-  "This backup needs more memory than this browser allows. It was encrypted by an app that protects keys more heavily than this one can open.";
+  "This backup needs more memory than this browser allows. The app that made it used heavier protection than Brainstorm can open here.";
 
 /**
  * Whether opening this Backup would cost more memory than a browser has. False

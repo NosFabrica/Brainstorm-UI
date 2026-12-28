@@ -4,6 +4,8 @@ import { useStoreEvents } from "@/hooks/useStoreEvents";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { fetchAddressableEvents, fetchEventsByIds } from "@/services/nostr";
 import { PROFILE_RELAYS } from "@/lib/relays";
+import { AnswerOnCard } from "@/components/share/answer/Answer";
+import { nameIn } from "@/lib/displayName";
 import { EmbeddedNoteCard } from "@/components/share/EmbeddedNoteCard";
 import { EmbeddedArticleCard } from "@/components/share/EmbeddedArticleCard";
 import { LinkPreviewCard } from "@/components/share/LinkPreview";
@@ -143,13 +145,14 @@ export function ThreadAncestors({ note, relayHints }: { note: MinimalEvent; rela
   const card = (ev: MinimalEvent | undefined, scope: Scope) =>
     ev ? (
       READER_KINDS.has(ev.kind) ? (
-        <EmbeddedArticleCard event={ev} author={profiles.get(ev.pubkey)} />
+        <EmbeddedArticleCard event={ev} author={profiles.get(ev.pubkey)} answers />
       ) : (
         <EmbeddedNoteCard
           event={ev}
           author={profiles.get(ev.pubkey)}
           profiles={profiles}
           href={eventPath(ev, relayHints)}
+          footer={<AnswerOnCard event={ev} author={nameIn(profiles.get(ev.pubkey))} />}
         />
       )
     ) : scope.external ? (

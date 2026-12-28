@@ -20,8 +20,8 @@ import specCover from "@/assets/nostr-implementation-decentralized-network-specs
 import recipeCover from "@/assets/cooking-recipe-easy-recipe-steps-cover.webp";
 
 /** What the default covers show — for search engines and screen readers alike. */
-export const SPEC_COVER_ALT = "Nostr Implementation — decentralized network specs";
-export const RECIPE_COVER_ALT = "Cooking Recipe — easy recipe steps";
+export const SPEC_COVER_ALT = "Nostr Implementation: decentralized network specs";
+export const RECIPE_COVER_ALT = "Cooking Recipe: easy recipe steps";
 import type { MinimalEvent } from "@/lib/noteRefs";
 import { isBlankEvent } from "@/lib/blankEvent";
 import { isExpired } from "@/lib/nip40";
@@ -34,6 +34,7 @@ import { specKindTags } from "@/lib/kindLabel";
 import { KindPill } from "@/components/ui/kind-pill";
 import { ViaRelay } from "@/components/ui/via-relay";
 import { EmojiText, ProfileEmojiText } from "@/components/ui/custom-emoji";
+import { AnswerOnCard } from "@/components/share/answer/Answer";
 import { EmbeddedNoteCard } from "@/components/share/EmbeddedNoteCard";
 import { ARTICLE_EMBED_KINDS, embedShapeOf } from "@/lib/embedShape";
 import { nip19 } from "nostr-tools";
@@ -75,6 +76,8 @@ type EmbeddedArticleCardProps = {
   leadKinds?: string[];
   /** Whether the surface mixes kinds. The Recipes and NIPs tabs hold one and say so; the pill stays away there. */
   mixed?: boolean;
+  /** Whether it can be answered from the card: where it is what is listed, not shown inside something else. */
+  answers?: boolean;
 };
 
 /** An address names a replaceable or addressable event; anything else is opened by its id. */
@@ -110,7 +113,15 @@ export const EmbeddedArticleCard = memo(function EmbeddedArticleCard(props: Embe
   // An article, or one overwritten to nothing (the article's own deleted stub).
   if (shape === "article" || (shape === "note" && ARTICLE_EMBED_KINDS.has(props.event.kind)))
     return <ArticleCardBody {...props} />;
-  return <EmbeddedNoteCard event={props.event} author={props.author} href={eventHref(props.event)} nested />;
+  return (
+    <EmbeddedNoteCard
+      event={props.event}
+      author={props.author}
+      href={eventHref(props.event)}
+      nested
+      footer={props.answers && <AnswerOnCard event={props.event} author={nameIn(props.author)} />}
+    />
+  );
 });
 
 /** The card's way in, named for what it opens: "Read spec", "Read section", "Open bookshelf". */
@@ -121,7 +132,14 @@ function readLabel(event: MinimalEvent, isSpec: boolean, isWiki: boolean): strin
   return `Read ${isSpec ? "spec" : isWiki ? "wiki" : (sourceAppFor(event)?.noun ?? "article").toLowerCase()}`;
 }
 
-function ArticleCardBody({ event, author, trustScore01, leadKinds = [], mixed = true }: EmbeddedArticleCardProps) {
+function ArticleCardBody({
+  event,
+  author,
+  trustScore01,
+  leadKinds = [],
+  mixed = true,
+  answers,
+}: EmbeddedArticleCardProps) {
   // Deleted by overwriting: a quiet stub in the card's place, nothing to click.
   // The hooks still run for it — an article overwritten while its card is on
   // screen turns blank on a later render, and the hook count must not move —
@@ -231,7 +249,7 @@ function ArticleCardBody({ event, author, trustScore01, leadKinds = [], mixed = 
                 <Link
                   key={kind}
                   href={`/?t=nips&q=${encodeURIComponent(`kind:${kind}`)}`}
-                  title={label ? `${label} — specs that cover kind ${kind}` : `Specs that cover kind ${kind}`}
+                  title={label ? `${label}: specs that cover kind ${kind}` : `Specs that cover kind ${kind}`}
                   className="inline-flex max-w-full items-center rounded bg-slate-100 px-1 py-0.5 transition-colors hover:text-brand-deep dark:bg-slate-800 dark:hover:text-brand-link"
                 >
                   {kind}
@@ -280,6 +298,7 @@ function ArticleCardBody({ event, author, trustScore01, leadKinds = [], mixed = 
               </Link>
             </div>
           )}
+          {answers && <AnswerOnCard event={event} author={nameIn(author)} />}
         </div>
       </div>
     </div>

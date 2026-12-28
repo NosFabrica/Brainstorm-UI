@@ -100,7 +100,7 @@ describe("FinishSetupPage", () => {
   it("says the step that's theirs is theirs to sign", () => {
     setupState.mockReturnValue(state({ followDone: true, followPending: false, remaining: 1, doneCount: 2 }));
     renderWithProviders(<FinishSetupPage />);
-    expect(screen.getByTestId("setup-row-activate")).toHaveTextContent("You sign it — one signature.");
+    expect(screen.getByTestId("setup-row-activate")).toHaveTextContent("Sign once to publish your Treasure Map");
   });
 
   it("shows both pending steps and routes each to its surface", () => {

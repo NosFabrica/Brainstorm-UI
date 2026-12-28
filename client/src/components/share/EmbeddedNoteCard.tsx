@@ -1,6 +1,6 @@
 import { CompromisedWatermark, WATERMARK_HOST } from "@/components/compromised/CompromisedWatermark";
 import { useCompromisedRing } from "@/hooks/useCompromised";
-import { memo, useMemo, type MouseEvent } from "react";
+import { memo, useMemo, type MouseEvent, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { revealKeyOf } from "@/lib/nip36";
 import { SensitiveRevealBoundary } from "@/components/share/SensitiveMedia";
@@ -37,6 +37,7 @@ import { EmbeddedWords } from "@/components/share/embed/EmbeddedWords";
 import { repostedEvent } from "@/components/share/embed/repostedEvent";
 import { nameIn } from "@/lib/displayName";
 import { linkHref } from "@/lib/safeHref";
+import { cn } from "@/lib/utils";
 
 type ProfileLite = { name?: string; display_name?: string; picture?: string; nip05?: string };
 
@@ -55,6 +56,10 @@ export type EmbeddedNoteCardProps = {
    *  "More from" strip, where a bare reply reads as a cryptic standalone post).
    *  Off by default so quoted-note embeds stay uncluttered. */
   showReplyContext?: boolean;
+  /** Drawn at the card's foot, inside it: what can be done with the note. */
+  footer?: ReactNode;
+  /** Without its frame and ground: one of several under a post, where a box each would be a stack of boxes. */
+  plain?: boolean;
   /** A card shown inside another card: its own quotes and articles stay links — one level, never a stack. */
   nested?: boolean;
 };
@@ -129,6 +134,8 @@ function NoteCardBody({
   trustScore01,
   showReplyContext = false,
   nested = false,
+  footer,
+  plain = false,
   shape,
   thing,
 }: EmbeddedNoteCardProps & { shape: EmbedShape; thing: Thing | null }) {
@@ -212,7 +219,18 @@ function NoteCardBody({
   if (blank) return <DeletedStub who={nameIn(author)} className="mt-2" testId="embedded-deleted" />;
   return (
     <div
-      className={`${WATERMARK_HOST} not-prose mt-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/70 ${href ? "cursor-pointer hover:border-slate-300 dark:hover:border-slate-700" : ""}`}
+      className={cn(
+        WATERMARK_HOST,
+        "not-prose rounded-xl",
+        plain
+          ? "px-2 py-1.5"
+          : "mt-2 border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/70",
+        href && "cursor-pointer",
+        href &&
+          (plain
+            ? "hover:bg-slate-50 dark:hover:bg-slate-800/40"
+            : "hover:border-slate-300 dark:hover:border-slate-700"),
+      )}
       data-testid="embedded-note"
       onClick={onClick}
     >
@@ -286,6 +304,7 @@ function NoteCardBody({
       {linkedLists.articles.map((le) => (
         <EmbeddedListCard key={le.id} event={le} author={profiles?.get(le.pubkey)} nested />
       ))}
+      {footer}
     </div>
   );
 }

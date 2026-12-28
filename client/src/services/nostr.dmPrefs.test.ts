@@ -29,7 +29,11 @@ vi.mock("@/lib/relayRouting", async (original) => ({
 }));
 
 vi.mock("@/lib/relayPool", () => ({
-  pool: { publish: (...args: unknown[]) => publish(...args), request: () => EMPTY },
+  pool: {
+    // One relay at a time, as publishToRelays sends it; what `publish` answers is that relay's answer.
+    relay: (url: string) => ({ publish: async (event: unknown) => (await publish([url], event))[0] }),
+    request: () => EMPTY,
+  },
 }));
 
 vi.mock("@/accounts/signing", async (original) => ({

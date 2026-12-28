@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { SearchBox } from "@/components/search/SearchBox";
 import { SEARCH_PLACEHOLDER_CLASS } from "@/components/search/searchBoxChrome";
 
@@ -43,6 +44,8 @@ export function MobileSearchOverlay() {
     window.addEventListener(OPEN_MOBILE_SEARCH_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_MOBILE_SEARCH_EVENT, onOpen);
   }, []);
+
+  useBackToClose(open, () => setOpen(false));
 
   // Escape closes; body scroll locks so the page behind doesn't move under the sheet.
   useEffect(() => {

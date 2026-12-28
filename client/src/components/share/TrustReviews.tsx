@@ -20,6 +20,7 @@ import { TierWordChip, useTierRing } from "@/components/score/VerificationCoin";
 import { VouchBadge, useRankedVouches } from "@/components/search/EndorsementLine";
 import { NotesInline } from "@/components/share/NotesInline";
 import { reviewsSummaryLabel } from "@/services/endorsements";
+import { useAskedAnswer } from "@/hooks/useAskedAnswer";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useMyFollows } from "@/hooks/useMyFollows";
 import { forgetPersonEndorsements, usePersonEndorsements } from "@/hooks/usePersonEndorsements";
@@ -198,7 +199,7 @@ function VouchComposer({
       data-testid="vouch-composer"
     >
       <p id="vouch-type-label" className="mb-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-        What are you saying?
+        What do you want to say?
       </p>
       {/* Phones stack the two options; the side-by-side pair needs the sm width. */}
       <div role="radiogroup" aria-labelledby="vouch-type-label" className="flex flex-col gap-2 sm:flex-row">
@@ -208,7 +209,7 @@ function VouchComposer({
       <Textarea
         value={text}
         onChange={(ev) => setText(ev.target.value.slice(0, MAX_LEN))}
-        placeholder="Add a few words — optional"
+        placeholder="Add a few words (optional)"
         rows={3}
         className="mt-2 text-sm"
         data-testid="vouch-text"
@@ -233,7 +234,7 @@ function VouchComposer({
           </Button>
         )}
         <span className="w-full text-[11px] text-slate-400 dark:text-slate-500 sm:ml-auto sm:w-auto">
-          {text.length > 0 && `${text.length}/${MAX_LEN} · `}Public — anyone can see your review
+          {text.length > 0 && `${text.length}/${MAX_LEN} · `}Public. Anyone can see your review
         </span>
       </div>
       {error && (
@@ -286,21 +287,16 @@ export function TrustReviews({
     landed.current = true;
     return settleScrollToReviews();
   }, [hasVouches]);
-  const [replies, setReplies] = useState<Map<string, VouchReply>>(new Map());
   const subjectProfile = useProfileMap([pubkey]).get(pubkey);
   const vouchIds = vouches.map((v) => v.id);
   const idsKey = vouchIds.join(",");
+  const answered = useAskedAnswer(idsKey ? `vouch-replies:${idsKey}` : null, () => fetchVouchReplies(vouchIds));
+  // A vouch added asks again under a new key: the replies on screen stay until that answers.
+  const lastReplies = useRef<Map<string, VouchReply>>(new Map());
+  const replies = answered ?? lastReplies.current;
   useEffect(() => {
-    if (vouchIds.length === 0) return;
-    let alive = true;
-    void fetchVouchReplies(vouchIds).then((r) => {
-      if (alive) setReplies(r);
-    });
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idsKey]);
+    lastReplies.current = replies;
+  }, [replies]);
 
   if (!e) return null;
   if (vouches.length === 0 && !canWrite) return null;
@@ -473,7 +469,7 @@ export function TrustReviews({
                             </div>
                           ) : (
                             <p className="mt-0.5 text-xs italic text-slate-400 dark:text-slate-500">
-                              No note — a review by name alone
+                              Reviewed without a note
                             </p>
                           )}
                           {reply && (

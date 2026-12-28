@@ -16,6 +16,7 @@ import type { NostrEvent } from "nostr-tools";
 import { beats } from "@/lib/relayRequest";
 import { searchRelay } from "@/lib/searchRelay";
 import { isExpired } from "@/lib/nip40";
+import { onlyOffDevice } from "@/lib/openedCache";
 
 /**
  * Ids this device already handed to search, kept across sessions. Search can
@@ -83,6 +84,8 @@ export function searchLacks(
  */
 export function seedSearchRelay(event: NostrEvent): void {
   if (remembered().includes(event.id)) return;
+  // A copy no relay has sent this session, off the device: its author may have deleted it since.
+  if (onlyOffDevice(event)) return;
   let relay: ReturnType<typeof searchRelay>;
   try {
     relay = searchRelay();

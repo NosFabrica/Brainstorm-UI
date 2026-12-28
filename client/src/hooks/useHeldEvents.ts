@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { NostrEvent } from "nostr-tools";
 import type { Subscription } from "rxjs";
-import { eventStore } from "@/lib/eventStore";
+import { deletions$, eventStore, isDeleted } from "@/lib/eventStore";
 import { readProfileRows } from "@/lib/eventCache";
 import { capSet } from "@/lib/boundedMap";
 
@@ -38,7 +38,7 @@ const NONE: Map<string, NostrEvent> = new Map();
  * store receives: fetches add each relay's answer as it arrives, so the first
  * relay to reply is on screen before the slowest one finishes, and an edit
  * that lands later replaces what is shown. An older version never displaces a
- * newer one.
+ * newer one, and one its author deletes goes, leaving what the store still has.
  *
  * This only listens; asking the relays stays with the caller, which knows the
  * relay hints. `insert$` rather than `eventStore.replaceable()`, because the
@@ -85,7 +85,17 @@ export function useHeldReplaceables(coords: Coordinate[]): Map<string, NostrEven
     };
 
     setState((current) => (current.id === keysId ? current : { id: keysId, held: readStore(keys) }));
-    const stopWatching = watchCoordinates(keys, (event) => take([event]));
+    const drop = () =>
+      setState((current) => {
+        if (!alive || current.id !== keysId) return current;
+        const gone = [...current.held].filter(([, event]) => isDeleted(event)).map(([key]) => key);
+        if (!gone.length) return current;
+        const next = new Map(current.held);
+        gone.forEach((key) => next.delete(key));
+        for (const [key, event] of readStore(gone)) next.set(key, event);
+        return { id: keysId, held: next };
+      });
+    const stopWatching = watchCoordinates(keys, { insert: (event) => take([event]), deletion: drop });
 
     // Profiles the memory store doesn't have may still be on the device; they
     // arrive through the store, like any other copy.
@@ -112,8 +122,13 @@ export function useHeldReplaceable(
 }
 
 /** Who listens for which coordinate, and the one store subscription that tells them. */
-const watchers = new Map<string, Set<(event: NostrEvent) => void>>();
-let inserts: Subscription | null = null;
+interface Watcher {
+  insert: (event: NostrEvent) => void;
+  /** An author of theirs deleted something. */
+  deletion: () => void;
+}
+const watchers = new Map<string, Set<Watcher>>();
+let watching: Subscription | null = null;
 
 /**
  * Hear every version of these coordinates the store receives.
@@ -123,16 +138,27 @@ let inserts: Subscription | null = null;
  * following one profile ran fifty callbacks for every event a feed inserted —
  * hundreds a second while it loads — to find the one card it was for.
  */
-function watchCoordinates(keys: string[], listener: (event: NostrEvent) => void): () => void {
+function watchCoordinates(keys: string[], listener: Watcher): () => void {
   for (const key of keys) {
     let set = watchers.get(key);
     if (!set) watchers.set(key, (set = new Set()));
     set.add(listener);
   }
-  inserts ??= eventStore.insert$.subscribe((event: NostrEvent) => {
-    const listening = watchers.get(coordOf(event));
-    if (listening) for (const heard of [...listening]) heard(event);
-  });
+  if (!watching) {
+    watching = eventStore.insert$.subscribe((event: NostrEvent) => {
+      const listening = watchers.get(coordOf(event));
+      if (listening) for (const heard of [...listening]) heard.insert(event);
+    });
+    // By author: a deletion may name only an event's id. The store has acted on it by now, having
+    // listened first. `remove$` would not do: it speaks of a replaced version too.
+    watching.add(
+      deletions$.subscribe(({ pointer }) => {
+        const author = "identifier" in pointer ? pointer.pubkey : pointer.author;
+        const theirs = [...watchers].filter(([key]) => key.split(":")[1] === author);
+        for (const heard of new Set(theirs.flatMap(([, set]) => [...set]))) heard.deletion();
+      }),
+    );
+  }
   return () => {
     for (const key of keys) {
       const set = watchers.get(key);
@@ -140,8 +166,8 @@ function watchCoordinates(keys: string[], listener: (event: NostrEvent) => void)
       if (set && !set.size) watchers.delete(key);
     }
     if (!watchers.size) {
-      inserts?.unsubscribe();
-      inserts = null;
+      watching?.unsubscribe();
+      watching = null;
     }
   };
 }

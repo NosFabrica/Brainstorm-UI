@@ -40,9 +40,7 @@ function show({ score = 0.4, flagged = false }: { score?: number | null; flagged
   render(
     <TooltipProvider>
       <NetworkCardActionsProvider value={actions}>
-        <NetworkCardViewProvider
-          value={{ viewMode: "list", socialPending: false, socialListsLoading: false, pov: "personalized" }}
-        >
+        <NetworkCardViewProvider value={{ viewMode: "list", socialListsLoading: false, pov: "personalized" }}>
           <NetworkProfileCard
             pk={PK}
             profile={{ name: "Vitor Pamplona" }}

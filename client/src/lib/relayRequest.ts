@@ -241,6 +241,57 @@ export function requestNewestWithReach(
 }
 
 /**
+ * Every matching event, as `requestAll` gathers them, and which relays answered (EOSE). An empty
+ * answer means "none" only where a relay answered: `requestAll` answers the same `[]` when every
+ * relay failed, which a caller that counts what came can't tell from nobody having said anything.
+ * Every relay accounted for (EOSE, CLOSED or an error) ends the read early; the deadline is the
+ * backstop for one that never speaks.
+ */
+export function requestAllWithReach(
+  relays: string[],
+  filter: Filter,
+  timeoutMs: number,
+): Promise<{ events: NostrEvent[]; reach: RelayReach }> {
+  const asked = dedupeRelays(relays);
+  const answered = new Set<string>();
+  const settled = new Set<string>();
+  const collected = new Map<string, NostrEvent>();
+  const normalize = (url: unknown) => dedupeRelays([String(url ?? "")])[0] ?? "";
+  if (!asked.length) return Promise.resolve({ events: [], reach: { asked, answered: [] } });
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      resolve({
+        events: [...collected.values()],
+        reach: { asked, answered: asked.filter((url) => answered.has(url)) },
+      });
+    };
+    (pool.req(asked, filter) as unknown as Observable<RelayMessage>)
+      .pipe(
+        tap((message) => {
+          const from = normalize(message?.from);
+          if (message?.type === "EVENT" && message.event) {
+            // As requestNewestWithReach: what the store refused, or the REQ didn't ask for, is dropped.
+            const stored = eventStore.add(message.event as NostrEvent);
+            if (stored && matchFilter(filter as NostrFilter, stored)) collected.set(stored.id, stored);
+          } else if (message?.type === "EOSE") {
+            answered.add(from);
+            settled.add(from);
+          } else if (message?.type === "ERROR" || message?.type === "CLOSED") {
+            settled.add(from);
+          }
+        }),
+        takeWhile(() => asked.some((url) => !settled.has(url)), true),
+        takeUntil(timer(timeoutMs)),
+        catchError(() => EMPTY),
+      )
+      .subscribe({ complete: finish, error: finish });
+  });
+}
+
+/**
  * The same collection, but each relay is asked only about the authors IT serves.
  *
  * `requestAll` takes one filter and sends it to every relay. For one author that

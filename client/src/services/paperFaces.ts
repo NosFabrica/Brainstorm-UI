@@ -191,3 +191,16 @@ export function paperFacesSoFar(html: string): PaperFaces | undefined {
   const soFar = found.get(html) ?? finding.get(html)?.soFar;
   return soFar && { authors: { ...soFar.authors }, people: { ...soFar.people } };
 }
+
+/** The faces for [html], or those found once a paper has waited long enough for them. */
+export function paperFacesSoon(html: string, waitMs = PAPER_FACES_WAIT_MS): Promise<PaperFaces> {
+  const known = paperFacesNow(html);
+  if (known) return Promise.resolve(known);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(paperFacesSoFar(html) ?? { authors: {}, people: {} }), waitMs);
+    void loadPaperFaces(html).then((faces) => {
+      clearTimeout(timer);
+      resolve(faces);
+    });
+  });
+}

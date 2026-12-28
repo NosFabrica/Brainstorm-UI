@@ -14,7 +14,8 @@ pins people to an old build.
   which the page waits on before it runs, is on the same clock. A deploy reaches
   everyone on their next launch, as it did before the worker. The cache keeps
   only its own build's HTML, so the offline shell always matches the assets
-  beside it.
+  beside it. The worker's own load (navigation preload) of a share page skips og's
+  tags, which nobody reads there: nginx answers it at once with the generic ones.
 - **A deploy downloads only what changed.** Installing copies the hashed files
   the previous build's cache already holds.
 - **Hashed assets come from the cache.** Their names change with their content,

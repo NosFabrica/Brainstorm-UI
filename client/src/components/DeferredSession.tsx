@@ -47,7 +47,7 @@ export function DeferredSessionCard({ onDismiss }: { onDismiss: () => void }) {
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold text-foreground">Your account is locked</p>
         <p className="text-[13px] leading-snug text-muted-foreground">
-          Unlock it to load your own data and publish again. Reading works without it.
+          Unlock it to load your own data and publish again. You can still read while it's locked.
         </p>
       </div>
       <UnlockButton className="shrink-0" />

@@ -61,9 +61,9 @@ export function FileServersSection({ pubkey }: { pubkey: string }) {
       <div>
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">File servers</h3>
         <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-          Where files you send are uploaded, encrypted, first one first. Many servers refuse encrypted files; if all of
-          yours do, Brainstorm uses {ENCRYPTED_BLOSSOM_SERVERS.map(host).join(" or ")}. Published as your kind 10063
-          list.
+          Files you send are encrypted and uploaded here, trying the first server first. Many servers refuse encrypted
+          files; if all of yours do, Brainstorm uses {ENCRYPTED_BLOSSOM_SERVERS.map(host).join(" or ")}. Published as
+          your kind 10063 list.
         </p>
       </div>
       {listLoading ? (
@@ -72,7 +72,7 @@ export function FileServersSection({ pubkey }: { pubkey: string }) {
         <ul className="flex flex-col divide-y divide-border rounded-xl border border-border">
           {servers.length === 0 && (
             <li className="px-3 py-2.5 text-xs text-slate-500">
-              None yet — files go to {ENCRYPTED_BLOSSOM_SERVERS.map(host).join(" or ")}.
+              None yet. Files go to {ENCRYPTED_BLOSSOM_SERVERS.map(host).join(" or ")}.
             </li>
           )}
           {servers.map((url) => (
@@ -104,7 +104,7 @@ export function FileServersSection({ pubkey }: { pubkey: string }) {
           onChange={(e) => setAdding(e.target.value)}
           placeholder="https://"
           aria-label="File server address"
-          className="font-mono text-xs"
+          className="h-auto min-h-9 font-mono md:text-base lg:text-xs"
         />
         <Button type="submit" variant="outline" disabled={!adding.trim() || !list.canEdit}>
           <Plus className="mr-1 h-4 w-4" /> Add
@@ -116,7 +116,7 @@ export function FileServersSection({ pubkey }: { pubkey: string }) {
         <button
           type="button"
           onClick={() => list.edit(ENCRYPTED_BLOSSOM_SERVERS)}
-          className="self-start text-xs font-semibold text-brand-link hover:underline"
+          className="inline-flex min-h-9 items-center self-start text-xs font-semibold text-brand-link hover:underline"
           data-testid="button-suggest-file-servers"
         >
           Use suggested servers

@@ -75,6 +75,10 @@ const onPerson = ev(TAGGER, [
 const has = (f: Record<string, unknown>, key: string, value: string) =>
   Array.isArray(f[key]) && (f[key] as string[]).includes(value);
 
+// Reads that must be answered go through the same fake relay (services/tags/answered).
+vi.mock("@/services/tags/answered", async () => ({
+  fetchAnswered: (await import("@/services/nostr")).fetchEventsByFilter,
+}));
 vi.mock("@/services/nostr", () => ({
   fetchEventsByFilter: async (filter: Record<string, unknown>) => {
     relay.asked.push(filter);

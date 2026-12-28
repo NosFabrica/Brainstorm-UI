@@ -24,7 +24,7 @@ function base64url(value: unknown): string {
   return btoa(JSON.stringify(value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-/** A backend token. `expires_date` is offsetless, exactly as the backend writes it. */
+/** A backend token. `expires_date` is offsetless, exactly as the backend adds it for you. */
 function fakeToken(payload: Record<string, unknown> = {}): string {
   return [
     base64url({ alg: "HS256", typ: "JWT" }),

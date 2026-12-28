@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import * as RadioGroup from "@radix-ui/react-radio-group";
+import { useBackSteps } from "@/hooks/useBackToClose";
 import { Link } from "wouter";
-import { Bot, Check, KeyRound, Loader2, Info, MonitorSmartphone, Printer, Sparkles } from "lucide-react";
+import { Bot, Check, KeyRound, Loader2, Info, MonitorSmartphone, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FEATURES } from "@/config/featureFlags";
 import { HOUSE_NAME } from "@/lib/houseModel";
@@ -9,6 +9,7 @@ import { Chip } from "@/components/ui/chip";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ListField } from "@/components/frontPage/ListField";
+import { HouseMark, Ways, type Way } from "@/components/frontPage/yourPaper/kit";
 import { useTeamListed, useTeamSuggestions } from "@/hooks/useTeamSuggestions";
 import { Where } from "@/components/frontPage/Where";
 import { MASTHEAD } from "@/lib/frontPage/edition";
@@ -49,29 +50,23 @@ const TOPIC_IDEAS = [
   "AI",
 ];
 
-interface Way {
-  title: string;
-  line: string;
-  icon: typeof Bot;
-}
-
 const PRINTERS: Record<FirstRunPrinter, Way> = {
   assistant: {
     title: "My Brainstorm Assistant",
-    line: "Prints every morning, with every device of yours switched off.",
+    line: "Prints every morning, even with all your devices switched off.",
     icon: Bot,
   },
   devices: {
     title: "My devices",
-    line: "Whichever of your devices runs Amethyst with printing on prints it each morning.",
+    line: "Prints each morning from any of your devices running Amethyst, with printing turned on.",
     icon: MonitorSmartphone,
   },
-  ask: { title: "Only when I ask", line: "Press Print here whenever you want one. Nothing recurring.", icon: Printer },
+  ask: { title: "Only when I ask", line: "Nothing prints until you press Print.", icon: Printer },
 };
 
 /** Who writes what the Assistant prints, where Brainstorm's service can (`FEATURES.observerFallback`). */
 const WRITERS: Record<FirstRunWriter, Way> = {
-  house: { title: HOUSE_NAME, line: "Writes it once a day, counted against your plan.", icon: Sparkles },
+  house: { title: HOUSE_NAME, line: "Writes it once a day, counted against your plan.", icon: HouseMark },
   own: {
     title: "My own model",
     line: "With a key you give your Assistant, once your paper is set.",
@@ -173,6 +168,7 @@ export function FirstRun({
     setError(null);
     setStep(to);
   };
+  useBackSteps(step, () => go(step - 1));
   const found = async () => {
     if (saving) return;
     setSaving(true);
@@ -199,20 +195,20 @@ export function FirstRun({
   const questions: { title: string; help: string; body: React.ReactNode }[] = [
     {
       title: "Where are you?",
-      help: "A city. It is for your weather, and picks °F or °C.",
+      help: "Pick a city. It's used for your weather, and to choose °F or °C.",
       body: (
-        <Where
-          place={answers.place}
-          schedule="readable"
-          saving={saving}
-          error={null}
-          onChoose={(place) => set({ place })}
-        />
+        <div className="space-y-2">
+          <Where place={answers.place} disabled={saving} onChoose={(place) => set({ place })} />
+          <p className="text-xs text-muted-foreground" data-testid="front-page-where-effect">
+            Papers you print here include your local forecast. When you print, your browser sends that place, to within
+            about a kilometre, to Open-Meteo.
+          </p>
+        </div>
       ),
     },
     {
       title: "Which teams do you follow?",
-      help: "For a box of what the people you trust said about them. Skip it if sport isn't your thing.",
+      help: "Your paper has a box for what the people you trust said about them. Skip this if sport isn't your thing.",
       body: (
         <>
           <ListField
@@ -232,7 +228,7 @@ export function FirstRun({
     },
     {
       title: "What do you love reading about?",
-      help: "For a band of its own on the paper per topic, filled from the people you trust.",
+      help: "Each topic gets its own section, filled with posts from the people you trust.",
       body: (
         <>
           <ListField
@@ -251,7 +247,7 @@ export function FirstRun({
     },
     {
       title: "Who prints it?",
-      help: "You can change this any morning.",
+      help: "You can change this later.",
       body: (
         <div className="space-y-2">
           {ready ? (
@@ -339,7 +335,7 @@ export function FirstRun({
               <Link href={AI_SETTINGS} className="font-medium text-brand-primary hover:underline">
                 give it
               </Link>
-              , and each morning's paper is paid from them.
+              , and each morning's paper is billed to them.
             </p>
           )}
         </div>
@@ -384,7 +380,7 @@ export function FirstRun({
     },
     {
       title: "What is your paper called?",
-      help: `Optional. Leave the name empty and it stays "${MASTHEAD}"; leave the tagline empty and your paper writes its own.`,
+      help: `Optional. With no name it stays "${MASTHEAD}", and if you skip the tagline your paper writes its own.`,
       body: (
         <div className="space-y-3">
           <Nameplate name={oneLine(answers.name, NAME_MAX)} motto={oneLine(answers.motto, MOTTO_MAX)} />
@@ -561,75 +557,6 @@ function Settled({
   );
 }
 
-/** One question's answers as cards, one of them picked. */
-function Ways<K extends string>({
-  id,
-  label,
-  ways,
-  keys,
-  recommended,
-  value,
-  onChoose,
-  disabled,
-  testId,
-}: {
-  id: string;
-  label: string;
-  ways: Record<K, Way>;
-  keys: readonly K[];
-  recommended: K;
-  value: K;
-  onChoose: (key: K) => void;
-  disabled: boolean;
-  testId: string;
-}) {
-  return (
-    <>
-      <span id={id} className="sr-only">
-        {label}
-      </span>
-      <RadioGroup.Root
-        value={value}
-        onValueChange={(v) => onChoose(v as K)}
-        aria-labelledby={id}
-        disabled={disabled}
-        className="grid gap-2"
-      >
-        {keys.map((key) => {
-          const { title, line, icon: Icon } = ways[key];
-          const on = value === key;
-          return (
-            <RadioGroup.Item
-              key={key}
-              value={key}
-              className={cn(
-                "flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-colors",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
-                on
-                  ? "border-brand-accent bg-brand-accent/5 ring-1 ring-brand-accent"
-                  : "border-border hover:border-brand-accent/40",
-              )}
-              data-testid={`${testId}-${key}`}
-            >
-              <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-                <Icon className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
-                  {title}
-                  {key === recommended && <Chip tone="emerald">Recommended</Chip>}
-                </span>
-                <span className="block text-sm text-muted-foreground">{line}</span>
-              </span>
-              {on && <Check className="mt-1 h-4 w-4 shrink-0 text-brand-accent" aria-hidden="true" />}
-            </RadioGroup.Item>
-          );
-        })}
-      </RadioGroup.Root>
-    </>
-  );
-}
-
 /**
  * A small front page that fills in as the questions are answered, the part the current
  * question is about outlined. A sketch of where each answer is meant to land, and it says so:
@@ -649,7 +576,7 @@ function PaperSketch({ answers: a, step }: { answers: FirstRunAnswers; step: num
   });
   return (
     <figure aria-label="A sketch of your paper" className="m-0 min-w-0">
-      <p className={cn(label, "mb-2")}>Where it lands in your paper</p>
+      <p className={cn(label, "mb-2")}>Where it goes in your paper</p>
       <div className="rounded-lg border border-border bg-card px-4 pb-5 pt-4 text-[13px] shadow-sm sm:px-5">
         <div className={cn(label, "flex items-center justify-between gap-3 whitespace-nowrap")}>
           <span className="truncate">{today}</span>
@@ -707,15 +634,15 @@ function PaperSketch({ answers: a, step }: { answers: FirstRunAnswers; step: num
               ))}
             </div>
           ) : (
-            <div className={empty}>A band for what you love reading about</div>
+            <div className={empty}>The topics you love reading about</div>
           )}
         </div>
       </div>
       <figcaption className="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground">
         <Info className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
         <span>
-          A sketch of where your answers go in a paper you print here. A topic or a team shows on a day the people you
-          trust posted about it. Your Assistant and Amethyst don't use teams, topics or a name of your own yet.
+          A sketch of where your answers go in a paper you print here. A topic or team only shows up on days when people
+          you trust posted about it. Your Assistant and Amethyst don't use teams, topics or a name of your own yet.
         </span>
       </figcaption>
     </figure>

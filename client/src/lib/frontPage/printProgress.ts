@@ -1,8 +1,9 @@
-import { relativeDay } from "@/lib/scheduledTasks";
+import { formatClock, relativeDay } from "@/lib/scheduledTasks";
 // The masthead from `edition`, not `writer`: this module is in the app's first chunk (the
 // header's print indicator), and `writer` carries the brief.
 import { MASTHEAD } from "@/lib/frontPage/edition";
 import type { Usage } from "@/lib/frontPage/writer";
+import type { Violation } from "@/lib/frontPage/validate";
 
 /**
  * What a print is doing, for the reader: one status line, the steps, and a log behind
@@ -35,6 +36,10 @@ export type WriteEvent =
 export type ServiceEvent =
   | { type: "probe" }
   | { type: "pull"; progress: DeskProgress }
+  /** Before the plan: the posts are read for those that need care (./losses). */
+  | { type: "screening" }
+  /** How much of that came back: `read` of its `of` calls. Never what it found. */
+  | { type: "screened"; read: number; of: number }
   /** Pass 1: the model plans the paper (which story leads, which posts to read in full). */
   | { type: "plan"; event: WriteEvent }
   /** The plan came back: its lead's angle, and how many posts go to the writer in full. */
@@ -45,7 +50,22 @@ export type ServiceEvent =
   | { type: "write"; round: number; event: WriteEvent }
   | { type: "check"; round: number }
   /** `last`: no repair round follows; problems now mean no paper. */
-  | { type: "checked"; round: number; last?: boolean; quotes: number; violations: number; removed: number };
+  | {
+      type: "checked";
+      round: number;
+      last?: boolean;
+      quotes: number;
+      violations: number;
+      removed: number;
+      /** Quotes whose punctuation or markup was put right before the check. */
+      mended?: number;
+      /** What the check found, each in its own words. */
+      found?: Violation[];
+    }
+  /** The page stopped partway: the same round asks for it again. */
+  | { type: "cut-short"; round: number }
+  /** The small fix didn't hold: the same round asks for the whole page. */
+  | { type: "repair-whole"; round: number };
 
 /** Everything the log hears: the service's events, and the job's own around them. */
 export type PrintEvent =
@@ -162,6 +182,10 @@ export function latestHeadline(html: string, masthead: string | null = null): st
 const HEADLINE_LOOKBACK = 1_200;
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+/** How many of a round's problems the log names; a page with more is told by their number. */
+const PROBLEMS_SHOWN = 12;
+const PROBLEM: Record<Violation["kind"], string> = { QUOTE: "Quote", IMAGE: "Picture", LINK: "Link", MARKUP: "Markup" };
+const problemLine = (v: Violation) => `${PROBLEM[v.kind]}: ${v.detail} \u00b7 ${v.excerpt.replace(/\s+/g, " ").trim()}`;
 const kChars = (n: number) => `${(n / 1000).toFixed(1)}k characters`;
 
 function withLog(p: PrintProgress, at: number, text: string): PrintProgress {
@@ -190,6 +214,8 @@ function reducePlan(p: PrintProgress, e: WriteEvent, at: number): PrintProgress 
   if (e.type === "sent") {
     const next: PrintProgress = { ...p, step: "plan", thinking: "", write: freshWrite(at, e.streamed) };
     if (p.step !== "plan") return withLog(withReadLine(next, at), at, PLANNING);
+    // The first request of the plan's own, after the reading before it.
+    if (!p.write) return withLog(next, at, PLANNING);
     // Again: a provider that refused the stream, or a print picked up while it planned.
     return withLog(next, at, e.streamed ? "Request sent again" : "Request sent again without streaming");
   }
@@ -260,7 +286,7 @@ export function reduceProgress(p: PrintProgress, e: PrintEvent, at: number): Pri
     case "start":
       return startProgress(e.provider, e.model, at, p.masthead ?? null);
     case "interrupted":
-      return withLog(p, at, "Brainstorm left the screen, and the print stopped");
+      return withLog(p, at, "The print stopped because Brainstorm wasn't on screen");
     case "picked-up":
       return withLog(p, at, "Back on screen: picking up where it stopped");
     case "probe":
@@ -269,6 +295,16 @@ export function reduceProgress(p: PrintProgress, e: PrintEvent, at: number): Pri
       return p.pull === null
         ? withLog({ ...p, step: "pull", pull: e.progress }, at, `Reading ${e.progress.desksTotal} desks`)
         : { ...p, step: "pull", pull: e.progress };
+    case "screening": {
+      const next: PrintProgress = { ...p, step: "plan", thinking: "", write: null };
+      return withLog(p.step === "plan" ? next : withReadLine(next, at), at, "Checking for sensitive posts");
+    }
+    case "screened":
+      return withLog(
+        p,
+        at,
+        e.read === e.of ? "Posts checked" : `Posts checked in part: ${e.read} of ${e.of} requests came back`,
+      );
     case "plan":
       return reducePlan(p, e.event, at);
     case "planned":
@@ -280,16 +316,25 @@ export function reduceProgress(p: PrintProgress, e: PrintEvent, at: number): Pri
     case "check":
       return withLog({ ...p, step: "check", round: e.round }, at, "Checking quotes, pictures and links");
     case "checked": {
+      if (e.mended) {
+        const log = withLog(p, at, `Fixed the punctuation in ${e.mended} ${e.mended === 1 ? "quote" : "quotes"}`);
+        return reduceProgress(log, { ...e, mended: 0 }, at);
+      }
       if (e.violations === 0) {
         const removed = e.removed ? `, ${e.removed} ${e.removed === 1 ? "thing" : "things"} removed` : "";
         return withLog(p, at, `Check passed: ${e.quotes} ${e.quotes === 1 ? "quote" : "quotes"} verified${removed}`);
       }
-      return withLog(
+      const count = withLog(
         { ...p, problems: e.violations },
         at,
         `Check found ${e.violations} ${e.violations === 1 ? "problem" : "problems"}${e.last ? ": not printed" : ""}`,
       );
+      return (e.found ?? []).slice(0, PROBLEMS_SHOWN).reduce((q, v) => withLog(q, at, problemLine(v)), count);
     }
+    case "cut-short":
+      return withLog(p, at, "The page was cut off, so we're asking for it again");
+    case "repair-whole":
+      return withLog(p, at, "That fix didn't work, so we're asking for the whole page");
     case "publish": {
       const text =
         e.state === "confirm"
@@ -308,7 +353,7 @@ export function reduceProgress(p: PrintProgress, e: PrintEvent, at: number): Pri
           : e.outcome === "refused"
             ? "Not printed: the page didn't pass the check"
             : e.outcome === "pending"
-              ? "Not printed: search isn't ranking through you yet"
+              ? "Not printed: your search ranking isn't ready yet"
               : e.outcome === "cancelled"
                 ? "Cancelled"
                 : `Stopped${e.message ? `: ${e.message}` : ""}`;
@@ -376,6 +421,33 @@ export function editionDayLabel(at: number, now: number, zone: string): string {
   return day.charAt(0).toUpperCase() + day.slice(1);
 }
 
+/**
+ * The names of `past`'s tabs, newest first, beside a tab for today's paper when there is one
+ * (`printedToday`). A site's file is a UTC day, so an evening's paper and that morning's can
+ * be two files of one day on the reader's calendar: the later has the day's name, and an
+ * earlier one says its time as well, or its date when it doesn't say when it was printed.
+ */
+export function editionTabs(
+  past: readonly { at: number; timed: boolean }[],
+  now: number,
+  zone: string,
+  printedToday: boolean,
+): { label: string; fullDate: string }[] {
+  const taken = new Set(printedToday ? [editionDayLabel(now, now, zone)] : []);
+  return past.map(({ at, timed }) => {
+    const label = editionDayLabel(at, now, zone);
+    const fullDate = editionFullDate(at, zone);
+    if (!taken.has(label)) {
+      taken.add(label);
+      return { label, fullDate };
+    }
+    if (timed)
+      return { label: `${label}, ${formatClock(at, zone)}`, fullDate: `${fullDate}, ${formatClock(at, zone)}` };
+    const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: zone });
+    return { label: date.format(new Date(at)), fullDate };
+  });
+}
+
 /** The full date, for screen readers and the details: "Wednesday, November 11, 2026". */
 export function editionFullDate(at: number, zone: string): string {
   return new Intl.DateTimeFormat(undefined, {
@@ -385,4 +457,19 @@ export function editionFullDate(at: number, zone: string): string {
     year: "numeric",
     timeZone: zone,
   }).format(new Date(at));
+}
+
+/** The date as the list of papers says it: "Wednesday, November 11", with the year once that is another. */
+export function editionDate(at: number, now: number, zone: string): string {
+  const year = new Intl.DateTimeFormat("en-US", { year: "numeric", timeZone: zone });
+  if (year.format(new Date(at)) !== year.format(new Date(now))) return editionFullDate(at, zone);
+  return new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", timeZone: zone }).format(
+    new Date(at),
+  );
+}
+
+/** Whether an edition is near enough to be named by its day (`editionDayLabel`) and not its date. */
+export function editionIsNear(at: number, now: number, zone: string): boolean {
+  const short = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: zone });
+  return editionDayLabel(at, now, zone) !== short.format(new Date(at));
 }

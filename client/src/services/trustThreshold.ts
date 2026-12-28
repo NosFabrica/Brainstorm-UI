@@ -1,6 +1,11 @@
 import { activePubkey } from "@/accounts/display";
 
-export type TrustPreset = "relax" | "default" | "strict";
+/** The presets anyone can pick. */
+export type BuiltinPreset = "relax" | "default" | "strict";
+/** What an account can be saved on: a built-in preset, or its own weights. */
+export type TrustPreset = BuiltinPreset | "custom";
+
+export const BUILTIN_PRESETS: readonly BuiltinPreset[] = ["relax", "default", "strict"];
 
 const STORAGE_KEY = "brainstorm_trust_preset";
 const LEGACY_CUSTOM_KEY = "brainstorm_trust_custom";
@@ -80,12 +85,16 @@ const BACKEND_TO_PRESET: Record<string, TrustPreset> = {
   PERMISSIVE: "relax",
   DEFAULT: "default",
   RESTRICTIVE: "strict",
+  CUSTOM: "custom",
 };
 
-const PRESET_TO_BACKEND: Record<TrustPreset, "PERMISSIVE" | "DEFAULT" | "RESTRICTIVE"> = {
+export type BackendPreset = "PERMISSIVE" | "DEFAULT" | "RESTRICTIVE" | "CUSTOM";
+
+const PRESET_TO_BACKEND: Record<TrustPreset, BackendPreset> = {
   relax: "PERMISSIVE",
   default: "DEFAULT",
   strict: "RESTRICTIVE",
+  custom: "CUSTOM",
 };
 
 export function presetFromBackend(value: string | null | undefined): TrustPreset {
@@ -94,7 +103,7 @@ export function presetFromBackend(value: string | null | undefined): TrustPreset
   return BACKEND_TO_PRESET[upper] ?? "default";
 }
 
-export function presetToBackend(preset: TrustPreset): "PERMISSIVE" | "DEFAULT" | "RESTRICTIVE" {
+export function presetToBackend(preset: TrustPreset): BackendPreset {
   return PRESET_TO_BACKEND[preset];
 }
 
@@ -109,7 +118,9 @@ function scopedKey(): string {
   return `${STORAGE_KEY}:${who}`;
 }
 
-export function getActivePreset(): TrustPreset {
+/** This device's feed filter. It follows a built-in preset; custom weights have
+ * no feed floor of their own, so an account on Custom filters as Default. */
+export function getActivePreset(): BuiltinPreset {
   try {
     const stored = localStorage.getItem(scopedKey());
     if (stored === "relax" || stored === "default" || stored === "strict") return stored;
@@ -119,7 +130,7 @@ export function getActivePreset(): TrustPreset {
 
 export function setActivePreset(preset: TrustPreset): void {
   try {
-    localStorage.setItem(scopedKey(), preset);
+    localStorage.setItem(scopedKey(), preset === "custom" ? "default" : preset);
   } catch {}
 }
 
@@ -127,6 +138,7 @@ const PRESET_DISPLAY_LABEL: Record<TrustPreset, string> = {
   relax: "Relax",
   default: "Default",
   strict: "Strict",
+  custom: "Custom",
 };
 
 export function presetDisplayLabel(preset: TrustPreset): string {
@@ -149,6 +161,7 @@ const PRESET_DESCRIPTION: Record<TrustPreset, string> = {
   relax: "More trusting",
   default: "Balanced",
   strict: "Safety-first",
+  custom: "Your own weights",
 };
 
 export function presetDescription(preset: TrustPreset): string {

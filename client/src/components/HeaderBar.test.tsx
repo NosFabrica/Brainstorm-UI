@@ -143,10 +143,10 @@ describe("the header bar", () => {
     it("offers Back on a screen reached from inside the app, and goes back", () => {
       installed = true;
       visit("/p/npub1abc", 2);
-      const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+      const back = vi.spyOn(window.history, "go").mockImplementation(() => {});
       render(<HeaderBar />);
       fireEvent.click(screen.getByTestId("header-back"));
-      expect(back).toHaveBeenCalled();
+      expect(back).toHaveBeenCalledWith(-1);
       back.mockRestore();
     });
 

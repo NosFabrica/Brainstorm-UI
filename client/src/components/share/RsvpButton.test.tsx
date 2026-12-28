@@ -15,13 +15,16 @@ vi.mock("@/hooks/useActiveAccountDisplay", () => ({ useActiveAccountDisplay: () 
 const fetchMyRsvpMock = vi.fn<() => Promise<{ id: string; d: string; status: string } | null>>(() =>
   Promise.resolve(null),
 );
-const publishMock = vi.fn(async () => ({ success: true, event: { id: "rsvp-new", tags: [["d", "dnew"]] } }));
+const publishMock = vi.fn(async () => ({
+  success: true,
+  mine: { id: "rsvp-new", d: "dnew", status: "accepted", at: 2 },
+}));
 const withdrawMock = vi.fn(async () => ({ success: true }));
 vi.mock("@/services/rsvp", () => ({
   fetchMyRsvp: () => fetchMyRsvpMock(),
   publishRsvp: () => publishMock(),
   withdrawRsvp: () => withdrawMock(),
-  forgetMyRsvp: () => {},
+  rememberMyRsvp: () => {},
   __resetRsvpCache: () => {},
 }));
 
@@ -72,6 +75,16 @@ describe("RsvpButton", () => {
     render(<RsvpButton event={meetup} />);
     expect(await screen.findByText(/^Going/)).toBeInTheDocument();
     expect(publishMock).not.toHaveBeenCalled();
+  });
+
+  it("has Maybe beside it where that is offered", async () => {
+    fetchMyRsvpMock.mockResolvedValue({ id: "r1", d: "d1", status: "tentative" });
+    render(<RsvpButton event={meetup} maybe />);
+    const maybe = await screen.findByTestId("event-rsvp-maybe");
+    await vi.waitFor(() => expect(maybe).toHaveAttribute("aria-pressed", "true"));
+    fireEvent.click(maybe);
+    expect(withdrawMock).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(maybe).toHaveAttribute("aria-pressed", "false"));
   });
 
   it("signed out, it is the sign-in door", async () => {

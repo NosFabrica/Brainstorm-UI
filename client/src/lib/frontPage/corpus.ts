@@ -344,7 +344,7 @@ export function digest(corpus: Corpus, budget = DEFAULT_DIGEST_BUDGET, clock: Ed
   p("");
   p(`The same window read WITHOUT the lens returned ${corpus.control.length} notes.`);
   p(`Of those, ${corpus.overlap} also appear in the ${corpus.desks.notes?.length ?? 0} ranked notes.`);
-  p("That overlap is the measurement: a low number means the lens is doing the work.");
+  p("If you print these figures, print the two counts alone, in The Instrument.");
   p("");
 
   const dropped = Object.entries(trimmed);
@@ -379,7 +379,7 @@ export function digest(corpus: Corpus, budget = DEFAULT_DIGEST_BUDGET, clock: Ed
       for (const event of events) {
         const title = tagValue(event, "title");
         const author = corpus.profiles[event.pubkey]?.name || shortNpub(event.pubkey);
-        p(`- [${event.id}] kind ${event.kind} · ${author} · ${clock.stamp(event.created_at)}`);
+        p(`- [${event.id}] kind ${event.kind} · ${author} · ${madeAt(event, clock)}`);
         if (title) p(`  title: ${title}`);
         const text = body(event, INTEREST_LEDE);
         if (text) p(`  ${text}`);
@@ -403,9 +403,9 @@ export function digest(corpus: Corpus, budget = DEFAULT_DIGEST_BUDGET, clock: Ed
     for (const event of events) {
       const title = tagValue(event, "title") ?? tagValue(event, "name") ?? tagValue(event, "d");
       const author = corpus.profiles[event.pubkey]?.name || shortNpub(event.pubkey);
-      p(`- [${event.id}] kind ${event.kind} · ${author} · ${clock.stamp(event.created_at)}`);
+      p(`- [${event.id}] kind ${event.kind} · ${author} · ${madeAt(event, clock)}`);
       if (title) p(`  title: ${title}`);
-      for (const fact of tagFacts(desk.key, event, corpus.profiles, excerptOf(desk.key))) p(`  ${fact}`);
+      for (const fact of tagFacts(desk.key, event, corpus.profiles, excerptOf(desk.key), clock)) p(`  ${fact}`);
       if (desk.key === "kitchen") {
         const picture = corpus.art.find((a) => a.eventId === event.id);
         if (picture) p(`  picture: ${picture.id}`);
@@ -455,18 +455,22 @@ export async function assemble(input: {
   /** The reader's topics and teams with the posts found about each; none of either leaves the corpus as it was. */
   interests?: InterestPosts[];
 }): Promise<Corpus> {
-  const { interests: asked, ...rest } = input;
+  const { interests: asked, desks: answered, ...rest } = input;
+  // What is over by the close isn't coming up, so the writer never sees it.
+  const read = answered.calendar
+    ? { ...answered, calendar: answered.calendar.filter((e) => !calendarOver(e, input.until)) }
+    : answered;
   const interests = asked?.length ? asked : null;
   // A post a desk already holds is not read twice.
   const held = new Set(
-    Object.values(input.desks)
+    Object.values(read)
       .flat()
       .map((e) => e.id),
   );
   const found = (interests ?? []).flatMap((i) => i.events).filter((e) => !held.has(e.id) && held.add(e.id));
-  const desks = found.length > 0 ? { ...input.desks, [INTERESTS_DESK]: found } : input.desks;
+  const desks = found.length > 0 ? { ...read, [INTERESTS_DESK]: found } : read;
   const all = Object.values(desks).flat();
-  const rankedNoteIds = new Set((input.desks.notes || []).map((e) => e.id));
+  const rankedNoteIds = new Set((read.notes || []).map((e) => e.id));
   const overlap = input.control.filter((e) => rankedNoteIds.has(e.id)).length;
   const code = await editionCode(
     input.observer,
@@ -505,31 +509,75 @@ const civilKey = (value: string) => {
   return Math.floor(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 1000);
 };
 
+/** A date-based listing's (31922) first and last day, as UTC midnights; null with no readable start. */
+export function daySpan(event: NostrEvent): { first: number; last: number } | null {
+  const first = civilKey(tagValue(event, "start")?.trim() ?? "");
+  if (first === null) return null;
+  return { first, last: Math.max(first, civilKey(tagValue(event, "end")?.trim() ?? "") ?? first) };
+}
+
+/** A time-based listing's (31923) start, and its end when it gives one after that; null with no readable start. */
+export function timeSpan(event: NostrEvent): { at: number; until: number | null } | null {
+  const seconds = (tag: string) => {
+    const value = tagValue(event, tag)?.trim() ?? "";
+    return /^-?\d+$/.test(value) ? Number(value) : NaN;
+  };
+  const at = seconds("start");
+  if (!Number.isFinite(at) || at <= 0) return null;
+  const end = seconds("end");
+  return { at, until: Number.isFinite(end) && end > at ? end : null };
+}
+
+/** A day is over everywhere this long after it began in UTC: the last place to leave it is at UTC-12. */
+const DAY_OVER_EVERYWHERE = 36 * 60 * 60;
+
+/**
+ * Whether a NIP-52 listing is over at `close`, so it isn't "coming up". A time-based one with no
+ * end is over once it starts, as the NIP has it. A date-based one names no zone, so it stays until
+ * its last day is over everywhere. (The NIP counts `end` as the day after; `WHEN` prints it as the
+ * last day, so it is read that way here and kept a day longer at most.) One with no readable start
+ * isn't over: the brief leaves it out.
+ */
+function calendarOver(event: NostrEvent, close: number): boolean {
+  if (event.kind === 31922) {
+    const days = daySpan(event);
+    return days !== null && days.last + DAY_OVER_EVERYWHERE <= close;
+  }
+  const time = timeSpan(event);
+  return time !== null && (time.until ?? time.at) <= close;
+}
+
+/**
+ * When a post was made, as the writer reads it. A live stream (30311) is sent again while it runs, so
+ * its own time is only its last update: it is given the `starts` it names instead, or none.
+ */
+export function madeAt(event: NostrEvent, clock: EditionClock = EditionClock.UTC): string {
+  if (event.kind !== 30311) return clock.stamp(event.created_at);
+  const starts = Number(tagValue(event, "starts") || NaN);
+  return starts > 0 && starts <= event.created_at ? `started ${clock.stamp(starts)}` : "start not given";
+}
+
 /**
  * When a NIP-52 listing happens, on the organiser's own clock: a date-based one (31922) by
  * its days, a time-based one (31923) at its `start` in its `start_tzid` (UTC when it names
  * none or one this browser doesn't know), to its `end`. "no date given" when it has no
- * readable start.
+ * readable start. Times are written as `reader`'s clock writes them.
  */
-export function calendarWhen(event: NostrEvent): string {
-  const start = tagValue(event, "start")?.trim() ?? "";
-  const end = tagValue(event, "end")?.trim() ?? null;
+export function calendarWhen(event: NostrEvent, reader: EditionClock = EditionClock.UTC): string {
   if (event.kind === 31922) {
-    const from = civilKey(start);
-    if (from === null) return "no date given";
-    const to = end !== null ? civilKey(end) : null;
+    const days = daySpan(event);
+    if (days === null) return "no date given";
     const utc = EditionClock.UTC;
-    return to === null || utc.day(to) <= utc.day(from)
-      ? `${utc.date(from)} (all day)`
-      : `${utc.date(from)} to ${utc.date(to)} (all day)`;
+    return days.last === days.first
+      ? `${utc.date(days.first)} (all day)`
+      : `${utc.date(days.first)} to ${utc.date(days.last)} (all day)`;
   }
-  const at = /^-?\d+$/.test(start) ? Number(start) : NaN;
-  if (!Number.isFinite(at) || at <= 0) return "no date given";
-  const clock = EditionClock.of(tagValue(event, "start_tzid")) ?? EditionClock.UTC;
+  const time = timeSpan(event);
+  if (time === null) return "no date given";
+  const { at, until } = time;
+  const clock = reader.elsewhere(tagValue(event, "start_tzid")) ?? reader.elsewhere("UTC") ?? EditionClock.UTC;
   const from = `${clock.date(at)}, ${clock.time(at)}`;
-  const endAt = end !== null && /^-?\d+$/.test(end) ? Number(end) : NaN;
-  const until = Number.isFinite(endAt) && endAt > at ? endAt : null;
-  const endClock = EditionClock.of(tagValue(event, "end_tzid")) ?? clock;
+  const endClock = reader.elsewhere(tagValue(event, "end_tzid")) ?? clock;
   const to =
     until === null
       ? ""
@@ -551,7 +599,7 @@ function priceOf(event: NostrEvent): string | null {
 }
 
 /** Who wrote what a NIP-84 highlight marked: a `p` tagged author (or editor), else the author of the `a` it cites. */
-function highlightAuthor(event: NostrEvent, profiles: Record<string, Profile>): string | null {
+export function highlightAuthor(event: NostrEvent, profiles: Record<string, Profile>): string | null {
   const people = event.tags.filter((t) => t.length > 1 && t[0] === "p" && isEventIdHex(String(t[1]).toLowerCase()));
   const author = people.find((t) => t[3] === "author") ?? people.find((t) => t[3] !== "mention");
   if (author) return nameOf(author[1], profiles);
@@ -559,11 +607,17 @@ function highlightAuthor(event: NostrEvent, profiles: Record<string, Profile>): 
   return addressed && isEventIdHex(addressed.toLowerCase()) ? nameOf(addressed, profiles) : null;
 }
 
-/** Where a NIP-84 highlight is from: its `r` URL (a `source` one first), else the kind of Nostr post it cites. */
-function highlightSource(event: NostrEvent): string | null {
+/** The web address a NIP-84 highlight gives for what it marked: a `source` one first. */
+export function highlightUrl(event: NostrEvent): string | null {
   const urls = event.tags.filter((t) => t.length > 1 && t[0] === "r");
   const url = urls.find((t) => t[2] === "source") ?? urls.find((t) => t[2] !== "mention");
-  if (url) return String(url[1]).trim().slice(0, 200);
+  return url ? String(url[1]).trim() : null;
+}
+
+/** Where a NIP-84 highlight is from: its web address, else the kind of Nostr post it cites. */
+function highlightSource(event: NostrEvent): string | null {
+  const url = highlightUrl(event);
+  if (url !== null) return url.slice(0, 200);
   const address = tagValue(event, "a");
   if (address !== null) {
     const kind = address.split(":")[0];
@@ -587,6 +641,13 @@ export function highlightAuthorKeys(event: NostrEvent): string[] {
   return [...new Set([...people, ...addressed].filter(isEventIdHex))];
 }
 
+/** The pubkey a live stream names as its host, when it names one: often a service posts it for them. */
+export function streamHost(event: NostrEvent): string | null {
+  if (event.kind !== 30311) return null;
+  const host = event.tags.find((t) => t[0] === "p" && /^host$/i.test(String(t[3] ?? "")))?.[1]?.toLowerCase();
+  return host && isEventIdHex(host) ? host : null;
+}
+
 /**
  * The structured lines the brief reads, from the event's own tags: a calendar listing's
  * `WHEN` and `LOCATION` (NIP-52), a classified's `PRICE`, `STATUS` and `CONDITION` (NIP-99),
@@ -598,6 +659,7 @@ export function tagFacts(
   event: NostrEvent,
   profiles: Record<string, Profile>,
   excerptCap = 500,
+  clock: EditionClock = EditionClock.UTC,
 ): string[] {
   const facts: (string | null)[] = [];
   switch (deskKey) {
@@ -608,7 +670,7 @@ export function tagFacts(
         .filter(Boolean)
         .join("; ")
         .slice(0, 200);
-      facts.push(`WHEN: ${calendarWhen(event)}`, location ? `LOCATION: ${location}` : null);
+      facts.push(`WHEN: ${calendarWhen(event, clock)}`, location ? `LOCATION: ${location}` : null);
       break;
     }
     case "classifieds": {

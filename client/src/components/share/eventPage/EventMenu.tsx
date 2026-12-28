@@ -1,4 +1,8 @@
 import { EntityMenu } from "@/components/share/EntityMenu";
+import { AnswerMenuItems } from "@/components/share/answer/AnswerMenuItems";
+import { AskMenuItem } from "@/components/share/eventPage/AskMenuItem";
+import { useAssistant } from "@/hooks/useAssistant";
+import { underWays } from "@/lib/answerWays";
 import { originClientOf } from "@/lib/openInApp";
 import type { MinimalEvent } from "@/lib/noteRefs";
 
@@ -9,6 +13,7 @@ import type { MinimalEvent } from "@/lib/noteRefs";
  */
 export function EventMenu({
   note,
+  author,
   id,
   nevent,
   naddr,
@@ -18,6 +23,8 @@ export function EventMenu({
   origin,
 }: {
   note: MinimalEvent;
+  /** Its author's name, for the chat it can be asked about in; left out where it isn't to be. */
+  author?: string;
   id: string;
   nevent: string;
   naddr: string | null;
@@ -26,8 +33,18 @@ export function EventMenu({
   mint: () => Promise<string>;
   origin: boolean;
 }) {
+  const assistant = useAssistant();
+  const asks = !!assistant && !!author;
   return (
     <EntityMenu
+      leading={
+        (asks || underWays(note).length > 0) && (
+          <>
+            {asks && <AskMenuItem event={note} author={author} />}
+            <AnswerMenuItems event={note} />
+          </>
+        )
+      }
       entity={{
         kind: "event",
         eventKind: note.kind,
@@ -43,7 +60,7 @@ export function EventMenu({
                 id: "naddr",
                 label: "Copy naddr",
                 value: naddr,
-                hint: "Its address: always the latest version",
+                hint: "Its address, which always opens the latest version",
               },
             ]
           : []),

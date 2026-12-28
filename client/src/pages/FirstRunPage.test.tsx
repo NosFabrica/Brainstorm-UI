@@ -70,7 +70,7 @@ beforeEach(() => {
   h.follows = 0;
   h.verdict = undefined;
   h.byTopic = { music: MUSIC, news: NEWS };
-  h.followPubkeys.mockResolvedValue({ success: true, followList: "ingested" });
+  h.followPubkeys.mockResolvedValue({ success: true, followList: Promise.resolve("ingested") });
   h.trigger.mockResolvedValue({ status: "queued" });
   h.assistant = { live: true, publishing: false };
   h.menuPublishing = false;
@@ -176,7 +176,7 @@ describe("FirstRunPage", () => {
     expect(h.followPubkeys).not.toHaveBeenCalled();
     expect(h.trigger).toHaveBeenCalledWith(ME, { nip85Consent: true });
     await waitFor(() =>
-      expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ description: "Calculating — about 5 minutes." })),
+      expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ description: "This takes about 5 minutes." })),
     );
   });
 
@@ -297,8 +297,21 @@ describe("FirstRunPage", () => {
       await waitFor(() => expect(h.trigger).toHaveBeenCalledWith(ME, { nip85Consent: true }));
       expect(h.toast).toHaveBeenCalledWith({
         title: "You're following 3 people",
-        description: "Calculating — about 5 minutes.",
+        description: "This takes about 5 minutes.",
       });
+    });
+
+    it("asks for no calculation until the server has the follows", async () => {
+      let take!: (delivery: string) => void;
+      h.followPubkeys.mockResolvedValue({ success: true, followList: new Promise((resolve) => (take = resolve)) });
+      render(<FirstRunPage />);
+      finish();
+      await waitFor(() => expect(h.followPubkeys).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 0));
+      expect(h.trigger).not.toHaveBeenCalled();
+
+      take("ingested");
+      await waitFor(() => expect(h.trigger).toHaveBeenCalled());
     });
 
     it("follows the server hasn't taken in yet: no 'calculating' promise", async () => {
@@ -307,7 +320,7 @@ describe("FirstRunPage", () => {
       finish();
       await waitFor(() =>
         expect(h.toast).toHaveBeenCalledWith({
-          title: "Your follows are on their way",
+          title: "Your follows are still loading",
           description: "Your scores will start automatically.",
         }),
       );
@@ -316,12 +329,12 @@ describe("FirstRunPage", () => {
     it.each(["notIngested", "unchanged"])(
       "follow list %s: no trigger, and says scores start automatically",
       async (followList) => {
-        h.followPubkeys.mockResolvedValue({ success: true, followList });
+        h.followPubkeys.mockResolvedValue({ success: true, followList: Promise.resolve(followList) });
         render(<FirstRunPage />);
         finish();
         await waitFor(() =>
           expect(h.toast).toHaveBeenCalledWith({
-            title: "Your follows are on their way",
+            title: "Your follows are still loading",
             description: "Your scores will start automatically.",
           }),
         );

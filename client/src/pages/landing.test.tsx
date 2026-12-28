@@ -62,6 +62,13 @@ vi.mock("@/services/search", async (importOriginal) => {
 });
 // Profiles a test wants the page to know, by pubkey.
 const knownProfiles = new Map<string, { name?: string; display_name?: string; picture?: string }>();
+// Offline: tag reads look the house observer up as they start.
+vi.mock("@/services/trustSource", async (original) => ({
+  ...(await original<typeof import("@/services/trustSource")>()),
+  resolveHouseObserver: async () => null,
+}));
+// A tag walk is a relay read of its own (services/tags/answered).
+vi.mock("@/services/tags/answered", () => ({ fetchAnswered: async () => [] }));
 vi.mock("@/services/nostr", async () => ({
   ...(await import("@/test/fakeNostr")).nostrReadDefaults,
   fetchProfile: async () => null,
@@ -605,7 +612,7 @@ describe("typing in the home search", () => {
     for (let i = 1; i <= word.length; i++) {
       typeInBox(word.slice(0, i));
       act(() => {
-        vi.advanceTimersByTime(200);
+        vi.advanceTimersByTime(100);
       });
     }
   };

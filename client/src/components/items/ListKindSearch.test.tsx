@@ -1404,7 +1404,7 @@ describe("searching the map's area", () => {
       expect(rows[0]).toHaveTextContent(/0\.3 mi/);
       expect(rows[3]).toHaveTextContent(/12 mi/);
       // The explainer is a tap away, and says where each signal comes from.
-      fireEvent.click(screen.getByRole("button", { name: /how do we know/i }));
+      fireEvent.click(screen.getByRole("button", { name: /how we work out/i }));
       const sheet = await screen.findByTestId("location-explainer");
       expect(sheet).toHaveTextContent(/words you type/i);
       expect(sheet).toHaveTextContent(/only when you tap/i);

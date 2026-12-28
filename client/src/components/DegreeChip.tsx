@@ -81,8 +81,8 @@ export function DegreeChip({
         ? "You follow this person directly (1st degree). Tap to see the connection."
         : "Brainstorm follows this person directly (1st degree). Tap to see the connection."
       : personal
-        ? `${ordinal(hops)} degree — you're connected through ${hops - 1} ${hops - 1 === 1 ? "person" : "people"}. Tap to see how.`
-        : `${ordinal(hops)} degree — Brainstorm reaches them through ${hops - 1} ${hops - 1 === 1 ? "person" : "people"}. Tap to see how.`
+        ? `You're connected through ${hops - 1} ${hops - 1 === 1 ? "person" : "people"} (${ordinal(hops)} degree). Tap to see how.`
+        : `Brainstorm reaches them through ${hops - 1} ${hops - 1 === 1 ? "person" : "people"} (${ordinal(hops)} degree). Tap to see how.`
     : personal
       ? "Not reachable through the people you follow."
       : "Brainstorm can't reach them through the accounts it follows.";

@@ -2,7 +2,21 @@ import { useState } from "react";
 import { FlaskConical, X } from "lucide-react";
 import { useScoreDisplayMode, type ScoreDisplayMode } from "@/hooks/useScoreDisplayMode";
 import { useTierGranularity } from "@/hooks/useTierGranularity";
+import { demoDisplayRequested, forgetDemoDisplay } from "@/lib/demoDisplay";
 import type { Granularity } from "@/lib/trustLadder";
+
+const MODES: { key: ScoreDisplayMode; label: string; hint: string }[] = [
+  { key: "number", label: "Number", hint: "0–100 coins (the default)" },
+  { key: "level", label: "Level", hint: "five-step dots, no digits" },
+  { key: "tier", label: "Tier", hint: "color ring around the photo" },
+  { key: "word", label: "Word", hint: "ring + tier word by the name" },
+  { key: "off", label: "Off", hint: "no verification anywhere" },
+];
+
+const LADDERS: { key: Granularity; label: string; hint: string }[] = [
+  { key: "simple", label: "Simple", hint: "Verified · Unknown · Flagged" },
+  { key: "detailed", label: "Detailed", hint: "five tiers + Flagged" },
+];
 
 /**
  * Walkthrough control for "How people's verification is shown": let the whole
@@ -17,35 +31,8 @@ import type { Granularity } from "@/lib/trustLadder";
  * shows it and remembers that on this device; the ✕ forgets it. Nobody sees
  * this without the link.
  */
-const DEMO_FLAG = "brainstorm_demo_display";
-
-function demoRequested(): boolean {
-  try {
-    if (new URLSearchParams(window.location.search).get("demo") === "display") {
-      localStorage.setItem(DEMO_FLAG, "1");
-      return true;
-    }
-    return localStorage.getItem(DEMO_FLAG) === "1";
-  } catch {
-    return false;
-  }
-}
-
-const MODES: { key: ScoreDisplayMode; label: string; hint: string }[] = [
-  { key: "number", label: "Number", hint: "0–100 coins — the default" },
-  { key: "level", label: "Level", hint: "five-step dots, no digits" },
-  { key: "tier", label: "Tier", hint: "color ring around the photo" },
-  { key: "word", label: "Word", hint: "ring + tier word by the name" },
-  { key: "off", label: "Off", hint: "no verification anywhere" },
-];
-
-const LADDERS: { key: Granularity; label: string; hint: string }[] = [
-  { key: "simple", label: "Simple", hint: "Verified · Unknown · Flagged" },
-  { key: "detailed", label: "Detailed", hint: "five tiers + Flagged" },
-];
-
 export function DemoScoreDisplaySwitcher() {
-  const [enabled, setEnabled] = useState(demoRequested);
+  const [enabled, setEnabled] = useState(demoDisplayRequested);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useScoreDisplayMode();
   const [granularity, setGranularity] = useTierGranularity();
@@ -53,11 +40,7 @@ export function DemoScoreDisplaySwitcher() {
   if (!enabled) return null;
 
   const dismiss = () => {
-    try {
-      localStorage.removeItem(DEMO_FLAG);
-    } catch {
-      /* ignore */
-    }
+    forgetDemoDisplay();
     setEnabled(false);
   };
 
@@ -118,8 +101,8 @@ export function DemoScoreDisplaySwitcher() {
             ))}
           </div>
           <p className="mt-2 text-[10px] leading-relaxed text-slate-400 dark:text-slate-500">
-            This flips the real per-device setting — the one under Settings → Trust Perspective. Every page follows
-            instantly.
+            This changes the real setting on this device, under Settings → Trust perspective. Every page changes with
+            it.
           </p>
         </div>
       ) : (

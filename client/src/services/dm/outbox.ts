@@ -259,17 +259,20 @@ export class Outbox {
     if (!signer) return { ok: false, error: "Your signer can't encrypt private messages (NIP-44)." };
     if (!this.host.inbox().length) return { ok: false, error: "Set up your inbox relays first." };
 
+    // The bubble first: finding where each person reads can take seconds, the first time.
+    const placeholder = messageFromRumor(rumor, { id: "", created_at: this.now() }, [])!;
+    placeholder.outgoing = { status: "sending", deliveries: [] };
+    this.store.add(placeholder, this.now());
+
     const lookups = await Promise.all(
       others.map((pk) => this.deps.loadInbox(pk).catch(() => ({ relays: [], found: false }))),
     );
     const missing = others.filter((_, i) => !lookups[i].relays.length);
+    // Nobody to send it to: nothing was signed, so the bubble goes and the composer keeps the draft.
+    if (missing.length) this.store.remove([rumor.id]);
     if (missing.length && !this.online)
       return { ok: false, error: "You're offline, and this chat's inbox relays aren't known yet." };
     if (missing.length) return { ok: false, missing, error: "Some people have no inbox relays yet." };
-
-    const placeholder = messageFromRumor(rumor, { id: "", created_at: this.now() }, [])!;
-    placeholder.outgoing = { status: "sending", deliveries: [] };
-    this.store.add(placeholder, this.now());
 
     const targets = [
       ...others.map((pk, i) => ({ pk, relays: lookups[i].relays })),

@@ -43,9 +43,7 @@ describe("ListsUpdatePill", () => {
     await waitFor(() => expect(publish).toHaveBeenCalledWith(ME, TA, undefined, { lists: LISTS }));
     // On brand, and about their lists — no protocol names in a thank-you.
     await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(
-        expect.objectContaining({ title: "Updated — your lists are live.", variant: "brand" }),
-      ),
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Your lists are live", variant: "brand" })),
     );
     expect(JSON.stringify(toast.mock.calls)).not.toMatch(/nostr/i);
   });
@@ -87,9 +85,7 @@ describe("ListsUpdatePill", () => {
     fireEvent.click(screen.getByRole("button", { name: /retry/i }));
 
     await waitFor(() => expect(retry).toHaveBeenCalledTimes(1));
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Updated — your lists are live." })),
-    );
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Your lists are live" })));
     expect(publish).toHaveBeenCalledTimes(1);
   });
 

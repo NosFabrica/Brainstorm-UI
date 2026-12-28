@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Observable, Subject } from "rxjs";
 import type { NostrEvent } from "nostr-tools";
 
-const requestAllMock = vi.fn<() => Promise<NostrEvent[]>>(() => Promise.resolve([]));
+const requestAllMock = vi.fn<(relays?: string[]) => Promise<NostrEvent[]>>(() => Promise.resolve([]));
 vi.mock("@/lib/relayRequest", () => ({
   requestAll: (...args: unknown[]) => requestAllMock(...(args as [])),
   requestNewest: vi.fn(),
@@ -36,15 +36,17 @@ vi.mock("@/lib/searchRelay", () => ({
   searchRelay: () => ({ req: (filter: unknown) => searchReqMock(filter) }),
 }));
 
+let relayList: () => Promise<NostrEvent | undefined> = async () => undefined;
 // NIP-65 routing asks for the author's kind-10002 before a content read;
 // these cases are about relay FAN-OUT, so the lookup answers "nothing".
 vi.mock("@/lib/loaders", () => ({
   addressLoader: () => ({ subscribe: () => ({ unsubscribe: () => {} }) }),
   idLoader: () => ({ subscribe: () => ({ unsubscribe: () => {} }) }),
-  loadReplaceable: async () => undefined,
+  loadReplaceable: () => relayList(),
 }));
 
-import { fetchRecentByKinds } from "./nostr";
+import { fetchLiveStreams, fetchRecentByKinds } from "./nostr";
+import { resetRelayRoutingCache } from "@/lib/relayRouting";
 
 const PK = "91ac02c1490ca2f1f78ed7c2b55d6513bf0b9bdaaf40037eb63820f616c7ba9f";
 const video = (id: string, created_at: number): NostrEvent =>
@@ -64,6 +66,8 @@ const video = (id: string, created_at: number): NostrEvent =>
 beforeEach(() => {
   vi.clearAllMocks();
   searchSubject = null;
+  relayList = async () => undefined;
+  resetRelayRoutingCache();
 });
 
 describe("fetchRecentByKinds", () => {
@@ -200,5 +204,60 @@ describe("fetchRecentByKinds", () => {
     requestAllMock.mockResolvedValue([video("a".repeat(64), 100)]);
     const out = await fetchRecentByKinds(PK, [34236], 5, { timeoutMs: 30 });
     expect(out.map((e) => e.id[0])).toEqual(["a"]);
+  });
+
+  describe("before the person's relay list is known", () => {
+    const THEIRS = "wss://theirs.example/";
+    let landList: () => void;
+    beforeEach(() => {
+      relayList = () =>
+        new Promise((resolve) => {
+          landList = () => resolve({ kind: 10002, pubkey: PK, created_at: 1, tags: [["r", THEIRS]] } as NostrEvent);
+        });
+    });
+
+    it("asks the search relay and the defaults at once, and their own relays when it lands", async () => {
+      requestAllMock.mockImplementation(async (relays) =>
+        relays?.includes(THEIRS) ? [video("b".repeat(64), 200)] : [video("a".repeat(64), 100)],
+      );
+      const onFirst = vi.fn();
+      const settled = vi.fn();
+      const p = fetchRecentByKinds(PK, [34236], 5, { onFirst });
+      void p.then(settled);
+
+      await vi.waitFor(() => expect(onFirst).toHaveBeenCalledTimes(1));
+      expect(searchReqMock).toHaveBeenCalledTimes(1);
+      expect(requestAllMock).toHaveBeenCalledTimes(1);
+      searchSubject!.next({ type: "EOSE" });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(settled).not.toHaveBeenCalled(); // not finished: their own relays are still to be asked
+
+      landList();
+      expect((await p).map((e) => e.id[0])).toEqual(["b", "a"]);
+      // Only what wasn't asked already.
+      expect(requestAllMock.mock.calls[1][0]).toEqual([THEIRS]);
+      expect(onFirst).toHaveBeenCalledTimes(1);
+    });
+
+    it("says nothing came first while nothing has", async () => {
+      requestAllMock.mockResolvedValue([]);
+      const onFirst = vi.fn();
+      const p = fetchRecentByKinds(PK, [34236], 5, { onFirst, timeoutMs: 300 });
+      await vi.waitFor(() => expect(requestAllMock).toHaveBeenCalled());
+      searchSubject!.next({ type: "EOSE" });
+      landList();
+      expect(await p).toEqual([]);
+      expect(onFirst).not.toHaveBeenCalled();
+    });
+
+    it("looks for live streams the same way", async () => {
+      requestAllMock.mockResolvedValue([]);
+      const p = fetchLiveStreams(PK, { timeoutMs: 300 });
+      await vi.waitFor(() => expect(requestAllMock).toHaveBeenCalledTimes(1));
+      searchSubject!.next({ type: "EOSE" });
+      landList();
+      await p;
+      expect(requestAllMock.mock.calls[1][0]).toEqual([THEIRS]);
+    });
   });
 });

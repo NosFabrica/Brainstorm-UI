@@ -9,13 +9,16 @@ import { MASTHEAD } from "@/lib/frontPage/edition";
 import { LOOKS, type LookId, type PersonalSection } from "@/lib/frontPage/readerSettings";
 
 const ABOUT: Record<LookId, { name: string; line: string }> = {
+  brainstorm: { name: "Brainstorm", line: "The same colours as the rest of Brainstorm." },
   newsprint: { name: "Newsprint", line: "The classic front page." },
-  airmail: { name: "Airmail", line: "A letter from far away. Calm, for a slow read." },
-  metro: { name: "Metro", line: "The day as a transit map. Sharp and modern." },
-  "night-wire": { name: "Night Wire", line: "The news in a code editor. Dark and quick to scan." },
-  velvet: { name: "Velvet", line: "Opening night at the theatre. Dark and elegant." },
-  funnies: { name: "Funnies", line: "A hand-drawn Sunday comic. Cheerful, for all ages." },
+  airmail: { name: "Airmail", line: "Styled like a letter from overseas, for slow reading." },
+  metro: { name: "Metro", line: "Laid out like a transit map." },
+  "night-wire": { name: "Night Wire", line: "Looks like a code editor. It's dark and quick to scan." },
+  velvet: { name: "Velvet", line: "A dark page styled like a theatre programme." },
+  funnies: { name: "Funnies", line: "Hand-drawn like a Sunday comic, for all ages." },
 };
+
+export const LOOK_NAMES = Object.fromEntries(LOOKS.map((id) => [id, ABOUT[id].name])) as Record<LookId, string>;
 
 /** A page made when asked for, null until it is; one that can't be made stays null. */
 function usePage(make: () => Promise<string>, inputs: string): string | null {
@@ -68,12 +71,14 @@ interface PreviewPaper {
 function Preview({ look, paper }: { look: LookId; paper: PreviewPaper }) {
   const html = usePage(
     async () => {
-      const [{ publishedCopy }, { wearLook }, { withPaperCsp }] = await Promise.all([
+      const [{ publishedCopy }, { wearLook }, { withPaperCsp }, faces] = await Promise.all([
         import("@/lib/frontPage/personal"),
         import("@/lib/frontPage/looks"),
         import("@/lib/frontPage/validate"),
+        look === "brainstorm" ? import("@/services/paperFaces").then((m) => m.paperFacesSoon(paper.html)) : undefined,
       ]);
-      return withPaperCsp(await wearLook(publishedCopy(paper.html, paper.keptPrivate).html, look));
+      const copy = publishedCopy(paper.html, paper.keptPrivate).html;
+      return withPaperCsp(await wearLook(copy, look, { faces, framed: true }));
     },
     JSON.stringify([look, paper.keptPrivate, paper.html]),
   );
@@ -94,8 +99,8 @@ function Preview({ look, paper }: { look: LookId; paper: PreviewPaper }) {
 }
 
 /**
- * The look of the paper the reader publishes (lib/frontPage/looks): one of six, each shown as
- * a small front page, and their own paper previewed in it. Part of the Make it yours draft;
+ * The look of the reader's paper (lib/frontPage/looks): one of seven, each shown as
+ * a small front page, and their own paper previewed in it. Part of the Name and look draft;
  * nothing is saved from here.
  */
 export function LookPicker({
@@ -118,8 +123,8 @@ export function LookPicker({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-3">
-        <span id={labelId} className="text-xs font-medium text-muted-foreground">
-          Look of your published paper
+        <span id={labelId} className="text-sm font-medium text-foreground">
+          Look
         </span>
         {paper && (
           <Button
@@ -145,7 +150,8 @@ export function LookPicker({
             key={id}
             value={id}
             aria-label={ABOUT[id].name}
-            className="overflow-hidden rounded-lg border border-border bg-card text-left outline-none ring-offset-background transition-shadow hover:border-foreground/30 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 data-[state=checked]:border-brand-primary data-[state=checked]:ring-1 data-[state=checked]:ring-brand-primary"
+            // The standing one across the row, the six others two by two.
+            className="overflow-hidden rounded-lg border border-border bg-card text-left outline-none ring-offset-background transition-shadow first:col-span-2 hover:border-foreground/30 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 data-[state=checked]:border-brand-primary data-[state=checked]:ring-1 data-[state=checked]:ring-brand-primary"
           >
             <Picture look={id} name={name.trim() || MASTHEAD} />
             <span className="flex h-8 items-center justify-between gap-2 border-t border-border px-2.5 text-xs font-medium text-foreground">
@@ -159,10 +165,6 @@ export function LookPicker({
       </RadioGroup>
       <p className="text-sm text-foreground" aria-live="polite" data-testid="front-page-look-line">
         {ABOUT[look].line}
-      </p>
-      <p className="text-xs text-muted-foreground" data-testid="front-page-look-note">
-        Your published paper wears it from the next one you print here. In the app your paper keeps Brainstorm's look,
-        and your Assistant prints in Newsprint.
       </p>
       {paper && (
         <Dialog open={previewing} onOpenChange={setPreviewing}>

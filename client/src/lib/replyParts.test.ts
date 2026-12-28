@@ -29,4 +29,12 @@ describe("a reply as words and code", () => {
     ]);
     expect(replyParts("```js title=x.js\nlet a;\n```")).toEqual([{ code: true, text: "let a;" }]);
   });
+
+  it("drops the marks of bold from the words, which are shown plain, and never from code", () => {
+    expect(replyParts("Press **Save search** beside it.\n```js\na = b ** c ** d\n```")).toEqual([
+      { code: false, text: "Press Save search beside it." },
+      { code: true, text: "a = b ** c ** d" },
+    ]);
+    expect(replyParts("2 ** 3 and 4 ** 5")).toEqual([{ code: false, text: "2 ** 3 and 4 ** 5" }]);
+  });
 });

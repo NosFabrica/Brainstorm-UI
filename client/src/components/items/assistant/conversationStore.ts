@@ -12,40 +12,21 @@
  */
 import type { NostrEvent } from "nostr-tools";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
-import type { AgentMessage } from "@/lib/addAgent";
-import { settingOf, type SettingChange } from "@/lib/assistantSettings";
+import type { AgentMessage } from "@/lib/assistant";
+import { settingOf, type SettingChange } from "@/lib/assistant/settings/catalog";
 import { accountKey } from "@/lib/accountStorage";
 import type { ItemValues } from "@/lib/listItem";
-import type { DictionaryItem } from "@/services/dictionary";
-import type { LabAction } from "@/services/relayLab";
-import { RELAY_TOOLS, relayOutputShort } from "@/lib/assistantRelayTools";
+import type { Making } from "@/lib/making";
+import type { PostWords } from "@/lib/postTemplate";
+import type { ThreadSent } from "@/services/notes";
+import { withAnswersShort } from "@/lib/assistant/turn";
+import type { HeldAct } from "@/lib/assistant/actions/act";
+import { isHeldEvent, keepEvents, type HeldEvent } from "@/lib/assistant/events/propose";
+import { isHeldAct, keepActs } from "./actions/entries";
+import { keptEntries, type Entry } from "./entries";
+import { chatListRow } from "./KeptWaiting";
 
-/** The conversation, in order: what was said, and what came of each request. */
-export type Entry =
-  | { kind: "you"; text: string }
-  | { kind: "assistant"; text: string }
-  | {
-      kind: "results";
-      /** The list these were for (its coordinate): a turn that added to two lists left two of these. */
-      list: string;
-      drafts: string[];
-      listed: DictionaryItem[];
-      /** More than one thing it could have been, each as it is said and as its values: one is picked by a tap. */
-      choices?: { label: string; values: ItemValues }[];
-    }
-  /** A post drafted, by its key: shown in the last turn that drafted it. */
-  | { kind: "post"; key: string }
-  /**
-   * The feed as a turn read it: its posts, newest first, as they were then. Only the latest reads of
-   * a conversation keep their posts; an earlier one keeps which they were (`ids`).
-   */
-  | { kind: "feed"; notes: NostrEvent[]; ids?: string[] }
-  /** A page of Brainstorm a turn took the person to (lib/assistantPages): its path and its name. */
-  | { kind: "page"; path: string; name: string }
-  /** A settings change a turn asked for, by its id: its card stands where it was asked. */
-  | { kind: "setting"; id: string }
-  /** What a turn did on relays itself (services/relayLab), in the order done: shown, so it's seen. */
-  | { kind: "relays"; actions: LabAction[] };
+export type { Entry } from "./entries";
 
 /** How a settings change stands: waiting for the person, made, or not. */
 export type ChangeState = "waiting" | "applied" | "declined" | "undone" | "failed";
@@ -56,10 +37,15 @@ export type ChangeState = "waiting" | "applied" | "declined" | "undone" | "faile
  */
 export type HeldChange = SettingChange & { state: ChangeState; heard: ChangeState; error?: string };
 
-/** A post as it is held, until it is published or thrown away. */
-export interface HeldPost {
+/** A post as it is held, until it is published or thrown away: its words, and what they are for. */
+export interface HeldPost extends PostWords {
   key: string;
-  text: string;
+  /** What it is instead of a post, where it is an event or a poll (lib/making): `text` is its title or its question. */
+  makes?: Making;
+  /** Written from posts of the person's own too (lib/assistant `PostDraft`). */
+  voiced?: boolean;
+  /** How far its thread has got, where publishing it stopped partway: what goes on goes on from here. */
+  sent?: ThreadSent;
 }
 
 /** A draft as it is held: what it says, and what its address was made with. The item is written from these. */
@@ -70,7 +56,7 @@ export interface HeldDraft {
   list: string;
   values: ItemValues;
   tail: string;
-  /** What the person should know of how it was drafted (lib/addAgent `Resolved` `note`). */
+  /** What the person should know of how it was drafted (lib/assistant `Resolved` `note`). */
   note?: string;
 }
 
@@ -83,8 +69,19 @@ export interface SavedConversation {
   posts?: HeldPost[];
   /** The settings changes asked for in it: none, where it has none. */
   changes?: HeldChange[];
+  /**
+   * What was proposed doing to people and posts in it, and what was done from its screens' buttons:
+   * none, where it has none.
+   */
+  acts?: HeldAct[];
+  /** The Nostr events proposed in it for the person to sign: none, where it has none. */
+  events?: HeldEvent[];
   /** What was published, by the draft it was: an item, or a post. */
   added: Record<string, NostrEvent>;
+  /** Every post of each thread that was published, by the draft it was; its first is in `added` too. */
+  threads?: Record<string, NostrEvent[]>;
+  /** The posts published from here that relays were then asked to delete, by the draft each was. */
+  deleted?: string[];
   /**
    * What was said that no model answered: the turn failed, and it wasn't tried again. It stands in
    * the conversation, so it is told with the next thing said (`aside`: what went to the model beside it).
@@ -113,10 +110,10 @@ const TITLE_LENGTH = 60;
 
 /** The one conversation an older version kept for the Account: brought along as the first of them (`listChats`). */
 const oldRow = (pubkey: string) => accountKey("brainstorm_assistant_chat", pubkey);
-const listRow = (pubkey: string) => `${oldRow(pubkey)}:chats`;
+const listRow = chatListRow;
 const rowOf = (pubkey: string, id: string) => `${oldRow(pubkey)}:chat:${id}`;
 
-/** A conversation's test keys (services/relayLab): kept beside it, and gone with it or at sign-out. */
+/** A conversation's test keys (services/assistant/relayLab): kept beside it, and gone with it or at sign-out. */
 const keysRow = (pubkey: string, id: string) => `${oldRow(pubkey)}:testkeys:${id}`;
 
 const TEST_KEYS = new Map<string, Map<string, Uint8Array>>();
@@ -202,10 +199,12 @@ const workWatched = new Map<string, Set<() => void>>();
 /**
  * Says a turn is working in a conversation, though nobody may be showing it. Until the returned is
  * called, it isn't let go as the oldest (`writeList`), so what the turn comes to has somewhere to
- * be kept, and it reads as working (`isWorking`) to whoever shows it.
+ * be kept, and it reads as working (`isWorking`) to whoever shows it. `stop` is how whoever shows
+ * it stops it (`stopWorking`).
  */
-export function holdConversation(pubkey: string, id: string): () => void {
+export function holdConversation(pubkey: string, id: string, stop?: () => void): () => void {
   const row = rowOf(pubkey, id);
+  if (stop) stops.set(row, stop);
   const told = () => workWatched.get(row)?.forEach((changed) => changed());
   working.set(row, (working.get(row) ?? 0) + 1);
   told();
@@ -216,7 +215,53 @@ export function holdConversation(pubkey: string, id: string): () => void {
     const left = (working.get(row) ?? 1) - 1;
     if (left > 0) working.set(row, left);
     else working.delete(row);
+    if (stop && stops.get(row) === stop) stops.delete(row);
+    writing.delete(row);
     told();
+  };
+}
+
+/** How each working turn is stopped, by the row its conversation is kept in. */
+const stops = new Map<string, () => void>();
+
+/** Stops the turn working in this conversation, whoever sent it: it ends with what it had come to. */
+export const stopWorking = (pubkey: string, id: string): void => stops.get(rowOf(pubkey, id))?.();
+
+/** The words of the reply being written in a conversation, by its row: gone once its turn ends. */
+const writing = new Map<string, string>();
+const DRAW_EVERY_MS = 50;
+const drawing = new Map<string, ReturnType<typeof setTimeout>>();
+const writingWatched = new Map<string, Set<() => void>>();
+
+/** Says what the reply being written says so far; "" as another begins. */
+export function writeSoFar(pubkey: string, id: string, text: string): void {
+  const row = rowOf(pubkey, id);
+  if (!working.has(row) || (writing.get(row) ?? "") === text) return;
+  writing.set(row, text);
+  // Drawn some twenty times a second at most: each is a redraw and a scroll, and words can come faster.
+  if (drawing.has(row)) return;
+  const tellIt = () => writingWatched.get(row)?.forEach((changed) => changed());
+  tellIt();
+  drawing.set(
+    row,
+    setTimeout(() => {
+      drawing.delete(row);
+      tellIt();
+    }, DRAW_EVERY_MS),
+  );
+}
+
+/** The words so far of the reply being written in this conversation; "" where there are none. */
+export const writtenSoFar = (pubkey: string, id: string): string => writing.get(rowOf(pubkey, id)) ?? "";
+
+/** Hears of each word more of it. Apart from `watchWorking`: it changes many times a second. */
+export function watchWriting(pubkey: string, id: string, changed: () => void): () => void {
+  const row = rowOf(pubkey, id);
+  const heard = writingWatched.get(row) ?? new Set();
+  writingWatched.set(row, heard.add(changed));
+  return () => {
+    heard.delete(changed);
+    if (!heard.size) writingWatched.delete(row);
   };
 }
 
@@ -283,7 +328,11 @@ const conversationOf = (kept: unknown): SavedConversation | null => {
           // Only a setting there still is: one a later version took out is no change to make.
           changes: c.changes.filter((h) => typeof h?.id === "string" && !!settingOf(h.setting)),
         }),
+        ...(Array.isArray(c.acts) && { acts: c.acts.filter(isHeldAct) }),
+        ...(Array.isArray(c.events) && { events: c.events.filter(isHeldEvent) }),
         added: c.added ?? {},
+        ...(c.threads && typeof c.threads === "object" && { threads: c.threads }),
+        ...(Array.isArray(c.deleted) && { deleted: c.deleted.filter((key) => typeof key === "string") }),
         ...(typeof c.unheard?.text === "string" && { unheard: c.unheard }),
       }
     : null;
@@ -303,7 +352,9 @@ const summaryOf = (id: string, conversation: SavedConversation): ChatSummary => 
   drafts:
     conversation.drafts.length +
     (conversation.posts?.length ?? 0) +
-    (conversation.changes?.filter((c) => c.state === "waiting").length ?? 0),
+    (conversation.changes?.filter((c) => c.state === "waiting").length ?? 0) +
+    (conversation.acts?.filter((a) => a.state === "waiting").length ?? 0) +
+    (conversation.events?.filter((e) => e.state === "waiting").length ?? 0),
 });
 
 function listed(pubkey: string): ChatSummary[] {
@@ -362,6 +413,19 @@ export function listChats(pubkey: string): ChatSummary[] {
   return listed(pubkey).sort((a, b) => b.at - a.at);
 }
 
+/** A draft waiting in one of the Account's conversations. */
+export type WaitingDraft = { chat: ChatSummary } & ({ post: HeldPost } | { item: HeldDraft });
+
+/** Every draft that waits, whichever conversation it is in: the last one written first, its newest draft first. */
+export function waitingDrafts(pubkey: string): WaitingDraft[] {
+  return listChats(pubkey)
+    .filter((chat) => chat.drafts > 0)
+    .flatMap((chat) => {
+      const { posts = [], drafts } = loadConversation(pubkey, chat.id);
+      return [...posts.map((post) => ({ chat, post })).reverse(), ...drafts.map((item) => ({ chat, item })).reverse()];
+    });
+}
+
 /** Whether anything is kept of this conversation: nothing is, once its account signed out or it was let go. */
 export function hasConversation(pubkey: string, id: string): boolean {
   try {
@@ -375,8 +439,9 @@ export function loadConversation(pubkey: string, id: string): SavedConversation 
   return conversationOf(parsed(rowOf(pubkey, id))) ?? EMPTY;
 }
 
-/** Lets a conversation go, with whatever waits in it. */
+/** Lets a conversation go, with whatever waits in it. A turn working in it is stopped: nobody will read it. */
 export function deleteChat(pubkey: string, id: string): void {
+  stopWorking(pubkey, id);
   try {
     localStorage.removeItem(rowOf(pubkey, id));
     localStorage.removeItem(keysRow(pubkey, id));
@@ -389,31 +454,6 @@ export function deleteChat(pubkey: string, id: string): void {
     listed(pubkey).filter((chat) => chat.id !== id),
   );
   tell(rowOf(pubkey, id));
-}
-
-/** A relay tool's answer as it is kept (lib/assistantRelayTools `relayOutputShort`). */
-const relaysShort = (m: AgentMessage): AgentMessage =>
-  m.role === "tool" && RELAY_TOOLS.includes(m.name) ? { ...m, output: relayOutputShort(m.name, m.output) } : m;
-
-/** This many feed reads of a conversation keep their posts. Each is up to twenty, and the browser's room is small. */
-const FEEDS_KEPT = 3;
-
-/**
- * The entries as they are kept: the latest feed reads with their posts, less the signatures nothing
- * here checks again; an earlier one with only which posts it showed.
- */
-function feedsKept(entries: Entry[]): Entry[] {
-  let seen = 0;
-  return entries
-    .slice()
-    .reverse()
-    .map((entry): Entry => {
-      if (entry.kind !== "feed" || !entry.notes.length) return entry;
-      seen++;
-      if (seen > FEEDS_KEPT) return { kind: "feed", notes: [], ids: entry.notes.map((n) => n.id) };
-      return { kind: "feed", notes: entry.notes.map((n) => (n.sig ? { ...n, sig: "" } : n)) };
-    })
-    .reverse();
 }
 
 export function saveConversation(
@@ -429,7 +469,9 @@ export function saveConversation(
       !conversation.entries.length &&
       !conversation.drafts.length &&
       !conversation.posts?.length &&
-      !conversation.changes?.length
+      !conversation.changes?.length &&
+      !conversation.acts?.length &&
+      !conversation.events?.length
     ) {
       // Nothing in it is nothing to go back to.
       if (localStorage.getItem(row) !== null || listed(pubkey).some((chat) => chat.id === id)) {
@@ -443,10 +485,12 @@ export function saveConversation(
       const long = conversation.entries.length > MAX_ENTRIES;
       const kept: SavedConversation = {
         ...conversation,
-        entries: feedsKept(conversation.entries.slice(-MAX_ENTRIES)),
-        // The model's own record can't be cut mid-exchange, so past the limit it starts again. A
-        // NIP's text and a relay's events are kept as the next turn would send them: without.
-        messages: long ? [] : conversation.messages.map(relaysShort),
+        ...(conversation.acts?.length && { acts: keepActs(conversation.acts) }),
+        ...(conversation.events?.length && { events: keepEvents(conversation.events) }),
+        entries: keptEntries(conversation.entries.slice(-MAX_ENTRIES)),
+        // The model's own record can't be cut mid-exchange, so past the limit it starts again. Each
+        // tool's earlier answers are kept as the next turn would send them (lib/assistant `short`).
+        messages: long ? [] : withAnswersShort(conversation.messages),
       };
       const written = JSON.stringify(kept);
       // Saved as it already was (opened, and nothing said): it isn't the last one written for that.

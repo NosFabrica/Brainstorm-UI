@@ -47,4 +47,21 @@ describe("useSocialActions", () => {
     expect(result.current.isFollowing(THEM)).toBe(false);
     expect(result.current.isPending("follow", THEM)).toBe(false);
   });
+
+  it("keeps only that person's buttons waiting while a follow is on its way", async () => {
+    const finish: ((r: { success: boolean }) => void)[] = [];
+    followMock.mockImplementation(() => new Promise((resolve) => finish.push(resolve)));
+    const { result } = renderHook(() => useSocialActions(ME));
+    await waitFor(() => expect(result.current.listsLoading).toBe(false));
+    const OTHER = "b".repeat(64);
+
+    act(() => void result.current.follow(THEM));
+    await waitFor(() => expect(result.current.isBusy(THEM)).toBe(true));
+    expect(result.current.isBusy(OTHER)).toBe(false);
+
+    act(() => void result.current.follow(OTHER));
+    await act(async () => finish[0]({ success: true }));
+    expect(result.current.isBusy(THEM)).toBe(false);
+    expect(result.current.isBusy(OTHER)).toBe(true); // the other's own, untouched by the first landing
+  });
 });

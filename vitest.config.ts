@@ -2,11 +2,12 @@ import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import path from "path";
 import { fileURLToPath } from "url";
+import { assistantInstructions } from "./client/src/lib/assistant/instructions/plugin";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), assistantInstructions()],
   resolve: {
     alias: {
       "@": path.resolve(dir, "client", "src"),
@@ -25,7 +26,7 @@ export default defineConfig({
       { extends: true, test: { name: "dom", environment: "jsdom", include: ["client/src/**/*.test.tsx"] } },
     ],
     // CSS is empty in tests, but the paper's own stylesheets: they are text the engine sends and inserts.
-    css: { include: [/house\.css/, /frontPage\/skin\/look\.css/, /frontPage\/looks\//] },
+    css: { include: [/house\.css/, /frontPage\/layout\.css/, /frontPage\/skin\/look\.css/, /frontPage\/looks\//] },
     pool: "forks",
     // Node ≥25 enables Web Storage by default; its native localStorage global
     // shadows jsdom's (populateGlobal skips keys already on globalThis).

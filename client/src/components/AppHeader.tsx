@@ -4,6 +4,8 @@ import { type AppKey } from "@/components/AppsLauncher";
 import { AccountMenu } from "@/components/AccountMenu";
 import { CornerDock } from "@/components/CornerDock";
 import { FinishSetupBanner } from "@/components/FinishSetupBanner";
+import { CreateButton } from "@/components/CreateButton";
+import { NoticesButton } from "@/components/notices/NoticesButton";
 import { MessagesNavButton } from "@/components/messages/MessagesNavButton";
 import { type AccountDisplay } from "@/accounts/display";
 import { Suspense, type ReactNode } from "react";
@@ -58,6 +60,8 @@ export function AppHeader({ user, onLogout, active, actions, search, layout = "p
       <Suspense fallback={null}>
         <PrintingIndicator />
       </Suspense>
+      <CreateButton />
+      <NoticesButton />
       <MessagesNavButton />
       <AccountMenu user={user} onLogout={onLogout} active={active} />
     </HeaderBar>

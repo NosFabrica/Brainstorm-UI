@@ -5,7 +5,7 @@
  * card for "liverpool" the way jack gets his.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { nip19, type NostrEvent } from "nostr-tools";
 import type { fetchPersonSets, SearchHit, SearchSnapshot, SearchParams } from "@/services/search";
 import { __resetConnectionSpeed } from "@/lib/connection";
@@ -339,6 +339,32 @@ describe("the topic panel", () => {
     expect(within(panel).queryByText("Voices on it")).toBeNull();
     expect(within(panel).queryByText("Related topics")).toBeNull();
     expect(within(panel).queryByText("Upcoming events")).toBeNull();
+  });
+
+  it("asks who a query names once, though nobody was: not again as tabs change, on Top or off it", async () => {
+    const nobody = { pubkey: "7".repeat(64), npub: "npub17", name: "someone else", wotRank: 0.5, wotFollowers: 3 };
+    suggestMock.mockResolvedValueOnce([nobody]);
+    const people = {
+      hits: [{ event: { id: "k0" } as never, author: nobody, rank: null }],
+      eose: true,
+      timeMs: 1,
+      error: null,
+    };
+    const off = <KnowledgePanel query="bitcoin" pov="nosfabrica" />;
+    const onTop = <KnowledgePanel query="bitcoin" pov="nosfabrica" sections={{ people, events: null }} />;
+    const view = render(off);
+    await vi.waitFor(() => expect(suggestMock).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    view.rerender(onTop);
+    view.rerender(off);
+    await act(async () => {});
+    expect(suggestMock).toHaveBeenCalledTimes(1);
+    view.unmount();
+
+    const fromTop = render(onTop);
+    fromTop.rerender(off);
+    await act(async () => {});
+    expect(suggestMock).toHaveBeenCalledTimes(1);
   });
 
   // The reset and the lookup run in one commit: the lookup used to read the last query's
@@ -966,13 +992,23 @@ describe("the topic panel", () => {
         wotFollowers: 42,
       },
     ]);
-    const onOpen = vi.fn();
+    // The results page's opener navigates (hooks/useOpenProfile), so the panel must not as well.
+    const onOpen = vi.fn((p: { npub: string }) => window.history.pushState({}, "", `/p/${p.npub}`));
     render(<KnowledgePanel query="david" pov="nosfabrica" onOpen={onOpen} />);
     const panel = await screen.findByTestId("search-knowledge-panel");
+    const before = window.history.length;
     fireEvent.click(screen.getByText("epileptologist"));
     expect(window.location.pathname).toBe("/p/npub1david");
     expect(onOpen).toHaveBeenCalledTimes(1);
     expect(panel.getAttribute("role")).toBe("link");
+    expect(window.history.length).toBe(before + 1);
+    // Its own link too: one step in history, so the first Back leaves the profile.
+    window.history.pushState({}, "", "/?q=david");
+    const atSearch = window.history.length;
+    fireEvent.click(screen.getByTestId("knowledge-panel-profile"));
+    expect(window.location.pathname).toBe("/p/npub1david");
+    expect(onOpen).toHaveBeenCalledTimes(2);
+    expect(window.history.length).toBe(atSearch + 1);
   });
 
   it("an active topic outranks even an exact-named person", async () => {
@@ -1531,7 +1567,8 @@ describe("the person panel's Selling row", () => {
           ]
         : [],
     );
-    render(<KnowledgePanel query="Barattolo" pov="nosfabrica" />);
+    const onOpen = vi.fn();
+    render(<KnowledgePanel query="Barattolo" pov="nosfabrica" onOpen={onOpen} />);
 
     const selling = await screen.findByTestId("person-selling");
     const rows = within(selling).getAllByTestId(/^person-selling-item-/);
@@ -1546,6 +1583,12 @@ describe("the person panel's Selling row", () => {
     expect(rows[0].getAttribute("href")).toMatch(/^\/e\//);
     expect(selling).not.toHaveTextContent("Venduta");
     expect(within(selling).getByTestId("person-selling-more").getAttribute("href")).toBe("/p/npub1barattolo/selling");
+    // The shop, not the profile and then the shop: one step in history.
+    const before = window.history.length;
+    fireEvent.click(within(selling).getByTestId("person-selling-more"));
+    expect(window.location.pathname).toBe("/p/npub1barattolo/selling");
+    expect(window.history.length).toBe(before + 1);
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it("shows one row for a product published in several sizes, saying how many options", async () => {

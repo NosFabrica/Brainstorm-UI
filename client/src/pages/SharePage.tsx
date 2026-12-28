@@ -1,4 +1,5 @@
 import { lazy, Suspense, useMemo, useState, useEffect, useRef } from "react";
+import { useOnScreen } from "@/hooks/useAssistant";
 import { CompromisedWatermark, WATERMARK_HOST } from "@/components/compromised/CompromisedWatermark";
 import { useRoute, useLocation, Link, Redirect } from "wouter";
 import { useRecentByKinds } from "@/hooks/useRecentByKinds";
@@ -32,7 +33,6 @@ import { mergeArtistAudio } from "@/lib/wavlake";
 import { profileLiveStreams, profileTracks } from "@/lib/profileShelves";
 import { useArtistCatalogue } from "@/hooks/useArtistCatalogue";
 import { wavlakeSongHref } from "@/lib/upNext";
-import { WavlakeSongCard } from "@/components/search/cards";
 import { useCopied } from "@/hooks/useCopied";
 import { useActiveAccount } from "applesauce-react/hooks";
 import {
@@ -49,20 +49,23 @@ import { dedupeRelays, parseRelayList } from "@/lib/relayRouting";
 import { parseIdentities } from "@/lib/externalIdentity";
 import { ProfileDetails } from "@/components/share/ProfileDetails";
 import { FollowedByRow } from "@/components/share/FollowedByRow";
-import { TrustReviews } from "@/components/share/TrustReviews";
 import { PanelIdentityChip } from "@/components/search/EndorsementLine";
 import { usePersonEndorsements } from "@/hooks/usePersonEndorsements";
 import { mentionPubkeysFromContent, type MinimalEvent } from "@/lib/noteRefs";
 import { useNoteRefs } from "@/hooks/useNoteRefs";
-import { ShareNoteCard } from "@/components/share/ShareNoteCard";
-import { EmbeddedArticleCard } from "@/components/share/EmbeddedArticleCard";
-import { EmbeddedTrackCard } from "@/components/share/EmbeddedTrackCard";
+import {
+  EmbeddedArticleCard,
+  EmbeddedTrackCard,
+  SellingBlock,
+  ShareNoteCard,
+  TrustReviews,
+  WavlakeSongCard,
+} from "@/components/share/lazyProfileCards";
 import { setPlaylist } from "@/lib/audioPlayer";
 import { ShareNavProvider } from "@/components/share/ShareNavContext";
 import { TopicChips } from "@/components/share/TopicChips";
-import { ProfileTagChips } from "@/components/share/ProfileTagChips";
-import { useEventTagsBatch } from "@/hooks/useTags";
-import { LegacyRolePrompt } from "@/components/share/LegacyRolePrompt";
+import { LegacyRolePrompt, NoteTagsRead, ProfileTagChips } from "@/components/share/lazyProfileTags";
+import type { NoteTagsResult } from "@/services/tags";
 import { ProfileBio } from "@/components/share/ProfileBio";
 import liveDefault from "@/assets/live-default.webp";
 import { PinIcon } from "@/components/PinIcon";
@@ -115,7 +118,6 @@ import { RetiredMark } from "@/components/retired/RetiredMark";
 import { useRetired } from "@/hooks/useRetired";
 import { inviteThrough } from "@/services/retired";
 import { CurrentAccountNote } from "@/components/retired/CurrentAccountNote";
-import { SellingBlock } from "@/components/share/SellingBlock";
 import { ContentTeaserBlock } from "@/components/share/ContentTeaserBlock";
 import type { ShareProfileModal } from "@/components/ShareProfileModal";
 import { MediaImg } from "@/components/ui/media-img";
@@ -128,6 +130,7 @@ import { DefaultAvatarImg } from "@/components/share/DefaultAvatarImg";
 import { useHasSession } from "@/hooks/useHasSession";
 import { useHopsOrigin } from "@/hooks/useHopsOrigin";
 import { HandleOwnerWarning, Nip05Handle } from "@/components/Nip05Check";
+import { QuietBoundary } from "@/components/QuietBoundary";
 import { PersonMarks } from "@/components/PersonMarks";
 import { useStoreReplaceable } from "@/hooks/useStoreReplaceable";
 import { articleTitle, isBookIndex, PUBLICATION_INDEX_KIND } from "@/lib/publication";
@@ -443,6 +446,7 @@ export default function SharePage() {
 
   const profile = (liveProfile.profile ?? {}) as ProfileContentLike;
   const displayName = nameIn(profile) || (npub ? npub.slice(0, 12) + "…" : "Nostr profile");
+  useOnScreen(useMemo(() => (pubkey ? { kind: "person", pubkey, name: displayName } : null), [pubkey, displayName]));
 
   /**
    * "Last posted <when>" — the newest thing they actually wrote.
@@ -727,10 +731,11 @@ export default function SharePage() {
    * be the per-event REQ storm core C2 explicitly forbids.
    */
   const taggableNoteIds = useMemo(
-    () => [featured?.id, ...noteEvents.map((n) => n.id)].filter((id): id is string => !!id),
-    [featured, noteEvents],
+    // The notes show before every relay is done; their tags are asked once, for the final list.
+    () => (notesQuery.settled ? [featured?.id, ...noteEvents.map((n) => n.id)] : []).filter((id) => id !== undefined),
+    [featured, noteEvents, notesQuery.settled],
   );
-  const { data: noteTags } = useEventTagsBatch(taggableNoteIds);
+  const [noteTags, setNoteTags] = useState<ReadonlyMap<string, NoteTagsResult>>();
 
   // Roles this person set under the retired "What you do" editor. No longer
   // rendered — offered back to them in the tag picker so the signal isn't just
@@ -781,7 +786,8 @@ export default function SharePage() {
   // Zap gives sats; the pen gives a vouch — signed-in viewers on someone else's
   // page only. Read here, above the guards, because it is a hook.
   const canReview = loggedIn && !isOwner && !!pubkey;
-  const myEndorsements = usePersonEndorsements(canReview ? pubkey : null, myPov);
+  // For everyone, not only who can review: TrustReviews reads this same answer, and its code may still be on its way.
+  const myEndorsements = usePersonEndorsements(pubkey || null, myPov);
 
   // Guards start here. `decoded` is fixed for the life of the mount, but adding
   // a hook below any of these returns changes the hook count between renders
@@ -869,12 +875,12 @@ export default function SharePage() {
         <UserPlus className="h-3 w-3" /> Follows you
       </span>
     ) : null;
-  // Keyed so a late-arriving relationship resyncs the optimistic state. On a Retired profile it
+  // Keyed by the person alone: a late-arriving relationship reaches it as a prop. On a Retired profile it
   // steps back to an outline: the Follow the page leads with is the Current account's, in the notice.
   const followButton =
     loggedIn && !isOwner ? (
       <FollowButton
-        key={String(rel.isFollowing)}
+        key={pubkey}
         targetPubkey={pubkey}
         initialFollowing={rel.isFollowing}
         displayName={displayName}
@@ -889,7 +895,7 @@ export default function SharePage() {
   const inviteEvent = invitesOther ? inviteLive.event : liveProfile.event;
   const profileMenu = (
     <ProfileMenu
-      key={`${rel.isMuted}-${!!rel.report}`}
+      key={pubkey}
       pubkey={pubkey}
       npub={npub}
       relays={profileRelays}
@@ -1153,14 +1159,19 @@ export default function SharePage() {
               to sit below (the placeholder this slot's old TODO referred to).
               The `roles` field stays in ProfilePrefs so nobody's stored data is
               erased — it just no longer renders. */}
-                <ProfileTagChips pubkey={pubkey} canTag={canTag} isOwner={isOwner} legacyRoles={legacyRoleLabels} />
-
-                {/* The prompt half of Q2's "one-time, owner-prompted conversion".
-              Only the owner sees it, only when they have roles that aren't
-              tags yet, and only until they answer it once. */}
-                {isOwner && canTag && pubkey && legacyRoleLabels.length > 0 && (
-                  <LegacyRolePrompt pubkey={pubkey} legacyRoles={legacyRoleLabels} />
-                )}
+                {/* A row's room for whoever will at least get the button. */}
+                <QuietBoundary>
+                  <Suspense fallback={canTag ? <div className="mt-2 h-[22px]" /> : null}>
+                    <ProfileTagChips pubkey={pubkey} canTag={canTag} isOwner={isOwner} legacyRoles={legacyRoleLabels} />
+                    <NoteTagsRead ids={taggableNoteIds} onTags={setNoteTags} />
+                    {/* The prompt half of Q2's "one-time, owner-prompted conversion".
+                    Only the owner sees it, only when they have roles that aren't
+                    tags yet, and only until they answer it once. */}
+                    {isOwner && canTag && pubkey && legacyRoleLabels.length > 0 && (
+                      <LegacyRolePrompt pubkey={pubkey} legacyRoles={legacyRoleLabels} />
+                    )}
+                  </Suspense>
+                </QuietBoundary>
 
                 {/* "Posts about": their top hashtags, as plain hashtag text so they
               don't read as tags. */}
@@ -1177,9 +1188,8 @@ export default function SharePage() {
                     <div className="min-w-0 text-xs leading-relaxed">
                       <span className="font-bold text-red-700">Flagged by the network</span>
                       <span className="text-red-700/90">
-                        {" "}
-                        — reported by {houseVerifiedReporters} verified{" "}
-                        {houseVerifiedReporters === 1 ? "account" : "accounts"} in the network.
+                        . Reported by {houseVerifiedReporters} verified{" "}
+                        {houseVerifiedReporters === 1 ? "account" : "accounts"}.
                       </span>{" "}
                       <Link
                         href={`/p/${rawId}/reporters`}
@@ -1264,7 +1274,11 @@ export default function SharePage() {
                 {/* Trust reviews — what people who know them said, as a one-line
               summary under Followed-by that unfolds on tap. Silent for a
               signed-out reader when nobody has vouched. */}
-                {pubkey && <TrustReviews pubkey={pubkey} personal={myPov} composeRequest={composeRequest} />}
+                {pubkey && (
+                  <Suspense fallback={null}>
+                    <TrustReviews pubkey={pubkey} personal={myPov} composeRequest={composeRequest} />
+                  </Suspense>
+                )}
 
                 {/* Tenure / presence — Google-knowledge-panel "at a glance" line. */}
                 {!isHidden("tenure") && (lastPostedAt > 0 || relayCount > 0) && (
@@ -1311,8 +1325,8 @@ export default function SharePage() {
                             Connect with <EmojiText text={inviteName} tags={inviteEvent} />
                           </h3>
                           <p className="mt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                            Real humans, not bots — join a network you own and you're instantly connected to{" "}
-                            <EmojiText text={inviteName} tags={inviteEvent} />.
+                            Create an account and you'll follow <EmojiText text={inviteName} tags={inviteEvent} /> from
+                            the start.
                           </p>
                         </div>
                       </div>
@@ -1327,7 +1341,7 @@ export default function SharePage() {
                           Join free <ArrowRight className="h-4 w-4" />
                         </Link>
                         <div className="mt-2 text-center text-xs text-slate-400 dark:text-slate-500 sm:text-right">
-                          Free · no email · a minute
+                          Free, and you don't need an email
                         </div>
                       </div>
                     </div>
@@ -1336,7 +1350,7 @@ export default function SharePage() {
 
                 {foundViaRelays && (
                   <p className="mt-2.5 inline-flex items-center gap-1.5 text-xs text-slate-400 dark:text-slate-500">
-                    <Wifi className="h-3.5 w-3.5" /> Fetched live from relays — not yet indexed by Brainstorm.
+                    <Wifi className="h-3.5 w-3.5" /> Fetched live from relays, not yet indexed by Brainstorm.
                   </p>
                 )}
               </div>
@@ -1346,90 +1360,25 @@ export default function SharePage() {
 
         {/* Content teasers */}
         <div className="mt-5 flex flex-col gap-5">
-          {hasContent && (
-            <p className="px-1 text-xs text-slate-400 dark:text-slate-500" data-testid="share-teaser-caption">
-              A few highlights — open the full profile in an app to see everything.
-            </p>
-          )}
-          {/* Featured — the person's pinned post/article, up top. */}
-          {featured && !isHidden("featured") && (
-            <ContentTeaserBlock
-              icon={<PinIcon className="h-4 w-4" />}
-              title="Featured"
-              testId="share-block-featured"
-              className={orderClass("featured")}
-            >
-              {READER_KINDS.has(featured.kind) ? (
-                <EmbeddedArticleCard
-                  event={featured}
-                  author={{
-                    name: profile.name,
-                    display_name: profile.display_name,
-                    picture: profile.picture,
-                    nip05: profile.nip05,
-                  }}
-                />
-              ) : (
-                <ShareNoteCard
-                  event={featured}
-                  profiles={noteProfiles}
-                  eventsById={eventsById}
-                  addrByCoord={addrByCoord}
-                  href={eventPath(featured, relayHints)}
-                  forceExpanded
-                  tags={noteTags?.get(featured.id)?.tags}
-                />
-              )}
-            </ContentTeaserBlock>
-          )}
-          {/* Events — upcoming leads; a small, muted "Past events" group below. */}
-          {(calendarEvents.upcoming.length > 0 || calendarEvents.past.length > 0) && !isHidden("events") && (
-            <ContentTeaserBlock
-              icon={<CalendarDays className="h-4 w-4" />}
-              title={calendarEvents.upcoming.length > 0 ? "Upcoming events" : "Past events"}
-              onViewAll={() => viewAllIn("events")}
-              testId="share-block-events"
-              className={orderClass("events")}
-            >
-              <div className="space-y-2">
-                {calendarEvents.upcoming.map((ev) => (
-                  <EventRow key={ev.id} event={ev} href={eventPath({ id: ev.id, pubkey }, relayHints)} />
-                ))}
-                {calendarEvents.upcoming.length > 0 && calendarEvents.past.length > 0 && (
-                  <p
-                    className="px-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500"
-                    data-testid="share-events-past-label"
-                  >
-                    Past events
-                  </p>
-                )}
-                {calendarEvents.past.map((ev) => (
-                  <EventRow key={ev.id} event={ev} past href={eventPath({ id: ev.id, pubkey }, relayHints)} />
-                ))}
-              </div>
-            </ContentTeaserBlock>
-          )}
-          <SellingBlock
-            pubkey={pubkey}
-            relayHints={relayHints}
-            hidden={isHidden("selling")}
-            className={orderClass("selling")}
-            onCount={setSellingCount}
-          />
-
-          {articles.length > 0 && !isHidden("articles") && (
-            <ContentTeaserBlock
-              icon={<FileText className="h-4 w-4" />}
-              title="Articles"
-              onViewAll={() => viewAllIn("articles")}
-              testId="share-block-articles"
-              className={orderClass("articles")}
-            >
-              <div className="space-y-3">
-                {articleEvents.map((ev) => (
+          {/* Waits for the cards' code as it waits for the posts: with nothing in their place. */}
+          <Suspense fallback={null}>
+            {hasContent && (
+              <p className="px-1 text-xs text-slate-400 dark:text-slate-500" data-testid="share-teaser-caption">
+                This is only some of what they've shared. Open the full profile in an app to see everything.
+              </p>
+            )}
+            {/* Featured — the person's pinned post/article, up top. */}
+            {featured && !isHidden("featured") && (
+              <ContentTeaserBlock
+                icon={<PinIcon className="h-4 w-4" />}
+                title="Featured"
+                testId="share-block-featured"
+                className={orderClass("featured")}
+              >
+                {READER_KINDS.has(featured.kind) ? (
                   <EmbeddedArticleCard
-                    key={ev.id}
-                    event={ev as MinimalEvent}
+                    answers
+                    event={featured}
                     author={{
                       name: profile.name,
                       display_name: profile.display_name,
@@ -1437,185 +1386,259 @@ export default function SharePage() {
                       nip05: profile.nip05,
                     }}
                   />
-                ))}
-              </div>
-            </ContentTeaserBlock>
-          )}
-
-          {noteEvents.length > 0 && !isHidden("notes") && (
-            <ContentTeaserBlock
-              icon={<MessageSquare className="h-4 w-4" />}
-              title="Latest notes"
-              onViewAll={() => viewAllIn("notes")}
-              testId="share-block-notes"
-              className={orderClass("notes")}
-            >
-              <div className="space-y-4">
-                {noteEvents.map((ev) => (
-                  <div
-                    key={ev.id}
-                    className="border-b border-slate-100 pb-4 last:border-0 last:pb-0 dark:border-slate-800/60"
-                  >
-                    <ShareNoteCard
-                      event={ev}
-                      profiles={noteProfiles}
-                      eventsById={eventsById}
-                      addrByCoord={addrByCoord}
-                      href={eventPath(ev, relayHints)}
-                      tags={noteTags?.get(ev.id)?.tags}
-                    />
-                  </div>
-                ))}
-              </div>
-            </ContentTeaserBlock>
-          )}
-
-          {gridPhotos.length > 0 && !isHidden("photos") && (
-            <ContentTeaserBlock
-              icon={<ImageIcon className="h-4 w-4" />}
-              title="Photos"
-              onViewAll={() => viewAllIn("media")}
-              testId="share-block-photos"
-              className={orderClass("photos")}
-            >
-              <div className="grid grid-cols-3 gap-2">
-                {gridPhotos.map((photo) => (
-                  <Link
-                    key={photo.url}
-                    href={eventPath({ id: photo.id, pubkey: photo.pubkey }, relayHints)}
-                    className="group relative block aspect-square overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800"
-                    data-testid="share-photo-tile"
-                  >
-                    <MediaImg
-                      src={photo.url}
-                      preset="media_320"
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
-                      // A thumbnail that fails gets one try at the original (MediaImg);
-                      // only the original failing makes the photo broken.
-                      onError={(e) => {
-                        if (e.currentTarget.src.includes("/media_320/")) return;
-                        setBrokenPhotos((prev) => (prev.has(photo.url) ? prev : new Set(prev).add(photo.url)));
-                      }}
-                      className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
-                    />
-                  </Link>
-                ))}
-              </div>
-            </ContentTeaserBlock>
-          )}
-
-          <VideosBlock
-            pubkey={pubkey}
-            videos={videos}
-            author={{ name: displayName, npub, picture: profile.picture ?? null }}
-            relayHints={relayHints}
-            hidden={isHidden("videos")}
-            className={orderClass("videos")}
-          />
-
-          {audio.native.length + audio.songs.length > 0 && !isHidden("audio") && (
-            <ContentTeaserBlock
-              icon={<Headphones className="h-4 w-4" />}
-              title="Audio"
-              onViewAll={() => viewAllIn("music")}
-              testId="share-block-music"
-              className={orderClass("audio")}
-            >
-              <div className="space-y-2">
-                {audio.native.map((t) => (
-                  <EmbeddedTrackCard
-                    key={t.id}
-                    id={t.id}
-                    title={t.title}
-                    artist={t.artist}
-                    cover={t.cover}
-                    audio={t.audio}
-                    genre={t.genre}
-                    href={eventPath({ id: t.id, pubkey }, relayHints)}
-                    onZap={profile.lud16 ? () => setZapOpen(true) : undefined}
+                ) : (
+                  <ShareNoteCard
+                    event={featured}
+                    profiles={noteProfiles}
+                    eventsById={eventsById}
+                    addrByCoord={addrByCoord}
+                    href={eventPath(featured, relayHints)}
+                    forceExpanded
+                    tags={noteTags?.get(featured.id)?.tags}
                   />
-                ))}
-                {audio.songs.map((song) => (
-                  <WavlakeSongCard key={song.id} song={song} />
-                ))}
-              </div>
-            </ContentTeaserBlock>
-          )}
+                )}
+              </ContentTeaserBlock>
+            )}
+            {/* Events — upcoming leads; a small, muted "Past events" group below. */}
+            {(calendarEvents.upcoming.length > 0 || calendarEvents.past.length > 0) && !isHidden("events") && (
+              <ContentTeaserBlock
+                icon={<CalendarDays className="h-4 w-4" />}
+                title={calendarEvents.upcoming.length > 0 ? "Upcoming events" : "Past events"}
+                onViewAll={() => viewAllIn("events")}
+                testId="share-block-events"
+                className={orderClass("events")}
+              >
+                <div className="space-y-2">
+                  {calendarEvents.upcoming.map((ev) => (
+                    <EventRow key={ev.id} event={ev} href={eventPath({ id: ev.id, pubkey }, relayHints)} />
+                  ))}
+                  {calendarEvents.upcoming.length > 0 && calendarEvents.past.length > 0 && (
+                    <p
+                      className="px-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500"
+                      data-testid="share-events-past-label"
+                    >
+                      Past events
+                    </p>
+                  )}
+                  {calendarEvents.past.map((ev) => (
+                    <EventRow key={ev.id} event={ev} past href={eventPath({ id: ev.id, pubkey }, relayHints)} />
+                  ))}
+                </div>
+              </ContentTeaserBlock>
+            )}
+            <SellingBlock
+              pubkey={pubkey}
+              relayHints={relayHints}
+              hidden={isHidden("selling")}
+              className={orderClass("selling")}
+              onCount={setSellingCount}
+            />
 
-          {/* Live — live now + upcoming streams (NIP-53). Click opens the viewer. */}
-          {liveStreams.has && !isHidden("live") && (
-            <ContentTeaserBlock
-              icon={<Radio className="h-4 w-4" />}
-              title={liveStreams.liveNow.length > 0 ? "Live now" : "Upcoming live"}
-              onViewAll={() => viewAllIn("live")}
-              testId="share-block-live"
-              className={orderClass("live")}
-            >
-              <div className="space-y-2">
-                {[...liveStreams.liveNow, ...liveStreams.upcoming].map((s) => {
-                  const isLive = s.live;
-                  const body = (
-                    <>
+            {articles.length > 0 && !isHidden("articles") && (
+              <ContentTeaserBlock
+                icon={<FileText className="h-4 w-4" />}
+                title="Articles"
+                onViewAll={() => viewAllIn("articles")}
+                testId="share-block-articles"
+                className={orderClass("articles")}
+              >
+                <div className="space-y-3">
+                  {articleEvents.map((ev) => (
+                    <EmbeddedArticleCard
+                      answers
+                      key={ev.id}
+                      event={ev as MinimalEvent}
+                      author={{
+                        name: profile.name,
+                        display_name: profile.display_name,
+                        picture: profile.picture,
+                        nip05: profile.nip05,
+                      }}
+                    />
+                  ))}
+                </div>
+              </ContentTeaserBlock>
+            )}
+
+            {noteEvents.length > 0 && !isHidden("notes") && (
+              <ContentTeaserBlock
+                icon={<MessageSquare className="h-4 w-4" />}
+                title="Latest notes"
+                onViewAll={() => viewAllIn("notes")}
+                testId="share-block-notes"
+                className={orderClass("notes")}
+              >
+                <div className="space-y-4">
+                  {noteEvents.map((ev) => (
+                    <div
+                      key={ev.id}
+                      className="border-b border-slate-100 pb-4 last:border-0 last:pb-0 dark:border-slate-800/60"
+                    >
+                      <ShareNoteCard
+                        event={ev}
+                        profiles={noteProfiles}
+                        eventsById={eventsById}
+                        addrByCoord={addrByCoord}
+                        href={eventPath(ev, relayHints)}
+                        tags={noteTags?.get(ev.id)?.tags}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </ContentTeaserBlock>
+            )}
+
+            {gridPhotos.length > 0 && !isHidden("photos") && (
+              <ContentTeaserBlock
+                icon={<ImageIcon className="h-4 w-4" />}
+                title="Photos"
+                onViewAll={() => viewAllIn("media")}
+                testId="share-block-photos"
+                className={orderClass("photos")}
+              >
+                <div className="grid grid-cols-3 gap-2">
+                  {gridPhotos.map((photo) => (
+                    <Link
+                      key={photo.url}
+                      href={eventPath({ id: photo.id, pubkey: photo.pubkey }, relayHints)}
+                      className="group relative block aspect-square overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800"
+                      data-testid="share-photo-tile"
+                    >
                       <MediaImg
-                        src={s.image || liveDefault}
+                        src={photo.url}
                         preset="media_320"
                         alt=""
                         loading="lazy"
                         decoding="async"
-                        // Out of tries (thumbnail, then the original): the default stands in.
-                        fallback={
-                          <img
-                            src={liveDefault}
-                            alt=""
-                            className="h-14 w-14 shrink-0 rounded-lg bg-slate-100 object-cover dark:bg-slate-800"
-                          />
-                        }
-                        className="h-14 w-14 shrink-0 rounded-lg bg-slate-100 object-cover dark:bg-slate-800"
+                        // A thumbnail that fails gets one try at the original (MediaImg);
+                        // only the original failing makes the photo broken.
+                        onError={(e) => {
+                          if (e.currentTarget.src.includes("/media_320/")) return;
+                          setBrokenPhotos((prev) => (prev.has(photo.url) ? prev : new Set(prev).add(photo.url)));
+                        }}
+                        className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
                       />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          {isLive && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red-600">
-                              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" /> Live
-                            </span>
-                          )}
-                          <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{s.title}</p>
-                        </div>
-                        <p
-                          className={`mt-0.5 truncate text-xs ${isLive ? "font-semibold text-red-600" : "text-slate-500 dark:text-slate-400"}`}
-                        >
-                          {isLive ? "Watch live →" : s.timing}
-                        </p>
-                      </div>
-                    </>
-                  );
-                  return (
-                    <Link
-                      key={s.id}
-                      href={eventPath({ id: s.id, pubkey: s.pubkey }, [
-                        "wss://relay.zap.stream",
-                        "wss://relay.nostr.band",
-                      ])}
-                      className={`flex items-center gap-3 rounded-xl border bg-white p-3 transition-colors hover:border-slate-300 dark:bg-slate-900 dark:hover:border-slate-700 ${isLive ? "border-red-200" : "border-slate-200 dark:border-slate-800"}`}
-                      data-testid="share-live-row"
-                    >
-                      {body}
                     </Link>
-                  );
-                })}
-              </div>
-            </ContentTeaserBlock>
-          )}
+                  ))}
+                </div>
+              </ContentTeaserBlock>
+            )}
 
-          {!profileLoading && !hasContent && (
-            <EmptyState
-              icon={FileQuestion}
-              title="Nothing public yet"
-              description="This profile hasn't shared any public posts, media, or details we can show here."
+            <VideosBlock
+              pubkey={pubkey}
+              videos={videos}
+              author={{ name: displayName, npub, picture: profile.picture ?? null }}
+              relayHints={relayHints}
+              hidden={isHidden("videos")}
+              className={orderClass("videos")}
             />
-          )}
+
+            {audio.native.length + audio.songs.length > 0 && !isHidden("audio") && (
+              <ContentTeaserBlock
+                icon={<Headphones className="h-4 w-4" />}
+                title="Audio"
+                onViewAll={() => viewAllIn("music")}
+                testId="share-block-music"
+                className={orderClass("audio")}
+              >
+                <div className="space-y-2">
+                  <Suspense fallback={null}>
+                    {audio.native.map((t) => (
+                      <EmbeddedTrackCard
+                        key={t.id}
+                        id={t.id}
+                        title={t.title}
+                        artist={t.artist}
+                        cover={t.cover}
+                        audio={t.audio}
+                        genre={t.genre}
+                        href={eventPath({ id: t.id, pubkey }, relayHints)}
+                        onZap={profile.lud16 ? () => setZapOpen(true) : undefined}
+                      />
+                    ))}
+                    {audio.songs.map((song) => (
+                      <WavlakeSongCard key={song.id} song={song} />
+                    ))}
+                  </Suspense>
+                </div>
+              </ContentTeaserBlock>
+            )}
+
+            {/* Live — live now + upcoming streams (NIP-53). Click opens the viewer. */}
+            {liveStreams.has && !isHidden("live") && (
+              <ContentTeaserBlock
+                icon={<Radio className="h-4 w-4" />}
+                title={liveStreams.liveNow.length > 0 ? "Live now" : "Upcoming live"}
+                onViewAll={() => viewAllIn("live")}
+                testId="share-block-live"
+                className={orderClass("live")}
+              >
+                <div className="space-y-2">
+                  {[...liveStreams.liveNow, ...liveStreams.upcoming].map((s) => {
+                    const isLive = s.live;
+                    const body = (
+                      <>
+                        <MediaImg
+                          src={s.image || liveDefault}
+                          preset="media_320"
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          // Out of tries (thumbnail, then the original): the default stands in.
+                          fallback={
+                            <img
+                              src={liveDefault}
+                              alt=""
+                              className="h-14 w-14 shrink-0 rounded-lg bg-slate-100 object-cover dark:bg-slate-800"
+                            />
+                          }
+                          className="h-14 w-14 shrink-0 rounded-lg bg-slate-100 object-cover dark:bg-slate-800"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            {isLive && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red-600">
+                                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" /> Live
+                              </span>
+                            )}
+                            <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                              {s.title}
+                            </p>
+                          </div>
+                          <p
+                            className={`mt-0.5 truncate text-xs ${isLive ? "font-semibold text-red-600" : "text-slate-500 dark:text-slate-400"}`}
+                          >
+                            {isLive ? "Watch live →" : s.timing}
+                          </p>
+                        </div>
+                      </>
+                    );
+                    return (
+                      <Link
+                        key={s.id}
+                        href={eventPath({ id: s.id, pubkey: s.pubkey }, [
+                          "wss://relay.zap.stream",
+                          "wss://relay.nostr.band",
+                        ])}
+                        className={`flex items-center gap-3 rounded-xl border bg-white p-3 transition-colors hover:border-slate-300 dark:bg-slate-900 dark:hover:border-slate-700 ${isLive ? "border-red-200" : "border-slate-200 dark:border-slate-800"}`}
+                        data-testid="share-live-row"
+                      >
+                        {body}
+                      </Link>
+                    );
+                  })}
+                </div>
+              </ContentTeaserBlock>
+            )}
+
+            {!profileLoading && !hasContent && (
+              <EmptyState
+                icon={FileQuestion}
+                title="Nothing public yet"
+                description="We couldn't find anything public from this profile to show here."
+              />
+            )}
+          </Suspense>
         </div>
 
         {/* Footer */}
@@ -1624,8 +1647,7 @@ export default function SharePage() {
             Shared via{" "}
             <Link href="/" className="font-semibold text-brand-deep hover:underline">
               Brainstorm
-            </Link>{" "}
-            — trust, made visible.
+            </Link>
           </p>
         </div>
 
@@ -1653,7 +1675,8 @@ export default function SharePage() {
                 className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-brand-primary text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-primary-hover"
                 data-testid="share-wot-cta-sticky"
               >
-                Join free — connect with <EmojiText text={inviteName.split(" ")[0] || inviteName} tags={inviteEvent} />{" "}
+                Join free and connect with{" "}
+                <EmojiText text={inviteName.split(" ")[0] || inviteName} tags={inviteEvent} />{" "}
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>

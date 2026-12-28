@@ -75,11 +75,10 @@ export function ProfileActions({
           ) : (
             (() => {
               const following = social.isFollowing(hexPubkey);
-              const pending = social.isPending("follow", hexPubkey) || social.isPending("unfollow", hexPubkey);
               return (
                 <button
                   type="button"
-                  disabled={pending || social.isAnyPending}
+                  disabled={social.isBusy(hexPubkey)}
                   onMouseEnter={() => following && setFollowHovered(true)}
                   onMouseLeave={() => setFollowHovered(false)}
                   onClick={asyncHandler(async () => {
@@ -96,8 +95,8 @@ export function ProfileActions({
                       });
                     } else {
                       toast({
-                        title: "Error",
-                        description: result.error || "Action failed",
+                        title: following ? "Couldn't unfollow" : "Couldn't follow",
+                        description: result.error || "Try again.",
                         variant: "destructive",
                       });
                     }
@@ -191,8 +190,8 @@ export function ProfileActions({
                         });
                       } else {
                         toast({
-                          title: "Error",
-                          description: result.error || "Action failed",
+                          title: muted ? "Couldn't unmute" : "Couldn't mute",
+                          description: result.error || "Try again.",
                           variant: "destructive",
                         });
                       }
@@ -223,8 +222,8 @@ export function ProfileActions({
                       });
                     } else {
                       toast({
-                        title: "Error",
-                        description: result.error || "Couldn't remove report",
+                        title: "Couldn't remove report",
+                        description: result.error || "Try again.",
                         variant: "destructive",
                       });
                     }

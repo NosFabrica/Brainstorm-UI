@@ -75,7 +75,7 @@ export function ActivateBrainstormModal({ open, onOpenChange, serviceKey, onActi
     // never rely on callers for that.
     if (!serviceKey) {
       setActivateState("error");
-      setErrorMessage("Your account is still being prepared — please try again in a few minutes.");
+      setErrorMessage("Your account is still being prepared. Please try again in a few minutes.");
       return;
     }
 
@@ -135,14 +135,14 @@ export function ActivateBrainstormModal({ open, onOpenChange, serviceKey, onActi
                   style={{ fontFamily: "var(--font-display)" }}
                   data-testid="text-activate-title"
                 >
-                  Broadcast your scores <span className="text-brand-link">across Nostr</span>.
+                  Share your scores <span className="text-brand-link">with other Nostr apps</span>
                 </DialogTitle>
                 <DialogDescription
                   className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300 sm:text-[15px]"
                   data-testid="text-activate-subtitle"
                 >
-                  Selecting Brainstorm as your service provider signs one nostr note that tells compatible clients where
-                  to find the personalized scores we publish for you.
+                  To choose Brainstorm as your service provider, you sign one Nostr note. It tells compatible apps where
+                  to find the scores we publish for you.
                 </DialogDescription>
               </DialogHeader>
             </div>
@@ -234,9 +234,7 @@ export function ActivateBrainstormModal({ open, onOpenChange, serviceKey, onActi
                   <div className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500 sm:h-6 sm:w-6">
                     <Check className="h-3 w-3 text-white sm:h-3.5 sm:w-3.5" />
                   </div>
-                  <span className="text-xs font-bold sm:text-sm">
-                    You're all set! Brainstorm is now your service provider.
-                  </span>
+                  <span className="text-xs font-bold sm:text-sm">Brainstorm is now your service provider.</span>
                 </div>
               ) : activateState === "cancelled" ? (
                 <div className="space-y-3">
@@ -245,9 +243,7 @@ export function ActivateBrainstormModal({ open, onOpenChange, serviceKey, onActi
                     data-testid="status-activate-cancelled"
                   >
                     <AlertCircle className="h-4 w-4 shrink-0" />
-                    <span className="text-xs font-medium">
-                      Signing was cancelled. You can try again whenever you're ready.
-                    </span>
+                    <span className="text-xs font-medium">Signing was cancelled. You can try again.</span>
                   </div>
                   <button
                     type="button"
@@ -255,7 +251,7 @@ export function ActivateBrainstormModal({ open, onOpenChange, serviceKey, onActi
                     className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-primary text-xs font-bold tracking-wide text-white shadow-lg shadow-brand-primary/20 transition-all duration-200 hover:bg-brand-primary-hover sm:h-12 sm:text-sm"
                     data-testid="button-activate-retry"
                   >
-                    Try Again
+                    Try again
                   </button>
                 </div>
               ) : activateState === "error" ? (
@@ -266,7 +262,7 @@ export function ActivateBrainstormModal({ open, onOpenChange, serviceKey, onActi
                   >
                     <AlertCircle className="h-4 w-4 shrink-0" />
                     <span className="text-xs font-medium">
-                      {errorMessage || "Something went wrong. Please try again."}
+                      {errorMessage || "We couldn't activate Brainstorm. Please try again."}
                     </span>
                   </div>
                   <button
@@ -275,7 +271,7 @@ export function ActivateBrainstormModal({ open, onOpenChange, serviceKey, onActi
                     className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-primary text-xs font-bold tracking-wide text-white shadow-lg shadow-brand-primary/20 transition-all duration-200 hover:bg-brand-primary-hover sm:h-12 sm:text-sm"
                     data-testid="button-activate-retry"
                   >
-                    Try Again
+                    Try again
                   </button>
                 </div>
               ) : (
@@ -296,9 +292,8 @@ export function ActivateBrainstormModal({ open, onOpenChange, serviceKey, onActi
                       <div className="mb-3 flex items-start gap-2 px-1" data-testid="text-activate-disclaimer">
                         <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0 text-amber-500" />
                         <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                          If another provider is already publishing your scores, proceeding will override those
-                          calculations. By continuing, you confirm Brainstorm as your service provider for trusted
-                          assertions going forward.
+                          If another provider already publishes your scores, this replaces it. By continuing, you
+                          confirm Brainstorm as your service provider for trusted assertions from now on.
                         </p>
                       </div>
                     ))}
@@ -322,7 +317,7 @@ export function ActivateBrainstormModal({ open, onOpenChange, serviceKey, onActi
                     ) : (
                       <>
                         <BrainLogo mono size={16} className="text-white" />
-                        Select Brainstorm as my Service Provider
+                        Select Brainstorm as my service provider
                       </>
                     )}
                   </button>

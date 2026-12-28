@@ -53,4 +53,40 @@ describe("publishUntilEnough", () => {
     expect(res.accepted).toEqual([]);
     expect(res.failed.map((f) => f.from)).toEqual(["wss://a", "wss://b"]);
   });
+
+  describe("with a later moment to give up", () => {
+    const later = (ms: number, out: PublishOutcome) => new Promise<PublishOutcome>((r) => setTimeout(() => r(out), ms));
+    const wait = { need: 2, timeoutMs: 20, giveUpMs: 5000 };
+
+    it("waits past the cap for the first to accept, and calls that taken", async () => {
+      const send = (r: string) => (r === "wss://slow" ? later(80, { ok: true, from: r }) : silent());
+
+      const res = await publishUntilEnough(["wss://a", "wss://slow"], send, wait);
+
+      expect(res.accepted).toEqual(["wss://slow"]);
+    });
+
+    it("still answers at the cap once one has accepted", async () => {
+      const send = (r: string) => (r === "wss://a" ? ok(r) : silent());
+
+      const res = await publishUntilEnough(["wss://a", "wss://slow"], send, wait);
+
+      expect(res.accepted).toEqual(["wss://a"]);
+    });
+
+    it("ends as soon as every relay has said no", async () => {
+      const send = (r: string) =>
+        r === "wss://slow" ? later(60, { ok: false, from: r, message: "blocked: no" }) : refused(r);
+
+      const res = await publishUntilEnough(["wss://a", "wss://slow"], send, wait);
+
+      expect(res.failed.map((f) => f.message)).toEqual(["blocked", "blocked: no"]);
+    });
+
+    it("gives up on silence in the end", async () => {
+      const res = await publishUntilEnough(["wss://a"], silent, { ...wait, giveUpMs: 60 });
+
+      expect(res.failed).toEqual([{ ok: false, from: "wss://a", message: "timed out" }]);
+    });
+  });
 });

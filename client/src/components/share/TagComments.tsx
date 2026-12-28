@@ -109,7 +109,7 @@ export function TagComments({
         </div>
       ) : list.length === 0 ? (
         <p className="text-sm text-slate-400 dark:text-slate-500" data-testid="tag-comments-empty">
-          {canPost ? "No comments yet — say what this tag should mean." : "No comments yet."}
+          {canPost ? "No comments yet. Say what this tag should mean." : "No comments yet."}
         </p>
       ) : (
         <ul className="space-y-4">

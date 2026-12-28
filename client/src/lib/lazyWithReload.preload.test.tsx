@@ -13,7 +13,7 @@ describe("lazyWithReload preload", () => {
   it("downloads the page once, ahead of the visit, and the visit uses it", async () => {
     const load = vi.fn(async () => ({ default: () => <p>the page</p> }));
     const Page = lazyWithReload(load);
-    await Page.preload();
+    await expect(Page.preload()).resolves.toBe(true);
     expect(load).toHaveBeenCalledTimes(1);
     render(
       <Suspense fallback={<p>loading</p>}>
@@ -31,7 +31,7 @@ describe("lazyWithReload preload", () => {
       return { default: () => <p>the page</p> };
     });
     const Page = lazyWithReload(load);
-    await expect(Page.preload()).resolves.toBeUndefined();
+    await expect(Page.preload()).resolves.toBe(false);
     fail = false;
     render(
       <Suspense fallback={<p>loading</p>}>

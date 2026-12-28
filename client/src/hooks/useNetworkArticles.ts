@@ -1,7 +1,9 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useStoreEvents } from "@/hooks/useStoreEvents";
 import { useStoreReplaceable } from "@/hooks/useStoreReplaceable";
 import { fetchEventsByAuthors } from "@/services/nostr";
+import { accountKey } from "@/lib/accountStorage";
+import { compactKey } from "@/lib/askOnce";
 import { CONTENT_RELAYS } from "@/lib/relays";
 import { fetchContactList, getFollowedPubkeys } from "@/services/socialActions";
 import { type NostrEvent } from "applesauce-core/helpers";
@@ -34,11 +36,15 @@ const DAY = 24 * 60 * 60;
 /** Primary recency window. Long-form is low-frequency, so this is generous. */
 const FRESH_WINDOW_DAYS = 90;
 /**
- * Widen-once fallback. Deliberately modest: a year-old post is not "reading from
- * your network", it's archaeology. Better to show two fresh items than four
- * stale ones, so the card is allowed to come back short.
+ * How far back anything is taken from. Deliberately modest: a year-old post is not
+ * "reading from your network", it's archaeology. Better to show two fresh items than
+ * four stale ones, so the card is allowed to come back short.
  */
 const FALLBACK_WINDOW_DAYS = 180;
+/** With this many pieces inside the fresh window, the older ones aren't shown at all. */
+const FRESH_ENOUGH = 8;
+/** Per relay, the newest first. */
+const ASK_LIMIT = 200;
 /** One article per author — otherwise a single prolific writer takes every slot. */
 const MAX_PER_AUTHOR = 1;
 /**
@@ -125,6 +131,40 @@ export interface NetworkArticle {
   author: ArticleAuthor;
 }
 
+/**
+ * The finished author list, kept on the device per account: some 30 KB that stands
+ * for 60 follow lists (2.4 MB for one account measured). While it is held, the
+ * articles are asked for at once, on a reload as on a return to the page.
+ */
+interface HeldAuthors {
+  /** Whose lists it was tallied from (a digest of the sample). */
+  of: string;
+  /** How many of those lists had answered. */
+  lists: number;
+  at: number;
+  /** Pubkey and co-follow count, best vouched first. */
+  authors: [string, number][];
+}
+/** Follow lists move slowly: a day passes before all 60 are read again. */
+const AUTHORS_FRESH_MS = DAY * 1000;
+
+function heldAuthors(observer: string): HeldAuthors | null {
+  try {
+    const held = JSON.parse(localStorage.getItem(accountKey("brainstorm_article_authors", observer)) ?? "null");
+    return Array.isArray(held?.authors) && held.authors.length ? (held as HeldAuthors) : null;
+  } catch {
+    return null;
+  }
+}
+
+function holdAuthors(observer: string, held: HeldAuthors): void {
+  try {
+    localStorage.setItem(accountKey("brainstorm_article_authors", observer), JSON.stringify(held));
+  } catch {
+    // No room: tallied again next time.
+  }
+}
+
 function tagVal(e: NostrEvent, name: string): string | undefined {
   return (e.tags ?? []).find((t: string[]) => t[0] === name)?.[1];
 }
@@ -197,9 +237,12 @@ export function useNetworkArticles(observer: string, opts?: { enabled?: boolean;
   const sample = useMemo(() => Array.from(myFollows).slice(0, SAMPLE_FOLLOWS), [myFollows]);
   const sampleKey = sample.join(",");
   const listsFilter = useMemo(() => [{ kinds: [3], authors: sample }], [sampleKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sampleId = useMemo(() => compactKey(sampleKey), [sampleKey]);
+  const held = useMemo(() => (enabled ? heldAuthors(observer) : null), [enabled, observer]);
+  const heldIsFresh = !!held && held.of === sampleId && Date.now() - held.at < AUTHORS_FRESH_MS;
   const lists = useStoreEvents(
-    enabled && sample.length ? `network-article-authors:${sampleKey}` : null,
-    sample.length ? listsFilter : null,
+    enabled && sample.length && !heldIsFresh ? `network-article-authors:${sampleKey}` : null,
+    sample.length && !heldIsFresh ? listsFilter : null,
     // Routed per author rather than blasted at a fixed set — see
     // `fetchEventsByAuthors`. The candidate pool is only as wide as the
     // contact lists we actually reach.
@@ -207,9 +250,9 @@ export function useNetworkArticles(observer: string, opts?: { enabled?: boolean;
     { minMs: 10 * 60_000 },
   );
 
-  const authors = useMemo<ArticleAuthor[]>(() => {
+  const tally = useMemo<HeldAuthors | null>(() => {
     // Tallied once the lists are in: a tally per arriving list would re-key the articles ask each time.
-    if (!lists.settled) return [];
+    if (!lists.settled) return null;
     // Co-follow tally across my follows' follows.
     const co = new Map<string, number>();
     for (const list of lists.events) {
@@ -219,11 +262,27 @@ export function useNetworkArticles(observer: string, opts?: { enabled?: boolean;
         co.set(pk, (co.get(pk) ?? 0) + 1);
       }
     }
-    return Array.from(co.entries())
+    const authors = Array.from(co.entries())
       .sort((a, b) => b[1] - a[1])
-      .slice(0, MAX_AUTHORS)
-      .map(([pubkey, trustedFollowerCount]) => ({ pubkey, trustedFollowerCount, hops: 2 }));
-  }, [lists.settled, observer, myFollows]); // eslint-disable-line react-hooks/exhaustive-deps
+      .slice(0, MAX_AUTHORS);
+    // A bad connection: most lists never came. The list held says more than this one.
+    if (held && lists.events.length < Math.min(held.lists, sample.length) / 2) return null;
+    return { of: sampleId, lists: lists.events.length, at: Date.now(), authors };
+    // Not on `myFollows`: someone followed since is taken off below, and doesn't send the whole ask again.
+  }, [lists.settled, observer, sampleId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (tally?.authors.length) holdAuthors(observer, tally);
+  }, [tally, observer]);
+
+  // The list held at mount stands for the visit and the new one is for the next:
+  // swapping them under the reader would send the articles ask a second time.
+  // Unless it is from when they followed hardly anyone.
+  const outgrown = !!held && !!tally && tally.lists > held.lists * 2;
+  const pool = held && !outgrown ? held : tally;
+  const authors = useMemo<ArticleAuthor[]>(
+    () => (pool?.authors ?? []).map(([pubkey, trustedFollowerCount]) => ({ pubkey, trustedFollowerCount, hops: 2 })),
+    [pool],
+  );
   const authorKeys = useMemo(() => authors.map((a) => a.pubkey), [authors]);
   const byPubkey = useMemo(() => new Map(authors.map((a) => [a.pubkey, a])), [authors]);
 
@@ -238,31 +297,21 @@ export function useNetworkArticles(observer: string, opts?: { enabled?: boolean;
   const articlesQuery = useStoreEvents(
     enabled && authorKeys.length ? `network-articles:${windows.freshSince}:${authorsKey}` : null,
     enabled && authorKeys.length ? [articlesFilter] : null,
-    async () => {
-      // Constrain the FETCH by recency — sorting newest-first over a stale set
-      // still yields stale content, which is exactly how 18-month-old posts got
-      // through. Widen once (not forever) if the fresh window comes back thin,
-      // so smaller networks still see something without resurfacing ancient posts.
-      // Up to 400 authors. Sent as one filter to a fixed relay set this was the
-      // worst case in the app: every relay received all 400 names and answered
-      // for the few it carried. Routed, each connection is asked only about its
-      // own authors — and the authors nobody indexed are actually reachable.
-      const fresh = await fetchEventsByAuthors(
+    // Constrain the FETCH by recency — sorting newest-first over a stale set still
+    // yields stale content, which is exactly how 18-month-old posts got through. Both
+    // windows in one ask, newest first: the older pieces are only shown when the fresh
+    // window comes back thin (below), and a second ask for them cost a small network
+    // another round trip to every relay.
+    // Up to 400 authors. Sent as one filter to a fixed relay set this was the
+    // worst case in the app: every relay received all 400 names and answered
+    // for the few it carried. Routed, each connection is asked only about its
+    // own authors — and the authors nobody indexed are actually reachable.
+    () =>
+      fetchEventsByAuthors(
         authorKeys,
-        { kinds: ARTICLE_KINDS, since: windows.freshSince, limit: 200 },
+        { kinds: ARTICLE_KINDS, since: windows.widerSince, limit: ASK_LIMIT },
         { fallback: CONTENT_RELAYS },
-      );
-      // Counted by what will show: a book's parts arrive with it and are dropped below.
-      if (fresh.filter(qualifies).length >= 8) return fresh;
-      // UNION, not replace: the widened items merely join the pool and the
-      // fresh tier keeps them below anything current.
-      const wider = await fetchEventsByAuthors(
-        authorKeys,
-        { kinds: ARTICLE_KINDS, since: windows.widerSince, limit: 200 },
-        { fallback: CONTENT_RELAYS },
-      );
-      return [...fresh, ...wider];
-    },
+      ),
   );
 
   const articles = useMemo<NetworkArticle[]>(() => {
@@ -273,6 +322,7 @@ export function useNetworkArticles(observer: string, opts?: { enabled?: boolean;
     // Long-form is addressable: the same article re-published keeps its `d` tag,
     // so collapse to the newest per (author, d) or duplicates stack up.
     const newest = new Map<string, NostrEvent>();
+    const fresh = (e: NostrEvent) => (e.created_at ?? 0) >= freshSince;
     for (const e of events) {
       if (!qualifies(e)) continue;
       const key = `${e.pubkey}:${tagVal(e, "d") ?? e.id}`;
@@ -286,11 +336,13 @@ export function useNetworkArticles(observer: string, opts?: { enabled?: boolean;
     // event whose author fell out of the pool must be dropped before it's scored.
     const perAuthor = new Map<string, number>();
     const out: NetworkArticle[] = [];
-    const ranked = Array.from(newest.values())
-      .flatMap((event) => {
-        const author = byPubkey.get(event.pubkey);
-        return author ? [{ event, author, rank: rankArticle(event, author, nowSec, freshSince) }] : [];
-      })
+    const vouched = Array.from(newest.values()).flatMap((event) => {
+      const author = myFollows.has(event.pubkey) ? undefined : byPubkey.get(event.pubkey);
+      return author ? [{ event, author, rank: rankArticle(event, author, nowSec, freshSince) }] : [];
+    });
+    const enough = vouched.filter((a) => fresh(a.event)).length >= FRESH_ENOUGH;
+    const ranked = vouched
+      .filter((a) => !enough || fresh(a.event))
       .sort((a, b) => (sort === "new" ? (b.event.created_at ?? 0) - (a.event.created_at ?? 0) : b.rank - a.rank));
     for (const { event, author } of ranked) {
       const used = perAuthor.get(event.pubkey) ?? 0;
@@ -299,7 +351,7 @@ export function useNetworkArticles(observer: string, opts?: { enabled?: boolean;
       out.push({ event, author });
     }
     return out;
-  }, [articlesQuery.events, windows, byPubkey, sort]);
+  }, [articlesQuery.events, windows, byPubkey, myFollows, sort]);
 
   return {
     articles,
@@ -308,9 +360,10 @@ export function useNetworkArticles(observer: string, opts?: { enabled?: boolean;
     // lists still arriving are still loading: `lists.loading` goes false at the
     // first one in hand, and a surface holding its place on this would let go
     // seconds before the articles land.
+    // An author list held from before is no wait at all.
     isLoading:
-      mine.loading ||
-      (enabled && sample.length > 0 && !lists.settled) ||
+      (mine.loading && !authorKeys.length) ||
+      (enabled && sample.length > 0 && !heldIsFresh && !lists.settled && !authorKeys.length) ||
       (authorKeys.length > 0 && articlesQuery.loading),
     isError: false,
     hasAuthors: authorKeys.length > 0,

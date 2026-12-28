@@ -6,14 +6,14 @@
  * Assistant's own Map, designates no one: it says what its author publishes,
  * and the page shows that, with no activation's mark.
  */
-import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { ArrowRight } from "lucide-react";
 import { BrainLogo } from "@/components/BrainLogo";
 import { Chip } from "@/components/ui/chip";
 import { nip19 } from "nostr-tools";
+import { useAskedAnswer } from "@/hooks/useAskedAnswer";
 import { CANONICAL_SPECS, describeDesignation } from "@/lib/nip85Declaration";
-import { fetchAssertionFootprint, type AssertionFootprint } from "@/services/assertionFootprint";
+import { fetchAssertionFootprint } from "@/services/assertionFootprint";
 import { relativeTime } from "@/lib/relativeTime";
 
 type DesignationEvent = { kind: number; pubkey: string; tags: string[][]; content: string; created_at: number };
@@ -31,20 +31,9 @@ export function DesignationHero({ event }: { event: DesignationEvent }) {
   // What the first provider is doing on its relay — the designation's payoff,
   // and for a self-Map the events that back its word (§ 9.2 "Spot-check").
   const lead = d.providers[0];
-  const [footprint, setFootprint] = useState<AssertionFootprint | null>(null);
-  useEffect(() => {
-    setFootprint(null);
-    if (!lead?.relay) return;
-    let alive = true;
-    void fetchAssertionFootprint(lead.pubkey, lead.relay)
-      .then((f) => {
-        if (alive) setFootprint(f);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [lead?.pubkey, lead?.relay]);
+  const footprint = useAskedAnswer(lead?.relay ? `assertion-footprint:${lead.pubkey}:${lead.relay}` : null, () =>
+    fetchAssertionFootprint(lead.pubkey, lead.relay),
+  );
 
   return (
     <div data-testid="designation-hero">

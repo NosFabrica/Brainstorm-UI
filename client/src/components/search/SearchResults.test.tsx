@@ -5,6 +5,7 @@
  * and per-kind result rendering. The seam (services/search) is mocked — its
  * own suite covers the wire; these tests cover what a searcher sees.
  */
+import { AssistantContext, type Assistant } from "@/hooks/useAssistant";
 import { nip19 } from "nostr-tools";
 import { setTechnicalView } from "@/lib/technicalView";
 // The technical view is a signed-in reader's — the device row the accounts module keeps says so here.
@@ -13,7 +14,7 @@ import { scopedSearchHref } from "@/lib/searchSyntax";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { NostrEvent } from "nostr-tools";
-import type { RepoCounts, SearchSnapshot } from "@/services/search";
+import type { RepoCounts, SearchHit, SearchSnapshot } from "@/services/search";
 import type { ServerStatus } from "@/lib/serverStatus";
 import type { RibbonList } from "@/hooks/useListRibbon";
 
@@ -57,6 +58,19 @@ let allStreams: { query: string; params: { tab?: string; limit?: number }; cb: (
 const mainStreamCalls = () =>
   streamMock.mock.calls.filter(([q, p]) => !isPanelProbe(String(q), p as { tab?: string; limit?: number }));
 
+// A tab's search started ahead: handed over by the test when it has one.
+const ahead = vi.hoisted(() => ({ take: null as null | ((cb: (s: never) => void) => void) }));
+vi.mock("@/services/search/ahead", async (orig) => {
+  const actual = await orig<typeof import("@/services/search/ahead")>();
+  return {
+    ...actual,
+    takeAhead: (key: string, cb: (s: never) => void) => {
+      if (!ahead.take) return actual.takeAhead(key, cb as never);
+      ahead.take(cb);
+      return Object.assign(() => {}, { more: () => {} });
+    },
+  };
+});
 vi.mock("@/services/search", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/services/search")>();
   return {
@@ -422,6 +436,21 @@ const setUrlTab = (t: string | null) => window.history.replaceState({}, "", t ? 
 
 describe("SearchResults", () => {
   // The team: Brainstorm is praised for being clean and the new search is
+  it("tells the chat opened over it the search and its tab, and nothing where there is no search", () => {
+    setUrlTab("people");
+    const setOnScreen = vi.fn();
+    const chat = { setOnScreen } as unknown as Assistant;
+    const over = (query: string) => (
+      <AssistantContext.Provider value={chat}>
+        <SearchResults query={query} pov="nosfabrica" />
+      </AssistantContext.Provider>
+    );
+    const { rerender } = render(over("night trams"));
+    expect(setOnScreen).toHaveBeenLastCalledWith({ kind: "search", query: "night trams", tab: "people" });
+    rerender(over(""));
+    expect(setOnScreen).toHaveBeenLastCalledWith(null);
+  });
+
   // "all very busy" — the blue ring around every profile "is just more
   // information that doesn't need to be there", and Verified badges say
   // nothing "if all of them are verified". So search wears no rings, and
@@ -567,7 +596,7 @@ describe("SearchResults", () => {
 
     // All is every kind the relay answered — nothing is junk there. Each is one row shape,
     // its kind said by a pill, the whole row a link to the kind's own page.
-    it("keeps every kind, each as one row with its kind's pill and no buttons", async () => {
+    it("keeps every kind, each as one row with its kind's pill and no button but its …", async () => {
       setUrlTab("all");
       render(<SearchResults query="cashmere" pov="nosfabrica" />);
       const seller = "9".repeat(64);
@@ -602,10 +631,12 @@ describe("SearchResults", () => {
       const art = screen.getByTestId("all-row-a1");
       expect(within(art).getByTestId("all-row-kind")).toHaveTextContent("Article");
       expect(art).toHaveTextContent("Why goats matter.");
-      // The row is the link — to the article's own page; nothing inside it is a button.
+      // The row is the link — to the article's own page; nothing inside it is a button: its … is beside it.
       expect(art.tagName).toBe("A");
       expect(art.getAttribute("href")).toMatch(/^\/e\/naddr1/);
-      expect(within(results).queryAllByRole("button")).toHaveLength(0);
+      expect(within(art).queryAllByRole("button")).toHaveLength(0);
+      expect(within(results).getAllByRole("button", { name: "More actions" })).toHaveLength(4);
+      expect(within(results).getAllByRole("button")).toHaveLength(4);
     });
 
     // All is the relay's answer, one list: no knowledge panel, so none of its probes
@@ -4871,6 +4902,155 @@ describe("coming back to a search", () => {
     jump.mockRestore();
     Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
   });
+
+  const row = (id: string) => ({
+    event: ev(id, 1, "a".repeat(64), `text ${id}`),
+    author: author("a".repeat(64), "alice"),
+    rank: null,
+  });
+  const streamOf = (tab: string) =>
+    allStreams
+      .filter((c) => !isPanelProbe(c.query, c.params))
+      .filter((c) => c.params.tab === tab)
+      .at(-1)! as (typeof allStreams)[number] & { params: Record<string, unknown> };
+
+  it("asks only for what is new when the relay had finished under a minute ago, and in full when it hadn't", async () => {
+    setUrlTab("notes");
+    const first = render(<SearchResults query="whole" pov="nosfabrica" />);
+    emit({ hits: [row("w1")], eose: true });
+    await screen.findByText("text w1");
+    first.unmount();
+    const second = render(<SearchResults query="whole" pov="nosfabrica" />);
+    expect(streamOf("notes").params.seedIsAnswer).toBe(true);
+    second.unmount();
+
+    const cut = render(<SearchResults query="cut" pov="nosfabrica" />);
+    emit({ hits: [row("c1")], eose: false });
+    await screen.findByText("text c1");
+    cut.unmount();
+    render(<SearchResults query="cut" pov="nosfabrica" />);
+    expect(streamOf("notes").params.seedIsAnswer).toBeUndefined();
+    expect(streamOf("notes").params.seed).toHaveLength(1);
+  });
+
+  it("opens a tab from Top on what Top's section showed, as a guess the tab's own answer settles", async () => {
+    render(<SearchResults query="fromtop" pov="nosfabrica" />);
+    act(() => streamOf("notes").cb({ hits: [row("t1")], eose: true, timeMs: 1, error: null }));
+    await screen.findByText("text t1");
+    fireEvent.click(screen.getByTestId("search-tab-notes"));
+    expect(await screen.findByText("text t1")).toBeInTheDocument();
+    expect(streamOf("notes").params).toMatchObject({ provisionalSeed: true });
+    expect(streamOf("notes").params.seed).toHaveLength(1);
+  });
+
+  const answer = (tab: string, hits: SearchHit[], eose = true) =>
+    act(() => streamOf(tab).cb({ hits, eose, timeMs: 1, error: null }));
+  const TOP = ["people", "notes", "articles", "events", "live", "media", "music", "shop"];
+
+  it("keeps Top's rows while a search started ahead has fewer, and takes it at its end", async () => {
+    render(<SearchResults query="hovered" pov="nosfabrica" />);
+    answer("notes", [row("k1"), row("k2")]);
+    await screen.findByText("text k1");
+    let say!: (s: never) => void;
+    ahead.take = (cb) => (say = cb);
+    try {
+      fireEvent.click(screen.getByTestId("search-tab-notes"));
+      const came = (hits: SearchHit[], eose: boolean) =>
+        act(() => say({ hits, eose, timeMs: 1, error: null } as never));
+      came([row("k3")], false);
+      expect(screen.getByText("text k1")).toBeInTheDocument();
+      expect(screen.queryByText("text k3")).toBeNull();
+      came([row("k3")], true);
+      expect(await screen.findByText("text k3")).toBeInTheDocument();
+      expect(screen.queryByText("text k1")).toBeNull();
+    } finally {
+      ahead.take = null;
+    }
+  });
+
+  it("does not remember Top's rows as a tab's own results when the tab never answered", async () => {
+    render(<SearchResults query="leftearly" pov="nosfabrica" />);
+    answer("notes", [row("g1")]);
+    fireEvent.click(await screen.findByTestId("search-tab-notes"));
+    expect(streamOf("notes").params.provisionalSeed).toBe(true);
+    cleanup();
+    render(<SearchResults query="leftearly" pov="nosfabrica" />);
+    expect(streamOf("notes").params.seed ?? []).toHaveLength(streamOf("notes").params.provisionalSeed ? 1 : 0);
+  });
+
+  it("does not restart Top's sections when a minute passes on the page", async () => {
+    const now = vi.spyOn(Date, "now");
+    try {
+      const start = 1_800_000_000_000;
+      now.mockReturnValue(start);
+      const first = render(<SearchResults query="minute" pov="nosfabrica" />);
+      for (const tab of TOP) answer(tab, tab === "notes" ? [row("m1")] : []);
+      first.unmount();
+      now.mockReturnValue(start + 30_000);
+      const back = render(<SearchResults query="minute" pov="nosfabrica" />);
+      expect(streamOf("notes").params.since).toBeDefined();
+      const asked = allStreams.length;
+      now.mockReturnValue(start + 61_000);
+      back.rerender(<SearchResults query="minute" pov="nosfabrica" onQueryRewrite={() => {}} />);
+      expect(allStreams.slice(asked).filter((c) => c.params.tab === "notes")).toHaveLength(0);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("does not take one perspective's finished answer for another's", async () => {
+    const me = "c".repeat(64);
+    const page = render(<SearchResults query="twoviews" pov="nosfabrica" />);
+    for (const tab of TOP) answer(tab, tab === "notes" ? [row("v1")] : []);
+    page.rerender(<SearchResults query="twoviews" pov="mywot" userPubkey={me} />);
+    answer("notes", [row("v2")], false);
+    page.unmount();
+    render(<SearchResults query="twoviews" pov="mywot" userPubkey={me} />);
+    expect(streamOf("notes").params.seed).toHaveLength(1);
+    expect(streamOf("notes").params.since).toBeUndefined();
+  });
+
+  it("names each search's own person as the words and the perspective change", async () => {
+    const me = "c".repeat(64);
+    const found = (name: string, key: string) =>
+      answer("people", [
+        { event: person(`${name}-ev`, key.repeat(64), name), author: author(key.repeat(64), name), rank: null },
+      ]);
+    const shows = async (name: string) =>
+      vi.waitFor(() => expect(screen.getByTestId("search-knowledge-panel")).toHaveTextContent(name));
+    const page = render(<SearchResults query="jack" pov="nosfabrica" />);
+    found("jack", "1");
+    await shows("jack");
+    const steps = [
+      ["vitor pamplona", "2", "nosfabrica"],
+      ["fiatjaf", "3", "nosfabrica"],
+      ["fiatjaf", "3", "mywot"],
+      ["fiatjaf", "3", "nosfabrica"],
+    ] as const;
+    for (const [name, key, pov] of steps) {
+      page.rerender(<SearchResults query={name} pov={pov} userPubkey={pov === "mywot" ? me : undefined} />);
+      found(name, key);
+      await shows(name);
+    }
+    // Other words, and straight back before they were answered.
+    page.rerender(<SearchResults query="jack" pov="nosfabrica" />);
+    page.rerender(<SearchResults query="fiatjaf" pov="nosfabrica" />);
+    found("fiatjaf", "3");
+    await shows("fiatjaf");
+  });
+
+  it("starts a tab's search when it is pressed, and opens the tab on it without asking again", async () => {
+    render(<SearchResults query="pressed" pov="nosfabrica" />);
+    const button = screen.getByTestId("search-tab-notes");
+    fireEvent.pointerDown(button);
+    const started = streamOf("notes");
+    expect(started.params.beside).toBe(true);
+    const asked = allStreams.length;
+    fireEvent.click(button);
+    expect(allStreams.slice(asked).filter((c) => c.params.tab === "notes")).toHaveLength(0);
+    act(() => started.cb({ hits: [row("p1")], eose: true, timeMs: 1, error: null }));
+    expect(await screen.findByText("text p1")).toBeInTheDocument();
+  });
 });
 
 // The search relay is down: the results area says so — the box, the tabs
@@ -4894,6 +5074,29 @@ describe("when the search relay is down", () => {
     setUrlTab("");
     render(<SearchResults query="nostr" pov="nosfabrica" />);
     expect(screen.getByTestId("sorry-search")).toBeInTheDocument();
+  });
+
+  it("a search the server couldn't run is the sorry state too, not the server's own words; what had already come stays", async () => {
+    setUrlTab("notes");
+    render(<SearchResults query="nostr" pov="nosfabrica" />);
+    const stream = allStreams.find((c) => !isPanelProbe(c.query, c.params))!;
+    const down = { eose: false, timeMs: null, error: "Search is running behind.", down: true };
+    act(() => stream.cb({ hits: [], ...down }));
+    expect(screen.getByTestId("sorry-search")).toBeInTheDocument();
+    expect(screen.queryByTestId("search-error")).toBeNull();
+    fireEvent.click(screen.getByTestId("sorry-retry"));
+    expect(retryNowMock).toHaveBeenCalledWith("search");
+
+    retryNowMock.mockClear();
+    const note = ev("kept", 1, "a".repeat(64), "still worth reading", []);
+    act(() => stream.cb({ hits: [{ event: note, author: null, rank: null }], ...down }));
+    expect(await screen.findByText("still worth reading")).toBeInTheDocument();
+    expect(screen.queryByTestId("sorry-search")).toBeNull();
+    expect(screen.getByTestId("search-behind")).toHaveTextContent(
+      "Search is running behind, so this may not be all of it.",
+    );
+    fireEvent.click(within(screen.getByTestId("search-behind")).getByRole("button", { name: "Try again" }));
+    expect(retryNowMock).toHaveBeenCalledWith("search");
   });
 
   it("a recovery restarts the search", async () => {

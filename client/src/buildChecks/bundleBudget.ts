@@ -15,10 +15,10 @@ export interface BudgetFile extends BuiltFile {
  * The most the entry chunk may weigh, gzipped. It is what every visitor
  * downloads and runs before the first paint; the vendor chunks beside it are
  * fetched in parallel and change far less often. Set just above its size when
- * the vendor chunks were split out (2026-11-26); raise it on purpose, not to
- * make a build pass.
+ * the profile's cards moved out (2026-12-22); raise it on purpose, not to make a
+ * build pass.
  */
-export const ENTRY_BUDGET_GZ = 400 * 1024;
+export const ENTRY_BUDGET_GZ = 340 * 1024;
 
 /**
  * Modules only a lazily loaded page needs, which must stay out of the chunks
@@ -27,11 +27,19 @@ export const ENTRY_BUDGET_GZ = 400 * 1024;
  * rode in on the `services/api` barrel and cost every visitor ~2 KB gzipped for
  * a page few of them open (docs/adr/0012). Import them from their own module,
  * never through a barrel the entry holds.
+ * The Assistant's lookups (places, books, GitHub) came with the line on a list's page
+ * that opens it, ~7 KB gzipped (components/items/listAddOn).
+ * The cards under a profile were the entry's own until 2026-12-22, a sixth of it (components/share/lazyProfileCards).
+ * So were its tags and the code that reads them, until 2026-12-24 (components/share/lazyProfileTags).
  */
 export const LAZY_ONLY: readonly RegExp[] = [
   /\/client\/src\/services\/api\/oauth\.ts$/,
   /\/client\/src\/services\/api\/aiUsage\.ts$/,
   /\/client\/src\/lib\/oauthConsent\.ts$/,
+  /\/client\/src\/components\/items\/assistant\/lists\//,
+  /\/client\/src\/components\/share\/(ShareNoteCard|EmbeddedNoteCard|EmbeddedArticleCard|EmbeddedTrackCard|SellingBlock)\.tsx$/,
+  /\/client\/src\/services\/tags\/(catalogue|noteTags|profileTags|tagDetail|writing)\.ts$/,
+  /\/client\/src\/hooks\/useTags\.ts$/,
 ];
 
 /** A chunk and every chunk it statically imports, the chunk first. */

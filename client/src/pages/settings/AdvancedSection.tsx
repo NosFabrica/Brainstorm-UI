@@ -43,7 +43,7 @@ export function AdvancedSection({
               Advanced
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="text-advanced-subtitle">
-              Service provider &amp; trust recalculation — most people never need these.
+              Service provider &amp; trust recalculation. Most people never need these.
             </p>
           </div>
         </div>

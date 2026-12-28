@@ -5,18 +5,18 @@
  * calls, so a provider that caches a prefix reads them once. A plan that doesn't come back
  * leaves today's one pass.
  *
- * Matched to Amethyst's `commons/.../frontpage/FrontPagePlan.kt`.
+ * Matched to Amethyst's `commons/.../frontpage/FrontPagePlan.kt`, apart from some of the wording
+ * of `PLAN_INSTRUCTION`.
  */
 import type { NostrEvent } from "nostr-tools";
-import { corpusEvents, type Corpus } from "./corpus";
+import { corpusEvents, madeAt, type Corpus } from "./corpus";
 import { shortNpub } from "./desks";
 import { EditionClock } from "./edition";
 import houseCss from "./house.css?raw";
 
 /**
- * The house stylesheet as the app carries it. The leading newline matches Amethyst's
- * `HOUSE_CSS` byte for byte, so the system prompt and the inserted `<style>` are the same
- * text in both apps.
+ * The house stylesheet as the app carries it. The leading newline is there because
+ * Amethyst's `HOUSE_CSS` has one. The two sheets were the same and no longer are.
  */
 export const HOUSE_CSS = `\n${houseCss}`;
 
@@ -26,7 +26,7 @@ const LAYOUTS_MARKER = "LAYOUTS THE MARKUP CAN USE";
  * The house stylesheet as the writer reads it in its prompt: every rule, and the list of layouts
  * it can use, without the notes kept for the people who edit it. Every byte of the prompt is paid
  * for on every print, by the reader's own key; the notes are about a third of the sheet.
- * Amethyst's `houseCssForWriter`, line for line, so the two apps send the same prompt.
+ * Ported line for line from Amethyst's `houseCssForWriter`.
  */
 export function houseCssForWriter(css: string): string {
   return css
@@ -194,13 +194,13 @@ export function parsePlan(text: string): EditionPlan | null {
 /** The planning instruction, after the digest: the reply is JSON only. */
 export const PLAN_INSTRUCTION = `Before you write today's front page, plan it. Answer with one JSON object and nothing else: no fence, no words around it.
 
-{"lead": {"ids": ["<64-hex event id>"], "angle": "one sentence: the story, and why it leads"},
- "stories": [{"ids": ["<64-hex event id>"], "angle": "one sentence"}],
+{"lead": {"ids": ["<64-hex event id>"], "angle": "one sentence: what happened, and who did it or said it"},
+ "stories": [{"ids": ["<64-hex event id>"], "angle": "one sentence: what happened, and who did it or said it"}],
  "full": ["<64-hex event id>"],
  "art": ["art-3"],
  "motto": "the paper's motto for today"}
 
-- "ids" are the event ids, from the digest, of the posts a story is built from.
+- "ids" are the event ids, from the digest, of the posts a story is built from: one event, or one conversation. Two posts that only share a subject are two stories. A standing column may list many short, separate items.
 - "stories" are the rest of the page, in the order they run, the standing columns included.
 - "full" is up to 40 posts you want to read in full before you write: the long reads you will report on, the posts behind the lead, the notes you mean to quote. Long-form first. The next message gives you their complete text and every tag.
 - "art" is the pictures you mean to use, by their shortlist ids.
@@ -252,7 +252,7 @@ export function fullBlock(
   for (const event of ordered) {
     const author = corpus.profiles[event.pubkey]?.name ?? shortNpub(event.pubkey);
     const entry =
-      `## [${event.id}] kind ${event.kind} · ${neutralized(author)} · ${clock.stamp(event.created_at)}\n` +
+      `## [${event.id}] kind ${event.kind} · ${neutralized(author)} · ${madeAt(event, clock)}\n` +
       `tags:\n${neutralized(tagsJson(event))}\n` +
       `text:\n${neutralized(event.content ?? "")}\n\n`;
     if (entries.length + entry.length > cap) {
@@ -276,9 +276,10 @@ export function fullBlock(
 
 /**
  * Pass 2's last message part: the posts in full, the plan as guidance, the instruction. With
- * no plan (pass 1 failed) it is the instruction alone: today's single pass.
+ * no plan (pass 1 failed) it is the instruction alone: today's single pass. `losses` says how to
+ * tell the posts about a loss (./losses), when there are any.
  */
-export function writeMessage(plan: EditionPlan | null, full: FullBlock | null): string {
+export function writeMessage(plan: EditionPlan | null, full: FullBlock | null, losses = ""): string {
   const parts: string[] = [];
   if (full) parts.push(full.text);
   if (plan) {
@@ -288,6 +289,7 @@ export function writeMessage(plan: EditionPlan | null, full: FullBlock | null): 
         planJson({ ...plan, full: full?.ids ?? [] }),
     );
   }
+  if (losses) parts.push(losses);
   parts.push(WRITE_INSTRUCTION);
   return parts.join("\n\n");
 }

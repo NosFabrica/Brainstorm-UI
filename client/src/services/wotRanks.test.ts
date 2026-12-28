@@ -38,7 +38,7 @@ describe("readAuthorRanks", () => {
     fetchMock.mockResolvedValue([assertion(AVI, 57)]);
     expect(await readAuthorRanks(HOUSE_SOURCE, [AVI, BOT, AVI, ""])).toEqual([assertion(AVI, 57)]);
     expect(fetchMock).toHaveBeenCalledWith(
-      { kinds: [30382], authors: [HOUSE_TA], "#d": [AVI, BOT] },
+      { kinds: [30382], authors: [HOUSE_TA], "#d": [AVI, BOT], limit: 2 },
       ["wss://house.example"],
       8000,
     );

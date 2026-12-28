@@ -39,10 +39,10 @@ export function DutiesView({
     <div data-testid="view-duties">
       <div className="space-y-2 px-5 py-4">
         <p className="text-sm text-slate-600 dark:text-slate-300">
-          Every duty on your Treasure Map, from the most generic (a whole kind of Score or List) to the most granular
-          (one exact Score, List or Concept). Within a duty, the first Assistant listed is preferred; the rest are
-          alternates. The duties your Brainstorm Assistant offers by default are listed too, unassigned where your Map
-          gives them to no one.
+          These are the duties on your Treasure Map, broadest first. Some cover a whole kind of Score or List, and
+          others just one Score, List or Concept. If a duty has more than one Assistant, the first is preferred and the
+          rest are alternates. You&rsquo;ll also see the duties your Brainstorm Assistant offers by default, even if
+          your Map hasn&rsquo;t given them to anyone.
         </p>
         {mapStatus === "none" && (
           <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -174,7 +174,7 @@ function DutyRow({
       {open && !preferred && (
         <div id={panelId} className="space-y-3 px-5 pb-5 sm:pl-14">
           <p className="text-sm text-slate-700 dark:text-slate-300">
-            No entry on your Treasure Map gives this duty to an Assistant, so clients won’t ask anyone for it.
+            You haven’t given this duty to an Assistant on your Treasure Map, so clients won’t ask anyone for it.
             {duty.offeredBy && ` ${nameOf(duty.offeredBy)} offers it by default.`}
           </p>
           <Link href={TREASURE_MAP_PATH} className="inline-block text-sm font-medium text-brand-deep hover:underline">

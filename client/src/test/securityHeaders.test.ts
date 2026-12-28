@@ -191,7 +191,8 @@ describe("nginx.conf's security headers", () => {
 
   it("are repeated in every location that adds a header of its own, which inherits none", () => {
     const bare = locations().filter(({ body }) => /\badd_header\b/.test(body) && !body.includes(INCLUDE));
-    expect(bare.map((l) => l.header)).toEqual([]);
+    // All but the page a screen's program runs in, which has a stricter set of its own (screenFrame.test.ts).
+    expect(bare.map((l) => l.header.trim())).toEqual(["location = /screen-frame.html {"]);
   });
 
   it("are not doubled where a location already said one", () => {

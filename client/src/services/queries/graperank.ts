@@ -17,11 +17,19 @@ import { apiClient } from "@/services/api";
 import { runOf } from "@/lib/graperankRun";
 import { accountKey } from "@/lib/accountStorage";
 import { HISTORY_BASE, INFLUENCE_BASE, OVERVIEW_BASE, STATS_BASE } from "@/services/queries/userReads";
+import { refreshReaderScores } from "@/services/readerScores";
 
 export const GRAPERANK_RESULT_KEY = ["/user/graperankResult"] as const;
 
 /** How often the pill asks while a run is in flight. */
 export const IN_FLIGHT_POLL_MS = 15_000;
+/**
+ * …and once it is calculated, while its scores are written and published: those take
+ * seconds, and each finishing opens something the reader is waiting for.
+ */
+export const LATE_STAGE_POLL_MS = 3_000;
+/** How long after the server last touched the run it is asked that often: a stuck stage goes back to 15 s. */
+const LATE_STAGE_WINDOW_MS = 10 * 60_000;
 /** …and while a run was asked for but the server has no record of it yet. */
 export const AWAITING_RUN_POLL_MS = 20_000;
 /** How long a trigger keeps that second poll going before giving up on it. */
@@ -58,21 +66,26 @@ export function runSettled(run: Run): boolean {
 }
 
 /** The server's naive-UTC timestamps, as ours. */
-function serverMs(value: unknown): number | null {
+export function serverMs(value: unknown): number | null {
   if (typeof value !== "string" || !value) return null;
   const ms = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(value) ? value : `${value}Z`);
   return Number.isFinite(ms) ? ms : null;
 }
 
 /**
- * The poll interval for the pill: in flight → every 15 s; asked for and not
+ * The poll interval for the pill: calculating → every 15 s; calculated, with its
+ * scores still being written or published → every 3 s; asked for and not
  * seen yet → every 20 s for up to half an hour; otherwise nothing. No run and
  * no trigger is the common case — a reader who never calculated — and asks
  * nothing at all.
  */
 export function grapeRankPollMs(data: unknown, triggeredAt: number, now: number = Date.now()): number | false {
   const run = runOf<Run>(data);
-  if (run && !runSettled(run)) return IN_FLIGHT_POLL_MS;
+  if (run && !runSettled(run)) {
+    const touched = serverMs(run.updated_at) ?? serverMs(run.created_at);
+    const lately = touched !== null && Math.abs(now - touched) < LATE_STAGE_WINDOW_MS;
+    return isDone(run.status) && lately ? LATE_STAGE_POLL_MS : IN_FLIGHT_POLL_MS;
+  }
   if (!triggeredAt || now - triggeredAt >= TRIGGER_WINDOW_MS) return false;
   if (run) {
     const at = serverMs(run.updated_at) ?? serverMs(run.created_at);
@@ -109,7 +122,8 @@ export function settledAfterTrigger(data: unknown, triggeredAt: number, now: num
 /**
  * A calculation just finished: what it changed is the reader's own standing —
  * their overview, influence and stats (both perspectives), their history ("last
- * calculated") and their network's alerts. Other people's cached reads did not
+ * calculated") and their network's alerts, and how their
+ * notifications are sorted. Other people's cached reads did not
  * move, and invalidating every `/user/overview` used to refetch each one a
  * page had open.
  */
@@ -117,4 +131,5 @@ export function invalidateOwnScoreReads(queryClient: QueryClient, pubkey: string
   for (const base of [OVERVIEW_BASE, INFLUENCE_BASE, STATS_BASE, HISTORY_BASE, "/networkAlerts"]) {
     void queryClient.invalidateQueries({ queryKey: [base, pubkey] });
   }
+  refreshReaderScores();
 }

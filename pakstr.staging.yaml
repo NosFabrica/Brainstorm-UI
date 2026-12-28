@@ -32,6 +32,5 @@ build:
   out: ./build/brainstorm-staging.apk # OPTIONAL. Default ./build/<appId>.apk
   builder: docker # Only "docker" is specified.
 
-
 # runtime:
 #   apiBase: https://api.example.com  # OPTIONAL. Enables the packaged /api/* proxy.

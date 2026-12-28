@@ -27,6 +27,10 @@ const SLUG = "this-label-was-never-created-by-anyone";
 
 const relay = vi.hoisted(() => ({ handler: vi.fn() }));
 
+// Reads that must be answered go through the same fake relay (services/tags/answered).
+vi.mock("@/services/tags/answered", async () => ({
+  fetchAnswered: (await import("@/services/nostr")).fetchEventsByFilter,
+}));
 vi.mock("@/services/nostr", () => ({
   fetchEventsByFilter: (filter: Record<string, unknown>) => relay.handler(filter),
   fetchProfileMap: async () => new Map(),

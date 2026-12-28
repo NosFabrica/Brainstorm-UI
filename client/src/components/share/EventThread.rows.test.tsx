@@ -17,12 +17,17 @@ vi.mock("@/hooks/useActivePerspective", () => ({ useActivePerspective: () => ["h
 vi.mock("@/hooks/useLiveProfile", () => ({ useLiveProfiles: () => PROFILES }));
 vi.mock("@/hooks/useStoreEvents", () => ({
   useStoreEvents: (key: string | null) =>
-    key?.startsWith("thread-replies") ? { events: thread.events, loading: false } : { events: [], loading: false },
+    key?.startsWith("thread-replies")
+      ? { events: thread.events, loading: false, settled: true }
+      : { events: [], loading: false },
 }));
 vi.mock("@/services/trustAnchor", () => ({ triggerScoringAndAnchor: vi.fn() }));
-vi.mock("@/services/trustSignals", () => ({
-  lookupTrustSignals: async (pk: string) => ({ influence: pk.startsWith("a") ? 0.9 : 0.4 }),
-}));
+vi.mock("@/services/api", async (original) => {
+  const api = await original<typeof import("@/services/api")>();
+  const getTrustSignals = async (people: string[]) =>
+    new Map(people.map((pk) => [pk, { influence: pk.startsWith("a") ? 0.9 : 0.4, flagged: false }]));
+  return { ...api, apiClient: { ...api.apiClient, getTrustSignals } };
+});
 vi.mock("@/components/share/EmbeddedNoteCard", () => ({
   EmbeddedNoteCard: ({ event, trustScore01 }: { event: { id: string }; trustScore01?: number | null }) => {
     thread.renders.set(event.id, (thread.renders.get(event.id) ?? 0) + 1);

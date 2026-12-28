@@ -166,21 +166,21 @@ describe("dutiesSummary", () => {
  */
 describe("sidekickLine", () => {
   it("names what this site's Assistant publishes", () => {
-    expect(sidekickLine(["scores"])).toBe("Your sidekick is publishing your scores.");
-    expect(sidekickLine(["lists", "concepts"])).toBe("Your sidekick is publishing your lists and concepts.");
+    expect(sidekickLine(["scores"])).toBe("Your Assistant is publishing your scores.");
+    expect(sidekickLine(["lists", "concepts"])).toBe("Your Assistant is publishing your lists and concepts.");
     expect(sidekickLine(["scores", "lists", "concepts"])).toBe(
-      "Your sidekick is publishing your scores, lists and concepts.",
+      "Your Assistant is publishing your scores, lists and concepts.",
     );
   });
 
   it("says so when the Treasure Map gives it nothing here", () => {
     expect(sidekickLine([])).toBe(
-      "Your sidekick is set up, but your Treasure Map gives it nothing to publish here yet.",
+      "Your Assistant is set up, but your Treasure Map doesn't give it anything to publish here yet.",
     );
   });
 
   it("claims nothing before the Treasure Map is read", () => {
-    expect(sidekickLine(null)).toBe("Your sidekick is set up.");
+    expect(sidekickLine(null)).toBe("Your Assistant is set up.");
   });
 });
 

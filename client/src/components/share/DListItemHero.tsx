@@ -70,7 +70,7 @@ function HeroFor({ event, view, preview = false }: { event: ItemEvent; view: Ite
   if (view.pending)
     return (
       <p className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400" data-testid="dlist-item-hero">
-        <Loader2 className="h-4 w-4 animate-spin" /> Reading what this list says its items are…
+        <Loader2 className="h-4 w-4 animate-spin" /> Reading this list's definition…
       </p>
     );
 
@@ -191,7 +191,7 @@ function Defined({ event, view, preview }: { event: ItemEvent; view: ReadyItemVi
 
       {missing.length > 0 && (
         <Chip tone="warning" icon={TriangleAlert} size="sm" data-testid="dlist-item-missing">
-          Missing {missing.join(", ")} — the list requires {missing.length === 1 ? "it" : "them"}
+          Missing {missing.join(", ")} (the list requires {missing.length === 1 ? "it" : "them"})
         </Chip>
       )}
 
@@ -283,8 +283,7 @@ function Undefined({ event }: { event: ItemEvent }) {
   return (
     <div className="space-y-3" data-testid="dlist-item-hero" data-definition="missing">
       <p className="text-sm text-slate-500 dark:text-slate-400">
-        This is an item in a list whose definition couldn&rsquo;t be read, so its fields can&rsquo;t be shown as the
-        list means them. What it carries:
+        We couldn&rsquo;t read this list&rsquo;s definition, so here are the item&rsquo;s fields as they were published:
       </p>
       <dl className="divide-y divide-dashed divide-border rounded-xl border border-dashed border-border">
         {extras.map((x, i) => (

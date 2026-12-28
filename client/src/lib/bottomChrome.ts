@@ -78,6 +78,38 @@ export function watchCornerDock(told: () => void): () => void {
   return () => void dockWatchers.delete(told);
 }
 
+/**
+ * While something long is read, the phone's tab bar steps aside and gives its strip to the page
+ * (the Observer's paper). Like typing (MobileTabBar), it changes nothing in the ledger: the page
+ * is not reflowed. What stands on the tab bar and stays (the player) drops by `--bs-aside`.
+ * Returns the way back.
+ */
+let aside = 0;
+const asideWatchers = new Set<() => void>();
+const setAside = (by: number) => {
+  aside += by;
+  if (typeof document !== "undefined") {
+    if (aside > 0) document.documentElement.style.setProperty("--bs-aside", "var(--bs-chrome-tabbar, 0px)");
+    else document.documentElement.style.removeProperty("--bs-aside");
+  }
+  for (const told of [...asideWatchers]) told();
+};
+export function stepTabBarAside(): () => void {
+  setAside(1);
+  let back = false;
+  return () => {
+    if (back) return;
+    back = true;
+    setAside(-1);
+  };
+}
+export const tabBarAside = (): boolean => aside > 0;
+/** Told whenever the tab bar steps aside or returns (a `useSyncExternalStore` subscription); returns the release. */
+export function watchTabBarAside(told: () => void): () => void {
+  asideWatchers.add(told);
+  return () => void asideWatchers.delete(told);
+}
+
 /** The stack's total as registered — the same string the page is padded by. */
 export function bottomChromeTotal(): string {
   return parts.size === 0 ? "" : `calc(0px + ${[...parts.values()].join(" + ")})`;
@@ -92,6 +124,8 @@ export function __resetBottomChrome() {
   corner = null;
   dock = null;
   dockWatchers.clear();
+  asideWatchers.clear();
+  if (aside > 0) setAside(-aside);
   if (typeof document !== "undefined") document.documentElement.style.removeProperty("--bs-corner-chrome");
   publish();
 }

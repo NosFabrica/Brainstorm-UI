@@ -19,6 +19,11 @@ vi.mock("@/lib/relayRequest", () => ({
   requestNewestRaw: vi.fn(),
   requestOne: vi.fn(),
 }));
+const opened = vi.hoisted(() => ({
+  keepOpened: vi.fn<(events: NostrEvent[]) => void>(),
+  showOpened: vi.fn(() => new Promise<void>(() => {})),
+}));
+vi.mock("@/lib/openedCache", () => ({ ...opened, onlyOffDevice: () => false }));
 const heldMock = vi.fn<(kind: number, pubkey: string, identifier?: string) => NostrEvent | undefined>(() => undefined);
 vi.mock("@/lib/eventStore", () => ({
   // lib/eventStore's verified-deletion seam (useStoreEvents reads it): nothing deleted here.
@@ -50,6 +55,7 @@ vi.mock("@/lib/loaders", () => ({
   loadReplaceable: async () => undefined,
 }));
 
+import { dedupeRelays } from "@/lib/relayList";
 import { fetchAddressableEvents, fetchFromSearchRelayByFilters, querySearchRelay } from "./nostr";
 import { PROFILE_RELAYS, SEARCH_RELAY } from "@/lib/relays";
 
@@ -259,6 +265,21 @@ describe("fetchAddressableEvents for an event page", () => {
     const map = await fetchAddressableEvents([ptr], ptr.relays, 1000, { askSearch: false });
     expect(map.size).toBe(0);
     expect(searchReqMock).not.toHaveBeenCalled();
+  });
+
+  // The device's copy is for the page to show meanwhile (lib/openedCache): never waited for, never the answer.
+  it("shows the device's copy of what the store lacks, and keeps only what a relay sent", async () => {
+    requestAllMock.mockResolvedValue([isis()]);
+    await fetchAddressableEvents([ptr], ptr.relays, 1000, { askSearch: false });
+    expect(opened.showOpened).toHaveBeenLastCalledWith([`30818:${GITCITADEL}:isis`], dedupeRelays(ptr.relays));
+    expect(opened.keepOpened).toHaveBeenLastCalledWith([isis()]);
+
+    requestAllMock.mockResolvedValue([]);
+    heldMock.mockImplementation((kind) => (kind === 30818 ? isis() : undefined));
+    const map = await fetchAddressableEvents([ptr], ptr.relays, 1000, { askSearch: false });
+    expect(map.size).toBe(1);
+    expect(opened.showOpened).toHaveBeenLastCalledWith([], dedupeRelays(ptr.relays));
+    expect(opened.keepOpened).toHaveBeenLastCalledWith([]);
   });
 
   it("newest: a first copy is not enough — every relay is waited out", async () => {
