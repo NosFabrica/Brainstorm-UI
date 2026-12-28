@@ -61,11 +61,15 @@ export function sieve(nodes: ThreadNode[], passes: (event: MinimalEvent) => bool
   });
 }
 
-/** The first `most` as they are read, top to bottom. */
+/** The first `most` as they are read, top to bottom; one the filter hides takes no room. */
 export function firstOf(nodes: ThreadNode[], most: number): ThreadNode[] {
   let left = most;
   const take = (some: ThreadNode[]): ThreadNode[] =>
-    some.flatMap((node) => (left-- > 0 ? [{ ...node, replies: take(node.replies) }] : []));
+    some.flatMap((node) => {
+      if (left <= 0) return [];
+      if (!node.hidden) left--;
+      return [{ ...node, replies: take(node.replies) }];
+    });
   return take(nodes);
 }
 

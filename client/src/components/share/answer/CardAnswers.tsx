@@ -1,26 +1,26 @@
 /**
  * What was said to a post, unfolded under its card without leaving the page: somewhere to write, a
- * few answers (lib/firstAnswers: the most trusted people's first), and the way to all of them.
+ * few answers (lib/firstAnswers: the most trusted people's first), and the way to all of them. As on
+ * the post's page, people who aren't verified in the reader's Perspective are left out.
  * Each has its own icons; its own answers are on its page, so the card never grows a tree.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link } from "wouter";
 import { AnswerOnCard } from "@/components/share/answer/Answer";
 import { Face } from "@/components/share/answer/Face";
 import { EmbeddedNoteCard } from "@/components/share/EmbeddedNoteCard";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
-import { useAuthorScores } from "@/hooks/useAuthorScores";
+import { useCommenterScores } from "@/hooks/useCommenterScores";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { isReplyTo, saidCount } from "@/lib/answerWays";
 import { nameOf } from "@/lib/displayName";
 import { firstAnswers } from "@/lib/firstAnswers";
 import { collectRefs, type MinimalEvent } from "@/lib/noteRefs";
 import { eventPath } from "@/lib/shareId";
+import { DEFAULT_VERIFIED_LINE } from "@/services/trustThreshold";
 
 /** Answers shown under a card, at most. */
 const ROOM = 3;
-/** How long the order waits for whom people trust: past it, whoever answered first is first. */
-const ORDER_MS = 1200;
 
 export default function CardAnswers({
   event,
@@ -34,19 +34,20 @@ export default function CardAnswers({
 }) {
   const me = useActiveAccountDisplay();
   const authors = useMemo(() => [...new Set(answers.map((a) => a.pubkey))], [answers]);
-  const trustOf = useAuthorScores(authors, { now: true });
-  const [waited, setWaited] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setWaited(true), ORDER_MS);
-    return () => clearTimeout(timer);
-  }, []);
-  // Not drawn in one order and then another: a reader would lose their place.
-  const ordered = waited || authors.every((pk) => trustOf(pk) !== undefined);
-  const shown = useMemo(
-    // One's own is what they look for first.
-    () => (ordered ? firstAnswers(event, answers, (pk) => (pk === me?.pubkey ? 2 : trustOf(pk)), ROOM) : []),
-    [ordered, event, answers, me?.pubkey, trustOf],
+  const { scoreOf: trustOf, standing } = useCommenterScores(authors, { now: true });
+  // Not drawn in one order and then another, or before it is known who is verified: a reader would lose their place.
+  const ordered = authors.every((pk) => pk === me?.pubkey || standing(pk, DEFAULT_VERIFIED_LINE) !== "waiting");
+  const passing = useMemo(
+    () =>
+      ordered
+        ? // One's own is what they look for first.
+          firstAnswers(event, answers, (pk) => (pk === me?.pubkey ? 2 : trustOf(pk)), answers.length).filter(
+            (a) => a.pubkey === me?.pubkey || standing(a.pubkey, DEFAULT_VERIFIED_LINE) === "passes",
+          )
+        : [],
+    [ordered, event, answers, me?.pubkey, trustOf, standing],
   );
+  const shown = useMemo(() => passing.slice(0, ROOM), [passing]);
   const people = useMemo(() => [...new Set([...shown.map((a) => a.pubkey), ...collectRefs(shown).pubkeys])], [shown]);
   const profiles = useLiveProfiles(people);
   const more = answers.length > shown.length;
@@ -79,6 +80,11 @@ export default function CardAnswers({
           />
         </div>
       ))}
+      {ordered && !shown.length && (
+        <p className="px-2 py-1 text-xs text-slate-500 dark:text-slate-400" data-testid="card-answers-none">
+          Nobody verified has answered yet.
+        </p>
+      )}
       {ordered && more && (
         <Link
           href={eventPath(event)}
