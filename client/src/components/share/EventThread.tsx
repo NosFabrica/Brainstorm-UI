@@ -1,4 +1,4 @@
-import { useMemo, useState, useRef, useEffect, useSyncExternalStore } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { useEntryState } from "@/hooks/useEntryState";
 import { Link } from "wouter";
 import { MessageSquare, ArrowRight, SlidersHorizontal, Loader2 } from "lucide-react";
@@ -10,7 +10,7 @@ import { ThreadBranch } from "@/components/share/ThreadBranch";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useVerifiedNoFollows } from "@/hooks/useVerifiedNoFollows";
-import { onReaderScores, readerScoresVersion, readerTrustFor } from "@/services/readerScores";
+import { useCommenterScores } from "@/hooks/useCommenterScores";
 import { collectRefs, type MinimalEvent } from "@/lib/noteRefs";
 import { AnswerRow } from "@/components/share/answer/Answer";
 import { useOpenAnswer, useSaid, wantedOn } from "@/lib/answerBox";
@@ -18,8 +18,6 @@ import { answerWays } from "@/lib/answerWays";
 import { eventsIn, firstOf, sieve, threadTree, without } from "@/lib/threadTree";
 import { DEFAULT_VERIFIED_LINE, TIER_THRESHOLDS, TIER_LABELS } from "@/services/trustThreshold";
 import { useTierGranularity } from "@/hooks/useTierGranularity";
-import { useActivePerspective } from "@/hooks/useActivePerspective";
-import { useCanSearchMywot } from "@/hooks/useCanSearchMywot";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -37,6 +35,7 @@ type ProfileLite = { name?: string; display_name?: string; picture?: string; nip
 const TEASER_COUNT = 5;
 const TRUST_FILTERS = [
   { key: "all", label: "All", min: 0 },
+  { key: "low", label: `${TIER_LABELS.low}+`, min: DEFAULT_VERIFIED_LINE },
   { key: "trusted", label: `${TIER_LABELS.trusted}+`, min: TIER_THRESHOLDS.medium_high },
   { key: "high", label: TIER_LABELS.high, min: TIER_THRESHOLDS.high },
 ] as const;
@@ -61,10 +60,10 @@ function scopeOf(reply: MinimalEvent, scope: ReadonlyMap<string, string>, own?: 
 
 /**
  * The reply thread for an event. Anonymous viewers see a teaser (top few) then a
- * signup gate; logged-in viewers get the full thread plus a CLIENT-CONTROLLED
- * trust filter — hide comments from people below their Web-of-Trust bar (the
- * game-changer: a decentralized, user-owned discussion filter). Scores, the
- * house's or the reader's own, come in one batched lookup.
+ * signup gate; logged-in viewers get the full thread. Both start without the
+ * comments of people who aren't verified in the reader's Perspective, and both
+ * can move that line, or show everyone (a decentralized, user-owned discussion
+ * filter). Scores, the house's or the reader's own, come in one batched lookup.
  */
 export function EventThread({
   eventId,
@@ -91,9 +90,6 @@ export function EventThread({
   answer?: { event: MinimalEvent; author: string };
 }) {
   const loggedIn = useHasSession();
-  const [pov] = useActivePerspective();
-  const { canUseMywot } = useCanSearchMywot();
-  const usePersonal = loggedIn && canUseMywot && pov === "mywot";
 
   // Return-here-after-auth: the current /e URL, so signup/onboarding brings them
   // straight back to this thread.
@@ -128,41 +124,12 @@ export function EventThread({
   );
   const profiles = useLiveProfiles(authorPubkeys) as Map<string, ProfileLite>;
 
-  // --- Trust filter (logged-in) -------------------------------------------
-  const [minTrust, setMinTrust] = useEntryState("thread.minTrust", 0);
+  // --- Trust filter --------------------------------------------------------
+  const [minTrust, setMinTrust] = useEntryState<number>("thread.minTrust", DEFAULT_VERIFIED_LINE);
   const [granularity] = useTierGranularity();
-  // Score every commenter as soon as the thread loads — the per-comment trust
-  // ring/pill is always-on, not gated behind the filter. Anonymous viewers get
-  // house scores (the batched lookup is unauthenticated), so their comment
-  // avatars wear rings too. Read off the memo their notifications (or every
-  // ring, for the house's) use: a thread returned to asks nothing again, and a
-  // comment arriving late is the only one asked about.
-  const trust = readerTrustFor(usePersonal, loggedIn);
-  const rescored = useSyncExternalStore(onReaderScores, readerScoresVersion);
-  const [landed, setLanded] = useState(0);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => void (mounted.current = false);
-  }, []);
-  const [scoring, setScoring] = useState(false);
-  const commenters = useMemo(() => [...new Set(replies.map((r) => r.pubkey))].sort().join(","), [replies]);
-  useEffect(() => {
-    const todo = commenters ? commenters.split(",").filter((pk) => !trust.hasSettled(pk)) : [];
-    setScoring(todo.length > 0);
-    if (!todo.length) return;
-    let latest = true;
-    void Promise.all(todo.map((pk) => trust.lookup(pk))).then(() => {
-      if (!mounted.current) return;
-      setLanded((n) => n + 1);
-      if (latest) setScoring(false);
-    });
-    return () => {
-      latest = false;
-    };
-  }, [commenters, trust, rescored]);
-
-  const scoreFor = (pk: string) => trust.settled(pk)?.influence;
+  // Every commenter is scored whatever the filter: each comment wears its ring.
+  const commenters = useMemo(() => replies.map((r) => r.pubkey), [replies]);
+  const { personal: usePersonal, scoreOf: scoreFor, standing } = useCommenterScores(commenters);
 
   const tree = useMemo(() => threadTree(eventId, replies), [eventId, replies]);
   // What was just published from this page shows under what it answers (AnswerPlace), so not here as well.
@@ -178,22 +145,25 @@ export function EventThread({
     () => new Set([writingOn, wanted, ...said.map((s) => s.on)].filter((id): id is string => !!id)),
     [writingOn, wanted, said],
   );
-  const filtered = useMemo(() => {
-    if (minTrust <= 0) return listed;
-    return sieve(listed, (r) => {
+  const { filtered, waiting } = useMemo(() => {
+    // Not drawn before their score is in: a comment shown and then taken away is worse than one a moment late.
+    const waiting = new Set<string>();
+    const filtered = sieve(listed, (r) => {
       // The reader's own is never theirs to be kept from.
       if (r.pubkey === myPubkey || kept.has(r.id)) return true;
-      const s = scoreFor(r.pubkey);
-      return s == null ? true : s >= minTrust; // not-yet-scored stays visible
+      const stands = standing(r.pubkey, minTrust);
+      if (stands === "waiting") waiting.add(r.id);
+      return stands === "passes";
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listed, minTrust, landed, rescored, trust, myPubkey, kept]);
+    return { filtered, waiting: waiting.size };
+  }, [listed, minTrust, standing, myPubkey, kept]);
 
-  const hiddenCount = eventsIn(listed).length - eventsIn(filtered).length;
-  const shown = loggedIn ? filtered : firstOf(tree, TEASER_COUNT);
+  const passing = eventsIn(filtered).length;
+  const hiddenCount = eventsIn(listed).length - passing - waiting;
+  const shown = loggedIn ? filtered : firstOf(filtered, TEASER_COUNT);
   const deepest = useIsMobile() ? 2 : 3;
   const look = { profiles, scoreOf: scoreFor, relayHints, deepest, kept };
-  const gatedCount = replies.length - TEASER_COUNT;
+  const gatedCount = passing + waiting - TEASER_COUNT;
   const isAnonGated = !loggedIn && gatedCount > 0;
 
   // Tell the page whether our signup gate is showing (so it drops its own funnel).
@@ -222,31 +192,29 @@ export function EventThread({
 
   return (
     <section className="mt-6" data-testid="event-thread">
-      <div className="mb-3 flex items-center justify-between gap-2">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="inline-flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
           <MessageSquare className="h-4 w-4 text-slate-400 dark:text-slate-500" /> Comments{" "}
           <span className="font-semibold text-slate-400 dark:text-slate-500">({replies.length})</span>
         </h2>
-        {loggedIn && (
-          <div
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-800 dark:bg-slate-900"
-            data-testid="thread-trust-filter"
-            title="Filter comments by trust in your current perspective"
-          >
-            <SlidersHorizontal className="ml-1.5 h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
-            {(granularity === "simple" ? SIMPLE_TRUST_FILTERS : TRUST_FILTERS).map((f) => (
-              <button
-                key={f.key}
-                type="button"
-                onClick={() => setMinTrust(f.min)}
-                className={`rounded-md px-2 py-1 text-xs font-semibold transition-colors ${minTrust === f.min ? "bg-brand-primary text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"}`}
-                data-testid={`thread-filter-${f.key}`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-        )}
+        <div
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-800 dark:bg-slate-900"
+          data-testid="thread-trust-filter"
+          title="Filter comments by trust in your current perspective"
+        >
+          <SlidersHorizontal className="ml-1.5 h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+          {(granularity === "simple" ? SIMPLE_TRUST_FILTERS : TRUST_FILTERS).map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              onClick={() => setMinTrust(f.min)}
+              className={`rounded-md px-2 py-1 text-xs font-semibold transition-colors ${minTrust === f.min ? "bg-brand-primary text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"}`}
+              data-testid={`thread-filter-${f.key}`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {loggedIn && !usePersonal && (
@@ -279,9 +247,9 @@ export function EventThread({
         </p>
       )}
 
-      {loggedIn && minTrust > 0 && (
+      {(waiting > 0 || hiddenCount > 0) && (
         <p className="mb-2 text-xs text-slate-500 dark:text-slate-400" data-testid="thread-filter-status">
-          {scoring ? (
+          {waiting > 0 ? (
             <span className="inline-flex items-center gap-1">
               <Loader2 className="h-3 w-3 animate-spin" /> Scoring commenters in{" "}
               {usePersonal ? "your network" : "the Brainstorm network"}…
@@ -309,7 +277,7 @@ export function EventThread({
         ))}
       </div>
 
-      {!loggedIn && gatedCount > 0 && (
+      {isAnonGated && (
         <div
           className="mt-3 rounded-2xl border border-brand-accent/25 bg-gradient-to-br from-brand-deep/[0.04] to-brand-accent/[0.06] p-5 text-center"
           data-testid="thread-gate"

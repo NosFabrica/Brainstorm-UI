@@ -851,7 +851,7 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
             item={ev}
           />
 
-          {/* Comments — teaser-gated for anon, trust-filterable for members (same as /e). */}
+          {/* Comments — teaser-gated for anon, without unverified people unless asked for (same as /e). */}
           {ev && (
             <EventThread
               eventId={ev.id}

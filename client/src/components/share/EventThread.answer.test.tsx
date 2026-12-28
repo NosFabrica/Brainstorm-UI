@@ -29,7 +29,9 @@ vi.mock("@/services/api", () => ({
     {},
     {
       get: (_target, name) => async (people: string[]) =>
-        name === "getTrustSignals" ? new Map(people.map((pk) => [pk, { influence: 0.01, flagged: false }])) : null,
+        name === "getTrustSignals"
+          ? new Map(people.map((pk) => [pk, { influence: pk.startsWith("d") ? 0.01 : 0.9, flagged: false }]))
+          : null,
     },
   ),
 }));
@@ -179,26 +181,25 @@ describe("joining the conversation", () => {
 
   it("never hides the reader's own words behind their trust filter", async () => {
     h.found = [
-      post("c", "Until one.", { pubkey: "c".repeat(64), tags: onRoot }),
+      post("c", "Until one.", { pubkey: "d".repeat(64), tags: onRoot }),
       post("d", "Mine from before", { pubkey: ME, tags: onRoot }),
     ];
     show();
-    await screen.findByText("Until one.");
-    await userEvent.click(screen.getByTestId(/thread-filter-high|thread-filter-verified/));
-    await vi.waitFor(() => expect(screen.queryByText("Until one.")).toBeNull());
+    await vi.waitFor(() => expect(screen.getByTestId("thread-filter-status")).toHaveTextContent("1 comment hidden"));
+    expect(screen.queryByText("Until one.")).toBeNull();
     expect(screen.getByText("Mine from before")).toBeInTheDocument();
   });
 
   it("keeps what the reader just wrote, and what it answers, when they filter", async () => {
-    const comment = post("c", "Until one.", { pubkey: "c".repeat(64), tags: onRoot });
+    const comment = post("c", "Until one.", { pubkey: "d".repeat(64), tags: onRoot });
     h.found = [comment, post("d", "Another", { pubkey: "d".repeat(64), tags: onRoot })];
     const tags = [...onRoot, ["e", comment.id, "", "reply"]];
     const mine = finalizeEvent({ kind: 1, created_at: 1_700_000_200, content: "Just said", tags }, key);
     addSaid({ on: comment.id, as: "reply", event: mine });
     show();
     await screen.findByText("Just said");
-    await userEvent.click(screen.getByTestId(/thread-filter-high|thread-filter-verified/));
-    await vi.waitFor(() => expect(screen.queryByText("Another")).toBeNull());
+    await vi.waitFor(() => expect(screen.getByTestId("thread-filter-status")).toHaveTextContent("1 comment hidden"));
+    expect(screen.queryByText("Another")).toBeNull();
     expect(screen.getByText("Just said")).toBeInTheDocument();
     expect(screen.getByText("Until one.")).toBeInTheDocument();
   });
