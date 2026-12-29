@@ -205,7 +205,9 @@ describe("ActivateBrainstormPage — naming the Assistant that holds the rank du
     expect(screen.getByTestId("text-activate-page-replace-warning")).toHaveTextContent(
       "replaces Pip's Brainstorm Assistant",
     );
-    expect(screen.getByTestId("button-activate-page-later")).toHaveTextContent("keep Pip's Brainstorm Assistant");
+    expect(screen.getByTestId("button-activate-page-later")).toHaveTextContent(
+      "Keep Pip's Brainstorm Assistant for now",
+    );
   });
 
   it("shows the name alone when its NIP-05 doesn't verify — no unproven site", () => {
@@ -220,7 +222,7 @@ describe("ActivateBrainstormPage — naming the Assistant that holds the rank du
   it("says Switch moves your scores and nothing else", () => {
     renderWithProviders(<ActivateBrainstormPage />);
     expect(screen.getByTestId("text-activate-page-replace-warning")).toHaveTextContent(
-      "Only your scores move: lists and concepts another Assistant keeps stay with it.",
+      "Any lists and concepts another Assistant keeps will stay with it.",
     );
   });
 

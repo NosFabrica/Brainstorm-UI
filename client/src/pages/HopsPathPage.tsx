@@ -246,8 +246,8 @@ export default function HopsPathPage() {
             {reach?.hops === 0
               ? "That's you."
               : originPov === "personalized"
-                ? `Not connected — ${subjectName} can't be reached through the people you follow.`
-                : `Not connected — ${subjectName} can't be reached through the accounts Brainstorm follows.`}
+                ? `Not connected. ${subjectName} can't be reached through the people you follow.`
+                : `Not connected. ${subjectName} can't be reached through the accounts Brainstorm follows.`}
           </p>
         ) : (
           <>
@@ -255,7 +255,7 @@ export default function HopsPathPage() {
               className="mt-3 text-[15px] leading-relaxed text-slate-600 dark:text-slate-300"
               data-testid="hops-degree"
             >
-              <span className="font-semibold text-slate-900 dark:text-slate-100">{ordinal(reach.hops)} degree</span> —{" "}
+              <span className="font-semibold text-slate-900 dark:text-slate-100">{ordinal(reach.hops)} degree</span>:{" "}
               {reach.hops === 1 ? (
                 originPov === "personalized" ? (
                   <>you follow {subjectName} directly.</>
@@ -520,18 +520,17 @@ export default function HopsPathPage() {
               <p className="mt-1.5">
                 Your degree shows how closely you're connected to someone.{" "}
                 <span className="font-medium text-slate-700 dark:text-slate-200">1st degree</span> means you follow them
-                directly. <span className="font-medium text-slate-700 dark:text-slate-200">2nd degree</span> means
-                someone you follow, follows them — and so on. Being connected, even a few steps out, means they're part
-                of your trusted network.
+                directly. <span className="font-medium text-slate-700 dark:text-slate-200">2nd degree</span> means you
+                follow someone who follows them, and so on.
               </p>
               <p className="mt-2">
-                It's also a safety tool. Scam accounts usually get into your network because{" "}
+                It also shows how a scam account got in, usually because{" "}
                 <span className="font-medium text-slate-700 dark:text-slate-200">
                   one person you trust followed them
-                </span>{" "}
-                — often by mistake. That person is the{" "}
+                </span>
+                , often by mistake. That person is the{" "}
                 <span className="font-medium text-slate-700 dark:text-slate-200">weak link</span>. Report the scam
-                account itself and it — plus everything hiding behind it — drops out of your network.
+                account itself to lower its score, along with the score of anyone who got in only through it.
               </p>
             </>
           ) : (
@@ -539,7 +538,7 @@ export default function HopsPathPage() {
               The degree shows how closely Brainstorm's network reaches someone.{" "}
               <span className="font-medium text-slate-700 dark:text-slate-200">1st degree</span> means Brainstorm
               follows them directly. <span className="font-medium text-slate-700 dark:text-slate-200">2nd degree</span>{" "}
-              means someone Brainstorm follows, follows them — and so on. Sign in and run your own calculation to
+              means Brainstorm follows someone who follows them, and so on. Sign in and run your own calculation to
               measure this from your account instead.
             </p>
           )}
@@ -575,10 +574,10 @@ function WeakLinkNote({ scammerName }: { scammerName: string }) {
           className="mt-2 text-[12.5px] leading-relaxed text-amber-900 dark:text-amber-200/90"
           data-testid="hops-weaklink-detail"
         >
-          This is an account you trust, but it follows <span className="font-semibold">{scammerName}</span> — a
-          low-trust account. Likely an honest mistake, but it's how {scammerName} got into your network.{" "}
-          <span className="font-semibold">Report {scammerName}</span> below to remove it — and anything hiding behind it
-          — from your network.
+          You trust this account, but it follows <span className="font-semibold">{scammerName}</span>, a low-trust
+          account. It's probably an honest mistake, but it's how {scammerName} got into your network.{" "}
+          <span className="font-semibold">Report {scammerName}</span> below to lower its score, along with the score of
+          anyone who got in only through it.
         </p>
       )}
     </div>
@@ -595,8 +594,8 @@ function DirectFollowNote({ name }: { name: string }) {
       <p className="flex items-start gap-1.5 text-[12.5px] leading-relaxed text-rose-800 dark:text-rose-300">
         <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         <span>
-          You follow <span className="font-semibold">{name}</span> directly — this low-trust account is in your network
-          through your own follow. Review it, and if it's a scammer, report it (or unfollow) to cut it off.
+          You follow <span className="font-semibold">{name}</span> directly, which puts this low-trust account in your
+          network. Check it, and if it's a scammer, report it or unfollow it.
         </span>
       </p>
     </div>
@@ -660,7 +659,8 @@ function NodeReport({ pubkey, name, emphasize }: { pubkey: string; name: string;
       setDone(true);
       toast({
         title: `Reported ${name}`,
-        description: "Their score drops in your network — so does anyone whose standing came only through them.",
+        description:
+          "Their score in your network will drop, and so will the score of anyone who got in only through them.",
       });
     } else {
       toast({ variant: "destructive", title: "Couldn't report", description: res.error || "Try again." });

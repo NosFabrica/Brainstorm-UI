@@ -362,7 +362,7 @@ describe("a Lightning key purchase", () => {
     try {
       await expect(
         startLightningPurchase({ pubkey: ME, node: NODE, nodeName: null, amountSats: 5000, purpose: "create" }),
-      ).rejects.toThrow(/won't keep the purchase/);
+      ).rejects.toThrow(/can't save the purchase/);
     } finally {
       Storage.prototype.setItem = setItem;
     }
@@ -649,7 +649,7 @@ describe("round-2 audit (2026-11-13)", () => {
       };
       try {
         await expect(buyWithCashu({ pubkey: ME, node: NODE, nodeName: null, token: TOKEN })).rejects.toThrow(
-          /won't keep the purchase/,
+          /can't save the purchase/,
         );
       } finally {
         Storage.prototype.setItem = setItem;

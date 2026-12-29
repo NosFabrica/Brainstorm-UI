@@ -126,7 +126,7 @@ export function ProfileMenu({
             id: "nprofile",
             label: "Copy nprofile",
             value: nprofile,
-            hint: "Their key plus the relays their posts live on",
+            hint: "Their key plus the relays that have their posts",
           },
         ]
       : []),

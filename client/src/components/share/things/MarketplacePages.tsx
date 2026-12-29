@@ -65,7 +65,7 @@ export function ProductReviewHero({ thing, detail }: { thing: Thing; detail: Det
               Product
             </p>
             <p className="truncate text-sm text-slate-500 dark:text-slate-400">
-              {settled ? "The product isn't on the relays we asked." : "Looking for the product…"}
+              {settled ? "We couldn't find this product." : "Looking for the product…"}
             </p>
           </div>
         </div>
@@ -222,7 +222,7 @@ export function ProductCollectionSections({
     <Section title="Products" count={products.length} testId="thing-page-products">
       {products.length === 0 ? (
         <SectionNote>
-          {settled ? "No product in this collection is for sale on the relays we asked." : "Opening the collection…"}
+          {settled ? "We couldn't find any products for sale in this collection." : "Opening the collection…"}
         </SectionNote>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">

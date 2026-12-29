@@ -468,7 +468,7 @@ describe("who prints: devices or the Brainstorm Assistant (NIP-FB runner)", () =
     expect(row()).toHaveTextContent("Nobody prints it. Choose who does.");
     open();
     expect(screen.getByTestId("front-page-schedule-conflict")).toHaveTextContent(
-      "2 keys are named to print it, so nobody does. Choose one.",
+      "2 keys are set to print it, so none of them does. Choose one.",
     );
     expect(printer("Assistant")).not.toBeChecked();
     expect(printer("phone or computer")).not.toBeChecked();

@@ -67,14 +67,14 @@ export function ItemPreview({
 const PROBLEM: Record<NonNullable<LinkReadout["problem"]>, string> = {
   loading: "Reading the template…",
   invalid: "Not a usable template: it must start with https://host/ and use only {name} placeholders.",
-  missing: "No address yet: every placeholder needs a value.",
+  missing: "Fill in every placeholder to build the address.",
 };
 
 /** Each URL template, what fills its placeholders, and the address it builds. */
 function LinkReadouts({ readouts, testId }: { readouts: LinkReadout[]; testId: string }) {
   return (
     <section className="space-y-1.5" data-testid={testId}>
-      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Links, as they expand</p>
+      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Links with the values filled in</p>
       <ul className="divide-y divide-border rounded-xl border border-border text-xs">
         {readouts.map((r) => (
           <li key={r.templateId} className="space-y-1 px-3 py-2" data-testid={`${testId}-${r.templateId.slice(0, 8)}`}>

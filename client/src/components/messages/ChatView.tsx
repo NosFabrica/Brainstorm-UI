@@ -168,7 +168,7 @@ function HistoryCard({
     );
   } else if (phase === "button") {
     title = `No older messages with ${first} yet`;
-    body = deepest ? `Your relays are complete to ${shortDate(deepest)}. Older messages may be further back.` : "";
+    body = deepest ? `Searched back to ${shortDate(deepest)}. There may be older messages.` : "";
     action = (
       <Button size="sm" onClick={onKeepLooking} data-testid="dm-keep-looking">
         Keep looking
@@ -638,7 +638,8 @@ export function ChatView({
             <strong className="text-slate-900 dark:text-slate-100">
               {group ? "You've been added to a group chat." : `${nameOf(others[0], profiles)} wants to message you.`}
             </strong>{" "}
-            They can't tell whether you've opened this — NIP-17 sends no read receipts. Deleting it doesn't notify them.
+            They can't tell whether you've opened this, because NIP-17 sends no read receipts. Deleting it doesn't
+            notify them.
           </p>
           {!group && (
             <div className="mt-3">
@@ -725,7 +726,7 @@ function SendAuthBanner({ state }: { state: DmEngineState }) {
           onClick={() => refused.signer.forEach((url) => askRelayAuthAgain(url))}
           data-testid="dm-send-auth-ask-again"
         >
-          Rejected - Ask again
+          Ask again
         </Button>,
       ]
     : refused.other.length

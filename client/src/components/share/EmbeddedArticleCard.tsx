@@ -20,8 +20,8 @@ import specCover from "@/assets/nostr-implementation-decentralized-network-specs
 import recipeCover from "@/assets/cooking-recipe-easy-recipe-steps-cover.webp";
 
 /** What the default covers show — for search engines and screen readers alike. */
-export const SPEC_COVER_ALT = "Nostr Implementation — decentralized network specs";
-export const RECIPE_COVER_ALT = "Cooking Recipe — easy recipe steps";
+export const SPEC_COVER_ALT = "Nostr Implementation: decentralized network specs";
+export const RECIPE_COVER_ALT = "Cooking Recipe: easy recipe steps";
 import type { MinimalEvent } from "@/lib/noteRefs";
 import { isBlankEvent } from "@/lib/blankEvent";
 import { isExpired } from "@/lib/nip40";
@@ -249,7 +249,7 @@ function ArticleCardBody({
                 <Link
                   key={kind}
                   href={`/?t=nips&q=${encodeURIComponent(`kind:${kind}`)}`}
-                  title={label ? `${label} — specs that cover kind ${kind}` : `Specs that cover kind ${kind}`}
+                  title={label ? `${label}: specs that cover kind ${kind}` : `Specs that cover kind ${kind}`}
                   className="inline-flex max-w-full items-center rounded bg-slate-100 px-1 py-0.5 transition-colors hover:text-brand-deep dark:bg-slate-800 dark:hover:text-brand-link"
                 >
                   {kind}

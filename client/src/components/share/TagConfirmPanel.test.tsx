@@ -33,7 +33,7 @@ describe("TagConfirmPanel — adding a tag people already use", () => {
     expect(within(panel).getByTestId("note-tag-view-description")).toHaveTextContent("About bitcoin.");
     expect(panel.querySelectorAll("input, textarea")).toHaveLength(0);
     expect(panel).toHaveTextContent(/anyone can see this on the post/i);
-    expect(panel).toHaveTextContent(/can't be deleted/i);
+    expect(panel).toHaveTextContent(/can't delete a tag/i);
     expect(onConfirm).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("note-tag-confirm-add"));
     expect(screen.getByTestId("note-tag-confirm-add")).toHaveTextContent("Add tag");

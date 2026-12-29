@@ -46,7 +46,7 @@ export function MessageDetailsDialog({
             {status === "failed" && <Chip tone="danger">Not delivered</Chip>}
           </DialogTitle>
           <DialogDescription>
-            Private messages travel in three layers (NIP-17 and NIP-59). Relays only ever see the outer one.
+            Private messages are wrapped in three layers (NIP-17 and NIP-59). Relays only see the outer one.
           </DialogDescription>
         </DialogHeader>
         {message && (

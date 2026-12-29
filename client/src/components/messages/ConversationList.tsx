@@ -472,7 +472,7 @@ export function ConversationList({
               )}
               {tab === "requests" && rooms.length === 0 && shelves.low.length === 0 && (
                 <p className="px-3 py-6 text-sm text-slate-500 dark:text-slate-400">
-                  No requests. People you don't follow land here, sorted by how your web of trust sees them.
+                  No requests. Messages from people you don't follow show up here, sorted by who your network trusts.
                 </p>
               )}
               {tab === "chats" && !loadedChats && state.status === "ready" && (!answered || rooms.length === 0) && (

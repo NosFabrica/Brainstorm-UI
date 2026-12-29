@@ -74,12 +74,12 @@ function lost(me: string, draft: AnyDraft): string {
       : draft.from === "chat"
         ? draft.draft.out
         : draft.piece.kind === "post" && draft.piece.draft.sent?.out.length;
-  if (out) return "What is published stays published. The rest can't be brought back.";
+  if (out) return "The posts already published stay up. You can't get the rest back.";
   if (draft.from === "create" && draft.piece.kind === "article" && draft.piece.draft.published)
-    return "Your changes go. The published article stays as it is.";
+    return "This deletes your unpublished changes. The published article isn't affected.";
   if (draft.from === "create" && isShared(me, draft.piece))
-    return "It goes from all your devices, and can't be brought back.";
-  return "It is only in this browser, so it can't be brought back.";
+    return "This deletes it from all your devices, and you can't get it back.";
+  return "It's only saved in this browser, so you can't get it back.";
 }
 
 function discard(me: string, draft: AnyDraft): void {
@@ -150,7 +150,7 @@ export function DraftRows({ me, drafts }: { me: string; drafts: AnyDraft[] }) {
       go: () => {
         const id = toCreate();
         if (id) navigate(`/create/${encodeURIComponent(id)}`);
-        else toast({ title: "It couldn't be opened here. It's still in your chat.", variant: "destructive" });
+        else toast({ title: "Couldn't open it in Create. It's still in your chat.", variant: "destructive" });
       },
     };
   };
@@ -192,7 +192,7 @@ export function DraftRows({ me, drafts }: { me: string; drafts: AnyDraft[] }) {
       </ul>
       {drafts.some((d) => d.from !== "create") && (
         <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">
-          Replies, and drafts from Brainstorm you haven't opened in Create, stay in this browser.
+          Replies don't sync to your other devices. Neither do drafts from Brainstorm until you open them in Create.
         </p>
       )}
       <BusyConfirmDialog

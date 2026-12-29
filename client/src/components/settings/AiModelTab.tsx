@@ -255,7 +255,7 @@ function Hero({
                 </button>
               </TooltipTrigger>
               <TooltipContent className="max-w-60">
-                Use a key with a spending limit — every app you sign into can use it.
+                Use a key with a spending limit. Every app you sign into can use it.
               </TooltipContent>
             </Tooltip>
           </div>
@@ -263,8 +263,8 @@ function Hero({
             {house && named
               ? `Brainstorm uses ${HOUSE_NAME}, on your plan. Your keys stay saved for your other apps.`
               : house && !connectedTo
-                ? `${HOUSE_NAME} comes with your plan. Bring your own to use it instead, encrypted to you.`
-                : "Bring your own AI. Encrypted to you."}
+                ? `${HOUSE_NAME} comes with your plan. To use another AI model instead, add your own key. It's encrypted so only you can read it.`
+                : "Add a key for the AI model you want to use. It's encrypted so only you can read it."}
           </p>
           <div className="mt-3" data-testid="ai-model-status">
             {/* "Using", not "Connected": saving a key says which one apps use, not that it
@@ -568,7 +568,7 @@ function KeyEntry({
               </span>
             </TooltipTrigger>
             <TooltipContent className="max-w-60">
-              Works only there, once {preset.name} lets this site in
+              Works only on that computer, after you allow this site in {preset.name}
               {preset.id === "ollama" ? " (OLLAMA_ORIGINS)" : " (CORS switch)"}.
             </TooltipContent>
           </Tooltip>

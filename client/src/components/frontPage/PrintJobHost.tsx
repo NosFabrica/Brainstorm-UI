@@ -76,12 +76,12 @@ export function PrintJobHost() {
       } else if (now.run.state === "refused") {
         toast({
           title: "Couldn't print",
-          description: "The page didn't pass the check, so it isn't shown.",
+          description: "The page didn't pass our checks, so we're not showing it.",
           variant: "destructive",
           action: read,
         });
       } else if (now.run.state === "pending") {
-        toast({ title: "Couldn't print", description: "Search isn't ranking through you yet.", action: read });
+        toast({ title: "Couldn't print", description: "Your search ranking isn't ready yet.", action: read });
       }
     });
   }, [navigate]);

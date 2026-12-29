@@ -61,7 +61,7 @@ export type PublishOutcome = {
  * where to go.
  */
 const SIGNER_SILENT =
-  "Your signer didn't answer. Open it and check for a pending request — or connect it again from your account menu.";
+  "Your signer didn't answer. Open it and check for a pending request, or connect it again from your account menu.";
 
 const SIGNER_DECLINED = "Your signer declined the request.";
 

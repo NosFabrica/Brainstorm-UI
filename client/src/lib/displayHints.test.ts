@@ -105,7 +105,7 @@ describe("presentItem", () => {
 });
 
 describe("a copy that changes the hints", () => {
-  it("differs from the community in how its items read", () => {
+  it("differs from the community in how its items are shown", () => {
     const community = definitionOf(header(fields));
     const copy = definitionOf(header([...fields, ["display", "title", "description"]]));
     expect(differencesBetween(copy, community)).toEqual(["display"]);
@@ -246,7 +246,7 @@ describe("fact role", () => {
     ]);
   });
 
-  it("a copy that adds, relabels or reorders a fact differs in how its items read", () => {
+  it("a copy that adds, relabels or reorders a fact differs in how its items are shown", () => {
     const base = withFacts([["display", "fact", "phone"]]);
     expect(differencesBetween(withFacts([["display", "fact", "phone"]]), base)).toEqual([]);
     expect(differencesBetween(withFacts([["display", "fact", "phone", "Call"]]), base)).toEqual(["display"]);

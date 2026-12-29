@@ -128,7 +128,7 @@ describe("writePage, with Brainstorm AI", () => {
     };
     const asleep = (await writePage({ key: KEY, model: "m", messages }).catch((e: unknown) => e)) as WriterError;
     expect(asleep).toBeInstanceOf(WriterError);
-    expect(asleep.message).toBe("Brainstorm AI answers when you're signed in: unlock your account, then try again.");
+    expect(asleep.message).toBe("To use Brainstorm AI, unlock your account, then try again.");
     // Not a connection lost, which a print would pick up again; and the page call would meet it too.
     expect((asleep as { connectionLost?: boolean }).connectionLost).toBeUndefined();
     expect(planFailureFallsBack(asleep)).toBe(false);

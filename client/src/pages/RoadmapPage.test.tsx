@@ -34,20 +34,20 @@ describe("the roadmap", () => {
     renderWithProviders(<RoadmapPage />);
     const improving = stage("Improving now");
     expect(improving.getByText(/watches your network while you're away/i)).toBeInTheDocument();
-    expect(improving.getByText(/what's moving in your corner of nostr/i)).toBeInTheDocument();
-    expect(improving.getByText(/tell it what to watch for/i)).toBeInTheDocument();
+    expect(improving.getByText(/what your network is starting to talk about/i)).toBeInTheDocument();
+    expect(improving.getByText(/choose what it watches for/i)).toBeInTheDocument();
   });
 
   it("keeps what isn't built under Next, and nothing that is", () => {
     renderWithProviders(<RoadmapPage />);
     const next = stage("Next");
     expect(next.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "Save a search and hear when something new matches it",
-      "Hear the moment someone starts copying your profile",
+      "Save a search and get told when something new matches",
+      "Get told when someone copies your profile",
       "Choose whose follows your scores start from",
-      "Decide how much a mute or a report counts",
-      "Decide how far trust travels from you",
-      "Try a change and see who it moves, before you keep it",
+      "Set how much a mute or a report counts",
+      "Set how many steps away from you still count",
+      "Preview a change before you save it",
     ]);
     expect(next.queryByRole("link")).not.toBeInTheDocument();
   });

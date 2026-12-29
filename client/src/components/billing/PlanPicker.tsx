@@ -205,7 +205,7 @@ function PlanRow({
             ))}
           </ul>
           <p className="pt-1 text-xs text-slate-500 dark:text-slate-400">
-            On every plan, including this one. What you pay for is how often it all gets recalculated.
+            Every plan includes these. Paid plans update them more often.
           </p>
         </div>
       )}

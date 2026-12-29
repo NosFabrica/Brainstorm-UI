@@ -181,7 +181,7 @@ export function InsideScreen({
           quiet={(item) => (
             <>
               Nothing shared from <strong className="font-semibold">{item}</strong> by the people you trust this week.
-              Keep it if it has only been quiet.
+              Keep it if it's just been quiet.
             </>
           )}
         />
@@ -195,12 +195,15 @@ export function InsideScreen({
         <Where place={draft.place} disabled={saving} onChoose={(next) => set({ place: next })} />
         {draft.place && (
           <p className="text-sm text-muted-foreground" data-testid="front-page-where-effect">
-            When you print, this place, to about a kilometre, goes to Open-Meteo for the forecast.
+            When you print, your browser sends this place, to within about a kilometre, to Open-Meteo for the forecast.
           </p>
         )}
       </Field>
       <HowThisWorks>
-        <p>Each section is filled with what the people you trust posted or shared about it. A quiet one is left out.</p>
+        <p>
+          Each section is filled with what the people you trust posted or shared about it. If there's nothing, it's left
+          out.
+        </p>
         <p>
           <button
             type="button"

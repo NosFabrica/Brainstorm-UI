@@ -98,9 +98,9 @@ export type RoadmapTheme = "search" | "assistant" | "scoring";
 
 /** What each roadmap group is called, in display order. */
 export const ROADMAP_THEMES: { key: RoadmapTheme; title: string }[] = [
-  { key: "search", title: "Search that keeps looking" },
-  { key: "assistant", title: "An assistant that looks out for you" },
-  { key: "scoring", title: "Scoring you can shape" },
+  { key: "search", title: "Search" },
+  { key: "assistant", title: "Your Brainstorm Assistant" },
+  { key: "scoring", title: "Your scores" },
 ];
 
 /**
@@ -131,7 +131,7 @@ export const TIER_FEATURES: Record<string, FeatureDef> = {
   // NIP-85 Trusted Assertions (kind 30382) are published for every account —
   // the Developers page has described them as "any client can fetch and
   // verify them" since before pricing existed. Live, not a promise.
-  portability: { key: "portability", label: "Compute your web of trust for supporting clients", status: "live" },
+  portability: { key: "portability", label: "Your scores, usable in other apps that support them", status: "live" },
 
   // --- Live, and what Priority gets you ------------------------------------
   // Each of these is a field on the Priority scheduling policy, so they are
@@ -179,7 +179,7 @@ export const TIER_FEATURES: Record<string, FeatureDef> = {
   //     publishes the NIP-85 declaration today.
   "saved-searches": {
     key: "saved-searches",
-    label: "Save a search and hear when something new matches it",
+    label: "Save a search and get told when something new matches",
     status: "planned",
     theme: "search",
   },
@@ -193,21 +193,21 @@ export const TIER_FEATURES: Record<string, FeatureDef> = {
   },
   "assistant-trends": {
     key: "assistant-trends",
-    label: "What's moving in your corner of Nostr, before it's obvious",
+    label: "What your network is starting to talk about",
     status: "planned",
     theme: "assistant",
     started: true,
   },
   "assistant-rules": {
     key: "assistant-rules",
-    label: "Tell it what to watch for — and how loudly to tell you",
+    label: "Choose what it watches for and how it tells you",
     status: "planned",
     theme: "assistant",
     started: true,
   },
   "impersonation-watch": {
     key: "impersonation-watch",
-    label: "Hear the moment someone starts copying your profile",
+    label: "Get told when someone copies your profile",
     status: "planned",
     theme: "assistant",
   },
@@ -220,19 +220,19 @@ export const TIER_FEATURES: Record<string, FeatureDef> = {
   },
   "signal-weights": {
     key: "signal-weights",
-    label: "Decide how much a mute or a report counts",
+    label: "Set how much a mute or a report counts",
     status: "planned",
     theme: "scoring",
   },
   "trust-distance": {
     key: "trust-distance",
-    label: "Decide how far trust travels from you",
+    label: "Set how many steps away from you still count",
     status: "planned",
     theme: "scoring",
   },
   "score-preview": {
     key: "score-preview",
-    label: "Try a change and see who it moves, before you keep it",
+    label: "Preview a change before you save it",
     status: "planned",
     theme: "scoring",
   },

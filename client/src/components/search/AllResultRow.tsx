@@ -196,7 +196,7 @@ export const AllResultRow = memo(function AllResultRow({
                     <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-slate-400 dark:text-slate-500">
                       {summary.shape === "encrypted" ? (
                         <>
-                          <Lock className="h-3 w-3" /> Encrypted — only its owner can read it
+                          <Lock className="h-3 w-3" /> Encrypted, so we can't show it
                         </>
                       ) : (
                         <>

@@ -443,8 +443,7 @@ export function ArticleShell({
             Read on{" "}
             <Link href="/" className="font-semibold text-brand-deep hover:underline">
               Brainstorm
-            </Link>{" "}
-            — trust, made visible.
+            </Link>
           </p>
         </div>
       </main>
@@ -586,7 +585,7 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
   useShareMeta(
     ev
       ? {
-          title: `${title} — Brainstorm`,
+          title: `${title} · Brainstorm`,
           description:
             summary ||
             (isIndex
@@ -603,7 +602,7 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
   );
 
   return (
-    <ArticleShell title={`${title} — Brainstorm`} mint={mintShortUrl}>
+    <ArticleShell title={`${title} · Brainstorm`} mint={mintShortUrl}>
       <ShareNavProvider>
         <article className={WATERMARK_HOST}>
           <CompromisedWatermark pubkey={ev.pubkey} postedAt={ev.created_at} eventId={ev.id} />
@@ -632,7 +631,7 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
                   <Chip tone="warning" size="sm">
                     Draft
                   </Chip>
-                  Not published yet — its author may still change it.
+                  Not published yet. Its author may still change it.
                 </p>
               )}
               <h1
@@ -841,7 +840,7 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
             item={ev}
           />
 
-          {/* Comments — teaser-gated for anon, trust-filterable for members (same as /e). */}
+          {/* Comments — teaser-gated for anon, without unverified people unless asked for (same as /e). */}
           {ev && (
             <EventThread
               eventId={ev.id}
@@ -877,10 +876,10 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
                 className="text-base font-bold text-slate-900 dark:text-slate-100"
                 style={{ fontFamily: "var(--font-display)" }}
               >
-                Who can you trust online?
+                See who your network trusts
               </p>
               <p className="mx-auto mt-1 max-w-md text-sm text-slate-600 dark:text-slate-300">
-                Brainstorm scores reputation from real human connections — no algorithm. See{" "}
+                Brainstorm's scores are worked out from who people follow, mute and report. See{" "}
                 <span className="font-bold text-slate-900 dark:text-slate-100">{firstName}</span> and everyone else
                 through your own network.
               </p>
@@ -894,12 +893,12 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
               </Link>
               {!loggedIn && (
                 <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">
-                  Free, takes a minute — no email required
+                  Free, and you don&apos;t need an email
                 </p>
               )}
               {!loggedIn && (
                 <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                  Already part of the network?{" "}
+                  Already have an account?{" "}
                   <Link
                     href={funnelLoginHref}
                     className="font-semibold text-brand-link hover:underline"

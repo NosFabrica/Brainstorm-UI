@@ -385,7 +385,7 @@ function ZapPollResults({ poll, tags, relayHints }: { poll: ZapPoll; tags: strin
         {/* Each zap's request is checked (lib/polls), but that it was paid is the wallet's word: any key can sign a receipt. */}
         <span
           className="font-medium text-amber-700 dark:text-amber-300"
-          title="Counted from zap receipts, which any key can sign: their requests are checked, the payments are not."
+          title="Counted from zap receipts, which any key can sign. We check the zap requests but don't check that the payments were made."
           data-testid="zap-poll-unverified"
         >
           Unverified tally (zap receipts)
@@ -396,7 +396,7 @@ function ZapPollResults({ poll, tags, relayHints }: { poll: ZapPoll; tags: strin
           data-testid="zap-poll-total"
           title={
             tally.unpinned > 0
-              ? `${tally.unpinned} of these zaps' requests name no amount: their size is only the receipt's word.`
+              ? `${tally.unpinned} of these zaps' requests name no amount, so their size is only what the receipt says.`
               : undefined
           }
         >

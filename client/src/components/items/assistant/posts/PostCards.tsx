@@ -147,8 +147,8 @@ function Goes({ post, as }: { post: PostWords; as: PostKind }) {
       </button>
       {more && (
         <p className="pb-1 text-xs text-slate-500 dark:text-slate-400">
-          This {post.then ? "thread" : as} goes to the relays you write to, and to those where anyone it answers or
-          names reads. Anyone can read it. You sign it with your own key.
+          This {post.then ? "thread" : as} goes to your relays, and to the relays of anyone it replies to or mentions.
+          Anyone can read it. You sign it with your own key.
           {post.then && " Its posts go out in order, and your signer may ask you once for each."}
         </p>
       )}
@@ -352,7 +352,7 @@ export function PostCard({
           onClick={onOpen}
           className="flex min-h-9 items-center text-sm font-medium text-brand-link hover:underline"
         >
-          Go on with it
+          Keep writing
         </Link>
       </Card>
     );

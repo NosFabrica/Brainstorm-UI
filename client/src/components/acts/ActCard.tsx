@@ -85,7 +85,7 @@ export function ActCard({
     }),
     ...act.posts.map(({ event, author }) => {
       const profile = profiles.get(event.pubkey);
-      const says = plainTextPreview(event.content, 140) || "No words in it";
+      const says = plainTextPreview(event.content, 140) || "No text";
       return {
         key: event.id,
         called: nameIn(profile) ?? author,
@@ -190,8 +190,8 @@ export function ActCard({
           <p className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
             <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden />
             {chosen.length > most
-              ? `${count(most)} at most at a time.`
-              : `Public, under your name.${signsEach(act.does) && chosen.length > 1 ? " Signed one by one." : ""}`}
+              ? `${count(most)} is the most you can do at once.`
+              : `Public, under your name.${signsEach(act.does) && chosen.length > 1 ? " Each one is signed separately." : ""}`}
           </p>
         </>
       ) : (
@@ -199,12 +199,12 @@ export function ActCard({
           {act.state !== "done" && act.state !== "undone" && (
             <span className="text-slate-500 dark:text-slate-400">
               {act.state === "declined"
-                ? "Left as it was."
+                ? "Nothing changed."
                 : act.state === "failed"
                   ? act.unsure
                     ? act.error
                     : `Nothing was done. ${act.error ?? "Try again."}`
-                  : `Not for the other ${act.left.length}. ${act.error ?? ""}`}
+                  : `The other ${act.left.length} didn't go through. ${act.error ?? ""}`}
             </span>
           )}
           {(act.state === "left" || act.state === "failed") && act.left.length > 0 && (

@@ -117,6 +117,6 @@ export function publishFailure(error: Error, action: "activate" | "update"): { t
     title: action === "activate" ? "Activation failed" : "Update failed",
     description: unreachable
       ? `${what}: the server didn't accept the publish. Try again later.`
-      : error.message || "Something went wrong.",
+      : error.message || `${what}. Try again later.`,
   };
 }

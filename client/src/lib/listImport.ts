@@ -150,7 +150,7 @@ function adoptTemplates(proposals: ProposedTemplate[], existing: readonly UrlTem
       continue;
     }
     if (!templatePlaceholders(template)) {
-      drop("a template starts with https:// and the site, then uses {placeholders} — nothing else");
+      drop("a template has to start with https:// and the site, and use only plain {placeholders} after that");
       continue;
     }
     const { same } = similarTemplates(template, existing);
@@ -275,7 +275,7 @@ export function importIntoDraft(
   for (const tag of pointers.filter((t) => !isSelf(t)))
     ignored.push({
       tag,
-      why: "a list here is your own: make your version of another list from its Dictionary entry",
+      why: "this form only makes your own lists, so make your version of another one from its Dictionary entry",
     });
   // Example values only for fields the list declares: the preview has no input for the rest.
   const example = Object.fromEntries(Object.entries(value.example).filter(([field]) => declared.has(field)));

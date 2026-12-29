@@ -17,11 +17,16 @@ vi.mock("@/hooks/useIsSearchObserver", () => ({ useIsSearchObserver: () => ({ is
 vi.mock("@/hooks/useActivePerspective", () => ({ useActivePerspective: () => ["house", () => {}] }));
 vi.mock("@/services/trustAnchor", () => ({ triggerScoringAndAnchor: vi.fn() }));
 // Nested cards ask the API for signals, overviews and influence; none of it
-// matters here, so every method answers with nothing — the trust-signal batch
-// with an empty map, as the API answers for nobody it knows (a null crashed its
-// flush whenever the batch window closed before the test ended).
+// matters here, so every method answers with nothing — but the trust-signal batch,
+// which says everyone is verified: a thread starts without those who aren't.
 vi.mock("@/services/api", () => ({
-  apiClient: new Proxy({}, { get: (_target, name) => async () => (name === "getTrustSignals" ? new Map() : null) }),
+  apiClient: new Proxy(
+    {},
+    {
+      get: (_target, name) => async (people: string[]) =>
+        name === "getTrustSignals" ? new Map(people.map((pk) => [pk, { influence: 0.9, flagged: false }])) : null,
+    },
+  ),
 }));
 const byFilterMock = vi.fn<(f: Record<string, unknown>) => Promise<NostrEvent[]>>(async () => []);
 vi.mock("@/services/nostr", async () => ({
@@ -81,7 +86,7 @@ describe("EventThread", () => {
     );
     const thread = await screen.findByTestId("event-thread");
     expect(thread).toHaveTextContent("Comments (2)");
-    expect(thread).toHaveTextContent("Does it ship to Italy?");
+    await screen.findByText("Does it ship to Italy?");
     expect(thread).toHaveTextContent("Great private alternative.");
     expect(indexedMock).toHaveBeenCalledWith(COORD, ROOT);
   });

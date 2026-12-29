@@ -101,8 +101,8 @@ export function OwnVersionDialog({
         <DialogHeader>
           <DialogTitle>{current ? "Edit your version" : "Publish your own version"}</DialogTitle>
           <DialogDescription>
-            Your own {community.plural}, signed with your key and pointing at the community&rsquo;s. Wherever
-            you&rsquo;re signed in, items are shown by your version&rsquo;s fields.
+            Your own version of {community.plural}, signed with your key and linked to the community&rsquo;s. Wherever
+            you&rsquo;re signed in, items use the fields from your version.
           </DialogDescription>
         </DialogHeader>
 

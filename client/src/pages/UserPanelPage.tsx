@@ -222,7 +222,7 @@ function UserPanel() {
     onSuccess: () => {
       updateAgentState({ ...getAgentStateUpdates(), status: "active", publishedAt: Date.now() });
       toast({
-        title: "Assistant deployed!",
+        title: "Assistant published",
         description: `${agentNameInput.trim() || "Your assistant"} is now live on the Nostr network.`,
       });
     },
@@ -314,7 +314,7 @@ function UserPanel() {
                 className="text-xs font-medium text-slate-600 dark:text-slate-300 sm:text-base"
                 data-testid="text-agentsuite-subtitle"
               >
-                Build your trust assistant — it grows with your network and earns trust on your behalf.
+                Set up the Assistant that publishes your scores.
               </p>
             </div>
           </div>

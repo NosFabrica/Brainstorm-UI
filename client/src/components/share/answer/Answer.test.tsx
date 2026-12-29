@@ -10,6 +10,7 @@ const ME = "b".repeat(64);
 const h = vi.hoisted(() => ({
   me: null as null | { pubkey: string; displayName: string },
   narrow: false,
+  unverified: [] as string[],
   publish: vi.fn<(post: unknown) => Promise<unknown>>(),
   thread: vi.fn<(post: unknown, sent: unknown, step: (now: object) => void) => Promise<unknown>>(),
   remove: vi.fn<(...posts: unknown[]) => Promise<void>>(),
@@ -38,7 +39,12 @@ vi.mock("@/services/notes", () => ({
   publishRepost: h.repost,
 }));
 vi.mock("@/services/replyCounts", () => ({ askAnswersTo: h.answers }));
-vi.mock("@/hooks/useAuthorScores", () => ({ useAuthorScores: () => () => null }));
+vi.mock("@/hooks/useCommenterScores", () => ({
+  useCommenterScores: () => ({
+    scoreOf: (pk: string) => (h.unverified.includes(pk) ? null : 0.5),
+    standing: (pk: string) => (h.unverified.includes(pk) ? "below" : "passes"),
+  }),
+}));
 vi.mock("@/hooks/useMyRepost", () => ({ useMyRepost: () => h.reposted[0] ?? null }));
 vi.mock("@/hooks/useAssistant", () => ({ useAssistant: () => h.assistant }));
 vi.mock("@/components/messages/usePeopleSearch", async (original) => ({
@@ -92,6 +98,7 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/e/note1x");
   h.me = { pubkey: ME, displayName: "Reader" };
   h.narrow = false;
+  h.unverified = [];
   h.people = [];
   h.assistant = null;
   h.publish.mockReset().mockImplementation(async (post) => signed((post as PostWords).text));
@@ -190,7 +197,7 @@ describe("answering where it is read", () => {
     await start(screen.getByRole("button", { name: "Write a reply…" }));
     await userEvent.type(box(), "Well said");
     await publish();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Your words are kept");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your draft is still here");
     expect(box()).toHaveValue("Well said");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByTestId("answer-said")).toBeInTheDocument();
@@ -940,6 +947,32 @@ describe("a card whose post was answered", () => {
     expect(screen.getByTestId("card-answer")).toBeInTheDocument();
     await publish();
     expect(h.publish).toHaveBeenCalledWith(expect.objectContaining({ text: "Me too" }));
+  });
+
+  it("leaves out people who aren't verified, but never the reader's own", async () => {
+    const other = "c".repeat(64);
+    h.unverified = [other, ME];
+    const tags = [["e", POST]];
+    h.answers.mockResolvedValue([
+      event(1, { id: "1".repeat(64), pubkey: other, content: "Buy now", tags }),
+      event(1, { id: "2".repeat(64), pubkey: ME, content: "Mine", tags }),
+    ]);
+    renderWithProviders(<AnswerOnCard event={event()} author="Ana" />);
+    await pressed("2 replies to Ana");
+    expect(await screen.findByText(/Mine/)).toBeInTheDocument();
+    expect(screen.queryByText(/Buy now/)).toBeNull();
+    expect(screen.getByRole("link", { name: "See all 2 replies" })).toBeInTheDocument();
+  });
+
+  it("says so where nobody verified answered", async () => {
+    h.unverified = ["c".repeat(64)];
+    h.answers.mockResolvedValue([
+      event(1, { id: "1".repeat(64), pubkey: "c".repeat(64), content: "Buy now", tags: [["e", POST]] }),
+    ]);
+    renderWithProviders(<AnswerOnCard event={event()} author="Ana" />);
+    await pressed("1 reply to Ana");
+    expect(await screen.findByTestId("card-answers-none")).toBeInTheDocument();
+    expect(screen.queryByText(/Buy now/)).toBeNull();
   });
 
   it("lets a signed-out reader read them", async () => {

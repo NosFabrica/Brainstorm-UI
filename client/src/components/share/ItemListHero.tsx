@@ -437,7 +437,7 @@ export function ItemListHero({ event }: { event: MinimalEvent }) {
           <Lock className="h-4 w-4 shrink-0" />
           {items.total
             ? "It also holds private items only its owner can read."
-            : "Everything on it is private — only its owner can read it."}
+            : "Everything on it is private. Only its owner can read it."}
         </p>
       )}
       {!items.total && !items.sealed && (

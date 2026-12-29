@@ -166,7 +166,7 @@ function ScoringStatusBarFor() {
           >
             <div className="max-w-[16rem]">
               <p className="text-[13px] font-semibold leading-snug">
-                You can close this — we'll let you know the moment it's ready.
+                You can close this. We'll let you know when it's ready.
               </p>
               <p className="mt-0.5 text-xs leading-snug text-slate-300">Scoring keeps running in the background.</p>
             </div>
@@ -197,7 +197,7 @@ function ScoringStatusBarFor() {
             <Loader2 className="h-4 w-4 shrink-0 animate-spin text-brand-link" />
             <span className="text-sm font-medium">
               {phase === "soft"
-                ? "Still building your network — new accounts can take a few minutes."
+                ? "Still building your network. New accounts can take a few minutes."
                 : "Calculating your network…"}
             </span>
             <button
@@ -220,7 +220,7 @@ function ScoringStatusBarFor() {
             <Clock className="h-4 w-4 text-slate-500 dark:text-slate-400" />
           </span>
           <span className="max-w-[15rem] text-[13px] leading-snug text-slate-600 dark:text-slate-300">
-            We'll keep building your network in the background — check your dashboard later.
+            We'll keep building your network in the background. Check your dashboard later.
           </span>
           <button
             type="button"

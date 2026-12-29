@@ -69,7 +69,7 @@ export function useScoreTuning(
       invalidatePresetDrivenReads(queryClient);
       offerRecalculation(
         "Custom weights saved",
-        "Your pages use them now. Published numbers follow at your next calculation.",
+        "Your pages use them now. Published numbers change after your next calculation.",
       );
     },
     onError: (error) => {

@@ -7,9 +7,12 @@ import { cn } from "@/lib/utils";
 import { MapAvatar } from "./parts";
 
 export const CATEGORY_WORDS: Record<MapCategory, { title: string; description: string }> = {
-  scores: { title: "Scores", description: "Trust scores for profiles and content, one at a time." },
-  lists: { title: "Lists", description: "Curated lists of profiles and content." },
-  concepts: { title: "Concepts", description: "Structured datasets your community organizes together." },
+  scores: { title: "Scores", description: "Trust scores for individual profiles and content." },
+  lists: { title: "Lists", description: "Lists of profiles and content." },
+  concepts: {
+    title: "Concepts",
+    description: "Shared definitions of the things your community lists, such as books or places.",
+  },
 };
 
 /**

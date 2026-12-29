@@ -121,7 +121,7 @@ const NOT_WORKING = "The photo server isn't working right now. Try again shortly
 
 export async function sendPhoto({ blob, size }: MadePhoto): Promise<SentPhoto> {
   const server = PHOTO_SERVER;
-  if (!server) throw new Error("Photos aren't open yet.");
+  if (!server) throw new Error("You can't add photos yet.");
   const hash = await sha256Hex(blob);
   let auth: string;
   try {

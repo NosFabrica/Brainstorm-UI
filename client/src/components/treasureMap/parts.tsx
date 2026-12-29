@@ -118,7 +118,7 @@ export function KindChip({ children }: { children: ReactNode }) {
 const FAQS = [
   {
     q: "What is a Treasure Map?",
-    a: "A public record that points other nostr apps to the insights your Assistant calculates for you, so every app you use can benefit from your trusted community.",
+    a: "A public record that tells other Nostr apps where to find the scores, lists and concepts your Assistant publishes for you.",
   },
   {
     q: "Do I need to do anything?",
@@ -130,7 +130,7 @@ const FAQS = [
   },
   {
     q: "What’s on the Advanced page?",
-    a: "Every individual entry in your Treasure Map — scores, lists, and concepts — along with which Assistant provides each one. Most people never need it.",
+    a: "Every entry in your Treasure Map (scores, lists and concepts) and which Assistant provides each one. Most people never need it.",
   },
 ];
 

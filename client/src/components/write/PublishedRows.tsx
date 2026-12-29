@@ -41,14 +41,14 @@ export function PublishedRows({ me }: { me: string }) {
     ) : (
       <EmptyState
         icon={Send}
-        title="Nothing found"
-        description="The posts and articles you publish show here, whichever app you published them from."
+        title="Nothing published yet"
+        description="Posts and articles you publish show here, from any Nostr app."
       />
     );
   const edit = (event: NostrEvent) => {
     const id = beginEditing(me, event, !looksLikeHtml(event.content) && !isMarkdown(event.content));
     if (id) navigate(`/create/${encodeURIComponent(id)}`);
-    else toast({ title: "This browser is out of room to keep your changes.", variant: "destructive" });
+    else toast({ title: "This browser's storage is full, so it can't keep your changes.", variant: "destructive" });
   };
   return (
     <>

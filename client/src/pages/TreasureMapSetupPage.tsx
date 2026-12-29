@@ -41,7 +41,7 @@ import { cn } from "@/lib/utils";
 const STATUS_LINE: Record<SelfMapStatus, string> = {
   current: "Your Assistant's Treasure Map is up to date.",
   missing: "Your Assistant's Treasure Map doesn't list its live duties yet.",
-  "out-of-date": "Your Assistant's Treasure Map is out of date: it differs from the duties that are live now.",
+  "out-of-date": "Your Assistant's Treasure Map doesn't match the duties that are live now.",
 };
 
 // A live part the published version doesn't list isn't active yet: its reason says why.
@@ -169,7 +169,7 @@ function Report({ result }: { result: TreasureMapPublishResult }) {
               <X className="h-3.5 w-3.5 text-red-600" aria-label="Failed" />
             )}
             <span className="break-all font-mono text-slate-600 dark:text-slate-300">{r.url}</span>
-            {r.message && <span className="text-slate-500 dark:text-slate-400">— {r.message}</span>}
+            {r.message && <span className="text-slate-500 dark:text-slate-400">· {r.message}</span>}
           </li>
         ))}
       </ul>
@@ -257,9 +257,8 @@ export default function TreasureMapSetupPage() {
             Your Assistant&rsquo;s Treasure Map
           </h1>
           <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-            Your Assistant keeps its own Treasure Map (kind 10040), naming itself as its own Assistant, to show which
-            duties it is publishing right now. If you move a duty to this Assistant and it is already publishing it, the
-            switch takes effect right away instead of waiting for a first computation.
+            Your Assistant has its own Treasure Map (kind 10040), which lists the duties it is publishing right now. If
+            you move a duty to this Assistant and it already publishes it, the switch takes effect right away.
           </p>
         </div>
 

@@ -22,7 +22,7 @@ export function EditArticle({
   const edit = () => {
     const id = beginEditing(me, event, plain);
     if (id) navigate(`/create/${id}`);
-    else toast({ title: "This browser is out of room to keep your changes.", variant: "destructive" });
+    else toast({ title: "This browser's storage is full, so it can't keep your changes.", variant: "destructive" });
   };
   return (
     <button

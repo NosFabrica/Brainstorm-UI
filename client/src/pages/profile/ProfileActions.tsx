@@ -95,8 +95,8 @@ export function ProfileActions({
                       });
                     } else {
                       toast({
-                        title: "Error",
-                        description: result.error || "Action failed",
+                        title: following ? "Couldn't unfollow" : "Couldn't follow",
+                        description: result.error || "Try again.",
                         variant: "destructive",
                       });
                     }
@@ -190,8 +190,8 @@ export function ProfileActions({
                         });
                       } else {
                         toast({
-                          title: "Error",
-                          description: result.error || "Action failed",
+                          title: muted ? "Couldn't unmute" : "Couldn't mute",
+                          description: result.error || "Try again.",
                           variant: "destructive",
                         });
                       }
@@ -222,8 +222,8 @@ export function ProfileActions({
                       });
                     } else {
                       toast({
-                        title: "Error",
-                        description: result.error || "Couldn't remove report",
+                        title: "Couldn't remove report",
+                        description: result.error || "Try again.",
                         variant: "destructive",
                       });
                     }

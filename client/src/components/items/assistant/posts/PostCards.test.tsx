@@ -78,7 +78,7 @@ describe("a drafted post on the Create page", () => {
   it("says where it went, and leads there", () => {
     show({ created: "one" });
     expect(screen.getByTestId("assistant-post-moved")).toHaveTextContent("Moved to Create");
-    expect(screen.getByRole("link", { name: /Go on with it/ })).toHaveAttribute("href", "/create/one");
+    expect(screen.getByRole("link", { name: /Keep writing/ })).toHaveAttribute("href", "/create/one");
   });
 });
 

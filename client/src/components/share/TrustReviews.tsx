@@ -199,7 +199,7 @@ function VouchComposer({
       data-testid="vouch-composer"
     >
       <p id="vouch-type-label" className="mb-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-        What are you saying?
+        What do you want to say?
       </p>
       {/* Phones stack the two options; the side-by-side pair needs the sm width. */}
       <div role="radiogroup" aria-labelledby="vouch-type-label" className="flex flex-col gap-2 sm:flex-row">
@@ -209,7 +209,7 @@ function VouchComposer({
       <Textarea
         value={text}
         onChange={(ev) => setText(ev.target.value.slice(0, MAX_LEN))}
-        placeholder="Add a few words — optional"
+        placeholder="Add a few words (optional)"
         rows={3}
         className="mt-2 text-sm"
         data-testid="vouch-text"
@@ -234,7 +234,7 @@ function VouchComposer({
           </Button>
         )}
         <span className="w-full text-[11px] text-slate-400 dark:text-slate-500 sm:ml-auto sm:w-auto">
-          {text.length > 0 && `${text.length}/${MAX_LEN} · `}Public — anyone can see your review
+          {text.length > 0 && `${text.length}/${MAX_LEN} · `}Public. Anyone can see your review
         </span>
       </div>
       {error && (
@@ -469,7 +469,7 @@ export function TrustReviews({
                             </div>
                           ) : (
                             <p className="mt-0.5 text-xs italic text-slate-400 dark:text-slate-500">
-                              No note — a review by name alone
+                              Reviewed without a note
                             </p>
                           )}
                           {reply && (

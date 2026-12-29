@@ -338,7 +338,7 @@ describe("drafts already begun", () => {
     draftPost("two", "One", { then: ["Two"], sent: { out: [sentPost("a")] } });
     open("/create/drafts");
     press("Discard One");
-    expect(await screen.findByText(/What is published stays published/)).toBeTruthy();
+    expect(await screen.findByText(/already published stay up/)).toBeTruthy();
     press("Discard");
     await waitFor(() => expect(postDrafts(me)).toEqual([]));
   });
@@ -528,11 +528,11 @@ describe("on the writer's other devices", () => {
     h.sync = { state: "syncing", long: [] };
     const page = open("/create/drafts");
     expect(screen.getByText(/Looking for your drafts/)).toBeTruthy();
-    expect(screen.queryByText("Nothing begun")).toBeNull();
+    expect(screen.queryByText("No drafts yet")).toBeNull();
     page.unmount();
     keepSyncRow(me, { met: 1 });
     open("/create/drafts");
-    expect(screen.getByText("Nothing begun")).toBeTruthy();
+    expect(screen.getByText("No drafts yet")).toBeTruthy();
   });
 
   it("tells another device's version from the one it was kept beside, and what discarding does", async () => {
@@ -542,7 +542,7 @@ describe("on the writer's other devices", () => {
     open("/create/drafts");
     expect(screen.getByText(/From your other device/)).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Discard Night trams" })[0]);
-    expect(await screen.findByText(/goes from all your devices/)).toBeTruthy();
+    expect(await screen.findByText(/deletes it from all your devices/)).toBeTruthy();
   });
 });
 
@@ -627,12 +627,12 @@ describe("one home for every draft", () => {
     keepAnswerDraft(me, { as: "reply", on: { event: trams, author: "Ana" }, text: "until one", people: [] });
     withChat("/create/drafts");
     press("Discard From the chat");
-    expect(await screen.findByText(/only in this browser/)).toBeTruthy();
+    expect(await screen.findByText(/only saved in this browser/)).toBeTruthy();
     press("Discard");
     await waitFor(() => expect(waiting).toEqual([]));
     await waitFor(() => expect(screen.queryByRole("alertdialog") ?? screen.queryByRole("dialog")).toBeNull());
     press("Discard until one");
-    await screen.findByText(/only in this browser/);
+    await screen.findByText(/only saved in this browser/);
     press("Discard");
     await waitFor(() => expect(answerDrafts(me)).toEqual([]));
   });
@@ -655,7 +655,7 @@ describe("one home for every draft", () => {
     expect(h.left).toHaveBeenCalledWith(me);
     open("/create/drafts");
     press("Discard Hello");
-    expect(await screen.findByText(/goes from all your devices/)).toBeTruthy();
+    expect(await screen.findByText(/deletes it from all your devices/)).toBeTruthy();
   });
 
   it("takes in what another device wrote into the post on screen", () => {
@@ -722,7 +722,7 @@ describe("what they published", () => {
     page.unmount();
     h.settled = true;
     open("/create/published");
-    expect(screen.getByText("Nothing found")).toBeTruthy();
+    expect(screen.getByText("Nothing published yet")).toBeTruthy();
   });
 });
 

@@ -582,8 +582,8 @@ export function AppHero({ event }: { event: AppEvent }) {
           </div>
           {signedIn && grouped.followed.length === 0 && (
             <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400" data-testid="app-hero-reviews-showing-all">
-              No reviews from your network yet — showing all{" "}
-              {compactCount(Math.max(endorsements.reviewCount, voices.length))}
+              No reviews from your network yet. Showing all{" "}
+              {compactCount(Math.max(endorsements.reviewCount, voices.length))}.
             </p>
           )}
           {zapFaces.length > 0 && (

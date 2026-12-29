@@ -1081,7 +1081,7 @@ function KnowledgePanelBody({
           className="mt-3.5 inline-flex items-center gap-1.5 rounded-full bg-brand-primary px-4 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/50"
           data-testid="knowledge-panel-profile"
         >
-          Full profile & trust deep-dive <ArrowRight className="h-3 w-3" />
+          Full profile and trust details <ArrowRight className="h-3 w-3" />
         </Link>
         {/* Everything they published, searchable — the door X and YouTube put
           on a profile, here where the search already is. Once the search IS

@@ -41,9 +41,9 @@ export function useAssistantActions(definitions: AssistantDefinitions): Assistan
     try {
       await act();
     } catch (error) {
-      const fallback = error instanceof Error && error.message ? error.message : "No relay took it. Try again.";
+      const fallback = error instanceof Error && error.message ? error.message : "No relay accepted it. Try again.";
       const problem = signingProblem(error, fallback);
-      if (problem) toast({ title: "That didn’t go out", description: problem, variant: "destructive" });
+      if (problem) toast({ title: "Couldn’t publish that", description: problem, variant: "destructive" });
     } finally {
       setBusy(null);
       void queryClient.invalidateQueries({ queryKey: ["profile-tags", what.pubkey] });
@@ -67,7 +67,7 @@ export function useAssistantActions(definitions: AssistantDefinitions): Assistan
         }
         toast({
           title: `Tagged ${name} as ${tagName(to)}`,
-          description: `Saying it isn’t ${tagName(from)} didn’t go out, so it carries both tags for now.`,
+          description: `We couldn’t take off the ${tagName(from)} tag, so it has both tags for now.`,
           variant: "destructive",
         });
       }),
@@ -84,7 +84,7 @@ export function useAssistantActions(definitions: AssistantDefinitions): Assistan
             .filter((k) => !failed.includes(k))
             .map(tagName)
             .join(" or ")}`,
-          description: `It’s still tagged ${failed.map(tagName).join(" and ")}: that one didn’t go out.`,
+          description: `It’s still tagged ${failed.map(tagName).join(" and ")} because that change couldn’t be published.`,
           variant: "destructive",
         });
       }),

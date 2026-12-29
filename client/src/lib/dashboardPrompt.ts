@@ -36,9 +36,10 @@ export function dashboardPrompt({
   inviteDue: boolean;
   assistantDue?: boolean;
 }): DashboardPrompt | null {
-  if (activatePending) return { key: "activate", label: "Not visible in apps yet", action: "Activate Brainstorm" };
+  if (activatePending)
+    return { key: "activate", label: "Other apps can't see your scores yet", action: "Activate Brainstorm" };
   if (consentDue) return { key: "consent", label: "Use your scores in other apps", action: "Select Brainstorm" };
-  if (inviteDue) return { key: "invite", label: "Your network is live", action: "Invite friends" };
+  if (inviteDue) return { key: "invite", label: "Your scores are ready", action: "Invite friends" };
   if (assistantDue)
     return { key: "assistant", label: "Your assistant isn't published yet", action: "Publish assistant" };
   return null;

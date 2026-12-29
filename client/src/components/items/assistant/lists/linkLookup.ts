@@ -40,7 +40,7 @@ export async function resolveLink(given: ItemValues): Promise<Resolved> {
   const [from, url] = [LINK, ...Object.keys(given)]
     .map((name) => [name, webAddress(given[name])] as const)
     .find(([, at]) => at) ?? [null, null];
-  if (!url) return { found: "none", why: "Paste the page's link: that is what says which page it is." };
+  if (!url) return { found: "none", why: "Paste the page's link so I know which page you mean." };
   const said = Object.fromEntries(Object.entries(given).filter(([name]) => name === LINK || name !== from));
   const host = new URL(url).hostname.replace(/^www\./i, "");
 
@@ -65,7 +65,7 @@ export async function resolveLink(given: ItemValues): Promise<Resolved> {
       ...(format && { [FIELDS.format]: format }),
     },
     ...(!read && {
-      note: "The page couldn't be read, so check its headline: it's as it was said, not as the page has it.",
+      note: "The page couldn't be read, so check that its headline is right.",
     }),
   };
 }

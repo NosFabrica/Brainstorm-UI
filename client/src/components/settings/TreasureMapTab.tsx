@@ -43,7 +43,7 @@ import {
 import { getNip85RelayUrl } from "@/services/nostr";
 
 const INTRO =
-  "Your Treasure Map tells other apps where to find the insights your Assistant gathers from your trusted community — who to trust, what’s worth your attention, and how your community organizes ideas. Brainstorm keeps it up to date for you.";
+  "Your Treasure Map tells other apps where to find the scores, lists and concepts your Assistant works out from the people you trust. Brainstorm keeps it up to date for you.";
 const OVERRIDE_OFF = "Kept as they are; they take priority over this assignment.";
 const OVERRIDE_ON = "These will be removed from your Treasure Map.";
 const duties = (n: number) => `${n} individually assigned ${n === 1 ? "duty" : "duties"}`;
@@ -296,7 +296,7 @@ export function TreasureMapTab({ viewer }: { viewer: string | null | undefined }
                 {plan && <SaveProblem edit={edit} />}
 
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Mixed assignments can be reviewed on the{" "}
+                  You can review mixed assignments on the{" "}
                   <Link href={ADVANCED_PATH} className="font-medium text-brand-deep hover:underline">
                     Advanced page
                   </Link>
@@ -327,14 +327,14 @@ export function TreasureMapTab({ viewer }: { viewer: string | null | undefined }
             {plan && (
               <div className="border-t border-border">
                 <RawMapViewer
-                  show="View the raw Treasure Map — edited"
-                  hide="Hide the raw Treasure Map — edited"
+                  show="View the raw Treasure Map (edited)"
+                  hide="Hide the raw Treasure Map (edited)"
                   chip={
                     <Chip tone="amber" size="sm">
                       Unsaved draft
                     </Chip>
                   }
-                  label="Raw Treasure Map — edited"
+                  label="Raw Treasure Map (edited)"
                 >
                   <pre>{JSON.stringify(plan.draft, null, 2)}</pre>
                 </RawMapViewer>
@@ -345,7 +345,7 @@ export function TreasureMapTab({ viewer }: { viewer: string | null | undefined }
       )}
 
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-sm text-slate-500 dark:text-slate-400">
-        Need fine-grained control over every entry?
+        You can also set every entry yourself.
         <Link
           href={ADVANCED_PATH}
           className="inline-flex items-center gap-1 font-medium text-brand-deep hover:underline"

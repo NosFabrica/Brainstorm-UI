@@ -36,7 +36,8 @@ export function FeedEntryCard({ entry, onOpen }: { entry: FeedEntry; onOpen: (e:
   if (!entry.ids?.length) return null;
   return (
     <p className="pl-8 text-xs text-slate-500 dark:text-slate-400" data-testid="assistant-feed-earlier">
-      {entry.ids.length === 1 ? "A post" : `${entry.ids.length} posts`} from your feed were shown here.
+      {entry.ids.length === 1 ? "A post from your feed was" : `${entry.ids.length} posts from your feed were`} shown
+      here.
     </p>
   );
 }

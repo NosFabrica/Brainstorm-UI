@@ -87,7 +87,7 @@ describe("Where (the weather's place)", () => {
     const onChoose = show({ place: lisbon });
     expect(screen.getByTestId("front-page-where-place")).toHaveTextContent("Lisbon, Portugal");
     expect(screen.queryByRole("textbox", { name: "City" })).toBeNull();
-    const units = screen.getByRole("group", { name: "Temperature" });
+    const units = screen.getByRole("radiogroup", { name: "Temperature" });
     expect(within(units).getByRole("radio", { name: "°C" })).toBeChecked();
     fireEvent.click(within(units).getByRole("radio", { name: "°F" }));
     expect(onChoose).toHaveBeenLastCalledWith({ ...lisbon, fahrenheit: true });

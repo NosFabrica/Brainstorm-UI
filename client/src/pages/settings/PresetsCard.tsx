@@ -72,7 +72,7 @@ export function PresetsCard({
               style={{ fontFamily: "var(--font-display)" }}
               data-testid="text-presets-title"
             >
-              Trust Perspective
+              Trust perspective
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="text-presets-subtitle">
               Tune how Brainstorm weights trust signals
@@ -82,7 +82,8 @@ export function PresetsCard({
       </div>
       <div className="space-y-4 p-5">
         <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300" data-testid="text-presets-desc">
-          How strict your network is — who counts as verified. Counts update when you switch; saved to your account.{" "}
+          How strict your network is about who counts as verified. Counts update when you switch, and your choice is
+          saved to your account.{" "}
           <Link href="/faq" className="font-medium text-brand-link hover:underline" data-testid="link-presets-faq">
             What changes?
           </Link>
@@ -212,7 +213,7 @@ export function PresetsCard({
             className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400"
             data-testid="text-tier-granularity-desc"
           >
-            Simple: verified, unknown or flagged. Detailed: the full ladder. This device only.
+            This only changes what you see on this device.
           </p>
           <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2" data-testid="row-tier-granularity">
             {TIER_GRANULARITY_CHOICES.map((choice) => {
@@ -256,7 +257,7 @@ export function PresetsCard({
             className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400"
             data-testid="text-score-display-desc"
           >
-            How a person's standing is drawn for you, everywhere — or not at all. Flag warnings stay. This device only.
+            This changes how you see people's scores on this device. You'll still see flag warnings if you choose Off.
           </p>
           {/* Five options, one row on desktop; stacked full-width rows on
               mobile (label left, description right) — five centered columns

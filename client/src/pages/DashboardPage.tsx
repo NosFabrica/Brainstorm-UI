@@ -206,8 +206,8 @@ export default function DashboardPage() {
     onSuccess: ({ name }) => {
       setFirstPublishDone(); // the cache write collapses the prompt
       toast({
-        title: `${name} is live on Nostr!`,
-        description: "Speaking your scores to compatible Nostr apps.",
+        title: `${name} is live on Nostr`,
+        description: "It publishes your scores for compatible Nostr apps.",
         action: (
           <ToastAction altText="Customize your assistant" onClick={() => navigate("/settings?tab=assistants")}>
             Customize
@@ -258,7 +258,7 @@ export default function DashboardPage() {
       toast({
         title: hadPrev ? "Refreshing your scores" : "Calculating your network",
         description: hadPrev
-          ? "Your scores are being recalculated — results will update shortly."
+          ? "The new ones will show up shortly."
           : "We're scoring your network for the first time. You can keep exploring while it runs.",
         duration: 5000,
       });
@@ -576,8 +576,8 @@ export default function DashboardPage() {
         // and re-raises the prompt we're dismissing.
         setNip85ModalOpen(false);
         toast({
-          title: "Brainstorm activated!",
-          description: "Your scores are now available across the nostr ecosystem.",
+          title: "Brainstorm activated",
+          description: "Other Nostr apps can now find your scores.",
         });
       }}
     />
@@ -862,8 +862,8 @@ export default function DashboardPage() {
                       className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300"
                       data-testid="text-confirm-recalculate-dashboard-desc"
                     >
-                      This re-runs your full network trust calculation. It typically takes about 5 minutes and your
-                      current scores will be replaced with updated results.
+                      This re-runs your full network trust calculation. It usually takes about 5 minutes, and the new
+                      scores replace your current ones.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter className="mt-5 gap-2 sm:gap-2">
@@ -936,7 +936,7 @@ export default function DashboardPage() {
                 <div className="min-w-0">
                   <div className="text-[15px] font-bold text-slate-900 dark:text-slate-100">Building your network</div>
                   <div className="text-[13px] text-slate-500 dark:text-slate-400">
-                    You're all set — your scores are calculating. This can take a few minutes.
+                    Your scores are calculating. This can take a few minutes.
                   </div>
                 </div>
               </div>
@@ -1030,7 +1030,7 @@ export default function DashboardPage() {
               >
                 <h3 className="mb-4 flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-slate-100">
                   <Keyboard className="h-5 w-5 text-brand-primary dark:text-brand-link" />
-                  Keyboard Shortcuts
+                  Keyboard shortcuts
                 </h3>
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">

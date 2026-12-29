@@ -20,10 +20,10 @@ import { ActivityHeader, OutLink, PeopleFlow, QuotedRef, Section } from "./parts
 
 const RAIL_WORDS: Record<Zap["rail"], string> = {
   lightning: "Zapped over Lightning",
-  request: "Asked to zap — a request, not a payment",
+  request: "A request to zap, not a payment",
   cashu: "Nutzapped in Cashu ecash",
   bolt12: "Zapped over Lightning (BOLT12)",
-  onchain: "Zapped onchain — the amount is the sender's claim until the transaction confirms it",
+  onchain: "Zapped onchain. The amount is the sender's claim until the transaction confirms it.",
 };
 
 export function ZapHero({ event }: { event: ActivityEvent }) {
@@ -62,7 +62,7 @@ export function ZapHero({ event }: { event: ActivityEvent }) {
           <Chip tone="warning" size="sm" data-testid="zap-amount-unverified">
             Amount unverified
           </Chip>
-          The payer's signed request names no amount, so this one is only the receipt's word.
+          The payer's signed request names no amount, so this one is only what the receipt says.
         </p>
       )}
 

@@ -15,7 +15,7 @@ import { useSettled } from "@/hooks/useSettled";
 import type { ResolvedConcept } from "@/lib/conceptResolution";
 import { proxiedSrc } from "@/lib/imageProxy";
 
-const PAYWALL = { yes: "Behind a paywall", partial: "Some of it behind a paywall", no: null } as const;
+const PAYWALL = { yes: "Behind a paywall", partial: "Partly behind a paywall", no: null } as const;
 
 export default function LinkDraft({ event, resolved }: { event: NostrEvent; resolved: ResolvedConcept }) {
   const page = urlItemOf(event, resolved.governing);

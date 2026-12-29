@@ -50,7 +50,10 @@ export function DescribePhoto({
       // Words typed while it looked are the writer's.
       else if ("text" in answer) setSaid((now) => (now.trim() ? now : answer.text.slice(0, MOST)));
     } catch (e) {
-      if (!signal.aborted) setWrong(e instanceof Error && e.message ? e.message : "That didn't work. Try again.");
+      if (!signal.aborted)
+        setWrong(
+          e instanceof Error && e.message ? e.message : "Couldn't get a suggestion. Try again, or write it yourself.",
+        );
     } finally {
       if (!signal.aborted) setLooking(false);
     }
@@ -84,7 +87,7 @@ export function DescribePhoto({
               {looking ? "Looking at the photo…" : "Suggest one"}
             </Button>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Your AI model looks at the photo, and you can change what it says.
+              Your AI model will see the photo and write a description you can edit.
             </p>
           </div>
         )}

@@ -162,7 +162,7 @@ export function ShopPlaceSections({ event, detail }: { event: PageEvent; detail:
         {forSale === undefined ? (
           <SectionNote>Opening the shop…</SectionNote>
         ) : forSale.length === 0 ? (
-          <SectionNote>This shop has nothing for sale that the search relay has seen.</SectionNote>
+          <SectionNote>We couldn't find anything for sale in this shop.</SectionNote>
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {forSale.map(({ event: p, group }) => (

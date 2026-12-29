@@ -131,7 +131,7 @@ describe("a print cut off because the app left the screen", () => {
     expect(getPrintJob()?.paper?.html).toContain("The Nostr Observer");
     // The details say what happened.
     const log = getPrintJob()!.progress.log.map((line) => line.text);
-    expect(log).toContain("Brainstorm left the screen, and the print stopped");
+    expect(log).toContain("The print stopped because Brainstorm wasn't on screen");
     expect(log).toContain("Back on screen: picking up where it stopped");
   });
 

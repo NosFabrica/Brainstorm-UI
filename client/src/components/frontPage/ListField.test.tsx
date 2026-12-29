@@ -89,7 +89,7 @@ describe("ListField (a reader's teams or topics)", () => {
       const onChange = show(["Chicago Bul"], { check: check() });
       const warning = await screen.findByTestId("list-field-quiet");
       expect(warning).toHaveTextContent(
-        "Nothing about Chicago Bul from the people you trust this week. Check the spelling, or keep it if it has only been quiet.",
+        "Nothing about Chicago Bul from the people you trust this week. Check the spelling, or keep it if it's just been quiet.",
       );
       // It stays in the list: the reader decides.
       expect(item("Chicago Bul")).toBeInTheDocument();
@@ -105,16 +105,16 @@ describe("ListField (a reader's teams or topics)", () => {
       await waitFor(() => expect(said()).toHaveLength(2));
       const warnings = said();
       expect(warnings[0].textContent).toBe(
-        "Nothing about Borussia Dortmund from the people you trust this week. Keep it if it has only been quiet.",
+        "Nothing about Borussia Dortmund from the people you trust this week. Keep it if it's just been quiet.",
       );
       // One the reader typed themselves can still be a slip.
-      expect(warnings[1]).toHaveTextContent("Check the spelling, or keep it if it has only been quiet.");
+      expect(warnings[1]).toHaveTextContent("Check the spelling, or keep it if it's just been quiet.");
     });
 
     it("says when a name has nothing a paper can search for", async () => {
       show(["!!!"], { check: check() });
       expect(await screen.findByTestId("list-field-quiet")).toHaveTextContent(
-        "!!! has nothing a paper can search for, so a print skips it.",
+        "!!! isn't something we can search for, so your paper leaves it out.",
       );
     });
 

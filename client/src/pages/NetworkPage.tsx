@@ -694,8 +694,8 @@ export default function NetworkPage() {
             className="mt-1.5 text-sm leading-relaxed text-slate-500 dark:text-slate-400"
             data-testid="text-network-gate-description"
           >
-            Trust tiers, extended reach and network health all need your scores. They'll appear here as soon as the
-            first calculation lands.
+            Trust tiers, extended reach and network health all need your scores. They'll appear here when the first
+            calculation finishes.
           </p>
           <div className="mt-5">
             {/* The one shared way the app states this — same component the dashboard

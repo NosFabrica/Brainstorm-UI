@@ -142,7 +142,7 @@ describe("FirstRun (the questions before a reader's first paper)", () => {
     expect(within(who).getByRole("radio", { name: /My Brainstorm Assistant/ })).toBeChecked();
     // It prints with the reader's keys: the step says so.
     expect(screen.getByTestId("first-run-keys")).toHaveTextContent(
-      "It prints with keys you give it, and each morning's paper is paid from them.",
+      "It prints with keys you give it, and each morning's paper is billed to them.",
     );
   });
 
@@ -334,7 +334,7 @@ describe("FirstRun (the questions before a reader's first paper)", () => {
     addTo("Teams", "Chicago Bulls");
     expect(within(sketch).getByTestId("first-run-sketch-teams")).toHaveTextContent("Chicago Bulls");
     expect(screen.getByRole("heading", { level: 1 }).nextElementSibling).toHaveTextContent(
-      "For a box of what the people you trust said about them.",
+      "Your paper has a box for what the people you trust said about them.",
     );
     expect(screen.getByTestId("first-run-not-yet")).toHaveTextContent(
       "Papers you print here use this, so it shows in a paper you publish. Your Assistant and Amethyst don't use it yet.",
@@ -368,7 +368,7 @@ describe("FirstRun (the questions before a reader's first paper)", () => {
       addTo("Teams", "Borussia Dortmund");
       const warning = await screen.findByTestId("list-field-quiet");
       expect(warning.textContent).toBe(
-        "Nothing about Borussia Dortmund from the people you trust this week. Keep it if it has only been quiet.",
+        "Nothing about Borussia Dortmund from the people you trust this week. Keep it if it's just been quiet.",
       );
     } finally {
       offered.listed = undefined;

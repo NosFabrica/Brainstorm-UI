@@ -69,7 +69,7 @@ export const MORE_GROUPS: { title: string | null; tabs: { key: SearchTab; label:
 export const MORE_TABS: { key: SearchTab; label: string }[] = MORE_GROUPS.flatMap((g) => g.tabs);
 /** Where we're going, said under More without a door: agent suites — verifying and hiring agents — are on the roadmap (Benjamin, 2026-09-25). */
 export const SOON_TABS: { key: string; label: string; title: string }[] = [
-  { key: "agents", label: "Agents", title: "Verify and hire agents — coming to Brainstorm" },
+  { key: "agents", label: "Agents", title: "Verify and hire agents, coming to Brainstorm" },
 ];
 const TABS = [...PRIMARY_TABS, ...MORE_TABS];
 /**

@@ -138,7 +138,7 @@ describe("RoutstrPanel", () => {
     await openNode();
     fireEvent.click(screen.getByTestId("routstr-have-key"));
     fireEvent.change(screen.getByTestId("routstr-paste-key"), { target: { value: TOKEN } });
-    expect(screen.getByTestId("routstr-paste-cashu").textContent).toMatch(/Cashu token, not a key/);
+    expect(screen.getByTestId("routstr-paste-cashu").textContent).toMatch(/Cashu token, which is money/);
     expect(screen.getByTestId("routstr-paste-save")).toBeDisabled();
     // The token was never sent anywhere as a Bearer.
     expect(fetchMock.mock.calls.some(([, init]) => JSON.stringify(init ?? {}).includes(TOKEN))).toBe(false);

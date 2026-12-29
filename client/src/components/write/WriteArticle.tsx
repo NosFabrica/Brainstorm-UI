@@ -331,7 +331,7 @@ export function WriteArticle({
             `Adding ${sending} photos…`
           )
         ) : kept === "not" ? (
-          <span className="text-red-600 dark:text-red-400">Not saved: this browser is out of room</span>
+          <span className="text-red-600 dark:text-red-400">Not saved: this browser's storage is full</span>
         ) : kept === "empty" ? (
           "New article"
         ) : kept === "saving" ? (

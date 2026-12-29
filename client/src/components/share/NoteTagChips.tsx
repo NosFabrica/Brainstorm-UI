@@ -152,7 +152,7 @@ export function NoteTagRow({
           <Chip
             key={tag.key}
             tone={tag.myStance === "apply" ? "accent" : "brand"}
-            title={tag.description ? `${who} — ${tag.description}` : who}
+            title={tag.description ? `${who} · ${tag.description}` : who}
             data-testid="note-tag-chip"
             data-counted={tag.counted ? "true" : "false"}
             className={

@@ -54,7 +54,7 @@ export function useAccountBackup() {
       setBackupConfirm("");
       toast({
         title: "Backup saved",
-        description: "Saved to your password manager where supported — keep the file too.",
+        description: "Saved to your password manager where supported. Keep the file too.",
       });
     } catch (err) {
       const message = keyAccessMessage(err);

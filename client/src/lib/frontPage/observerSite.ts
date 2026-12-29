@@ -333,7 +333,7 @@ export function archiveHtml(index: EditionsIndex): string {
     .sort(newestFirst)
     .map((e) => {
       const headline = typeof e.headline === "string" && e.headline.trim() ? escapeHtml(e.headline.trim()) : "";
-      return `<li><a href=".${escapeHtml(editionPath(e.day))}">${escapeHtml(archiveDate(e.day))}</a>${headline ? ` <span class="dek">— ${headline}</span>` : ""}</li>`;
+      return `<li><a href=".${escapeHtml(editionPath(e.day))}">${escapeHtml(archiveDate(e.day))}</a>${headline ? ` <span class="dek">· ${headline}</span>` : ""}</li>`;
     })
     .join("\n");
   return `<!doctype html>
@@ -341,7 +341,7 @@ export function archiveHtml(index: EditionsIndex): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} — Archive</title>
+<title>${title} · Archive</title>
 <style>
 ${houseCss}
 .archive { max-width: 720px; margin: 0 auto; padding: 32px 22px 72px; }

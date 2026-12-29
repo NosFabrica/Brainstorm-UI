@@ -189,7 +189,7 @@ describe("EmbeddedArticleCard", () => {
     render(<EmbeddedArticleCard event={spec} author={{ name: "Russell" }} />);
     const img = screen.getByTestId("embedded-article").querySelector("img")!;
     expect(img.getAttribute("src")).toMatch(/nostr-implementation-decentralized-network-specs-cover/);
-    expect(img.getAttribute("alt")).toBe("Nostr Implementation — decentralized network specs");
+    expect(img.getAttribute("alt")).toBe("Nostr Implementation: decentralized network specs");
   });
 
   // NoorNote's capability profile lists forty kinds; its card ran to nine
@@ -309,7 +309,7 @@ describe("EmbeddedArticleCard", () => {
     render(<EmbeddedArticleCard event={recipe} author={{ name: "Joe" }} />);
     const img = screen.getByTestId("embedded-article").querySelector("img")!;
     expect(img.getAttribute("src")).toMatch(/cooking-recipe-easy-recipe-steps-cover/);
-    expect(img.getAttribute("alt")).toBe("Cooking Recipe — easy recipe steps");
+    expect(img.getAttribute("alt")).toBe("Cooking Recipe: easy recipe steps");
   });
 
   // "Read article" under a RECIPE label contradicts itself.

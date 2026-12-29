@@ -211,7 +211,7 @@ function OnTheListItIsOf({
       <p className="text-sm text-slate-500 dark:text-slate-400" data-testid="list-manager-version-of">
         A version of <AddressRef address={of} />.{" "}
         {mode === "item"
-          ? "Items go on that list, where everyone else's are."
+          ? "New items are added to that list, alongside everyone else's."
           : "These are that list's items, and any filed under this version."}
       </p>
       {mode === "item" ? (

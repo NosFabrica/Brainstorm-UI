@@ -46,7 +46,7 @@ function InboxStatus({ pubkey }: { pubkey: string }) {
     );
   return (
     <span className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300">
-      <AlertTriangle className="h-3 w-3" /> No inbox relays yet — can't receive private messages
+      <AlertTriangle className="h-3 w-3" /> Can't receive private messages: no inbox relays
     </span>
   );
 }

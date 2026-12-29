@@ -75,16 +75,16 @@ describe("an event", () => {
     const why = (makes: object, text?: string) => problemWith(event(makes, text), NOW);
     expect(why({ time: "19:00" })).toBeNull();
     expect(why({ time: "19:00" }, "  ")).toBe("Give it a title.");
-    for (const date of ["", "2026-02-30", "Friday"]) expect(why({ date })).toBe("Say which day it is.");
+    for (const date of ["", "2026-02-30", "Friday"]) expect(why({ date })).toBe("Pick a day.");
     expect(why({ date: "2026-12-23", time: "11:00" })).toBe("That time is already past.");
     // All day today is still on.
     expect(why({ date: "2026-12-23" })).toBeNull();
     expect(why({ date: "2026-12-22" })).toBe("That day is already past.");
     expect(why({ endDate: "2026-12-24" })).toBe("It ends before it starts.");
     // A time being typed isn't all day.
-    expect(why({ time: "" })).toBe("Say what time it starts.");
+    expect(why({ time: "" })).toBe("Add a start time.");
     expect(whenOf(event({ time: "" }).makes as never, LISBON, "en-US")).toEqual({ when: "" });
-    expect(() => madeTemplate(event({ date: "" }), at)).toThrow("Say which day it is.");
+    expect(() => madeTemplate(event({ date: "" }), at)).toThrow("Pick a day.");
   });
 });
 
@@ -116,9 +116,9 @@ describe("a poll", () => {
     expect(why({}, "")).toBe("Give it a question.");
     expect(why({ options: ["Yes", " "] })).toBe("Give it at least two answers.");
     expect(why({ options: ["Yes", "yes "] })).toBe("Two of its answers are the same.");
-    expect(why({ options: Array.from({ length: 11 }, (_, i) => `${i}`) })).toBe("Ten answers is the most.");
+    expect(why({ options: Array.from({ length: 11 }, (_, i) => `${i}`) })).toBe("A poll can have up to ten answers.");
     expect(why({ closes: { date: "2026-12-23", time: "11:00", zone: LISBON } })).toBe(
-      "It would close before it opens. Pick a later time.",
+      "That closing time has passed. Pick a later one.",
     );
   });
 });

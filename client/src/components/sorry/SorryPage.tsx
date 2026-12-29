@@ -31,17 +31,17 @@ const COPY: Record<SorryScope, { headline: string; line: string; body: string }>
   search: {
     headline: "Oops!",
     line: "Search is running behind.",
-    body: "Our servers are working hard to catch up. Please try again soon!",
+    body: "Our servers are catching up. Please try again soon!",
   },
   api: {
     headline: "Oops!",
     line: "Brainstorm is running behind.",
-    body: "Our servers are working hard to catch up. Please try again soon!",
+    body: "Our servers are catching up. Please try again soon!",
   },
   app: {
     headline: "Something went wrong.",
-    line: "This page hit a snag.",
-    body: "Reload to try again — nothing you did caused it.",
+    line: "This page stopped working.",
+    body: "Reload it to try again.",
   },
 };
 

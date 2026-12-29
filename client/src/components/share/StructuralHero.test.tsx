@@ -104,7 +104,7 @@ describe("StructuralHero", () => {
     const blob =
       "AgkXT1NChTXAHiDpLZZwu5PO5rAVpAxTeRwbCyrcWYDpXson5eEnf/JjsvZqC+V/P5uTF4sbspmfOlVeCi8aJb/oceACXS4VBRcA6s3FxVx0AUbFFqpQGtWjw7a4fu51pNS";
     const { unmount } = render(<StructuralHero event={event(30078, [["d", "ditto"]], blob)} />);
-    expect(screen.getByTestId("structural-content-shape")).toHaveTextContent("Encrypted — only its owner can read it");
+    expect(screen.getByTestId("structural-content-shape")).toHaveTextContent("Encrypted, so we can't show it");
     expect(screen.getByTestId("structural-hero").textContent).not.toContain("AgkXT1NCh");
     unmount();
 

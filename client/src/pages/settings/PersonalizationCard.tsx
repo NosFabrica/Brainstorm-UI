@@ -53,9 +53,8 @@ export function PersonalizationCard({ npub }: { npub: string | undefined }) {
           className="text-sm leading-relaxed text-slate-600 dark:text-slate-300"
           data-testid="text-personalization-desc"
         >
-          Choose exactly what appears on your public profile — which sections show, the order they're in, and who's
-          featured. Open the customizer to edit it live; your choices are published to Nostr, so you own them across
-          every client. Tags are separate: add those from your profile, and anyone can add one to you.
+          You can pick which sections show, their order and who's featured. Your choices are published to Nostr. Tags
+          are separate. You add those from your profile, and anyone can add one to you.
         </p>
         <div
           className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-slate-100 pt-4 dark:border-slate-800/60"
@@ -64,7 +63,7 @@ export function PersonalizationCard({ npub }: { npub: string | undefined }) {
           <div>
             <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">Theme</p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Light, Dark, or your system's. This device only.
+              Light, Dark, or the same as your system. This only changes this device.
             </p>
           </div>
           <ThemeToggle />

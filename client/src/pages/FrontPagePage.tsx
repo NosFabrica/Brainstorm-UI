@@ -613,7 +613,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     const outcome = await saving;
     publishUnsaved.current = !outcome.ok;
     if (outcome.ok) return outcome;
-    const error = outcome.error ?? "you didn't approve it, so your other devices don't know.";
+    const error = outcome.error ?? "you didn't approve it, so it isn't saved for your other devices.";
     return sections
       ? { ok: false, error: `${error} Who can read your papers has changed on this device only.` }
       : { ok: false, error, here: true };
@@ -842,7 +842,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
               <p className="text-foreground">
                 {noServer ? "Your Observer needs a file server to keep your papers on." : publishState.message}
               </p>
-              <p className="text-muted-foreground">Your paper is safe on this device.</p>
+              <p className="text-muted-foreground">Your paper is saved on this device.</p>
               {noServer ? (
                 <Button asChild className="w-full">
                   <Link href={FILE_SERVERS_SETTINGS} data-testid="front-page-publish-add-server">
@@ -1435,8 +1435,8 @@ function TurnedAway({ settled, onPrint, onDismiss }: { settled: boolean; onPrint
     <div className="space-y-4 text-sm" data-testid="front-page-turned-away" data-settled={settled}>
       <p className="text-foreground">
         {settled
-          ? "Your ranking is ready now: search ranks through you. Print again for today's paper."
-          : "Search isn't ranking through you yet, so the print was turned away. It's checked again; print once it's ready."}
+          ? "Search now ranks through your web of trust. Print again for today's paper."
+          : "Search isn't ranking through you yet, so today's paper didn't print. We'll check again, and you can print once it's ready."}
       </p>
       <div className="flex gap-2">
         <Button variant="outline" className="flex-1" onClick={onDismiss} data-testid="front-page-turned-away-dismiss">
@@ -1635,7 +1635,7 @@ function wotNote(wot: WotStep): string | undefined {
   if (wot.state === "pending") {
     return wot.phase === "indexing"
       ? "Your rankings are ready. Search picks them up in a few minutes."
-      : "Your rankings are on their way. This takes a few minutes.";
+      : "Your rankings are being prepared. This takes a few minutes.";
   }
   if (wot.state === "todo" && wot.why === "uncalculated") return "Your rankings haven't been calculated yet.";
   if (wot.state === "todo" && wot.why === "failed") return "The last calculation didn't finish.";
@@ -1942,7 +1942,7 @@ function Refused({ violations, changes }: { violations: Violation[]; changes: Re
         <AlertTriangle className="h-4 w-4" />
         <AlertTitle>The page didn't pass the check</AlertTitle>
         <AlertDescription>
-          It quoted, linked or showed something the corpus doesn't back, so it isn't shown.
+          Something it quoted, linked or pictured isn't in the posts it was written from, so the page isn't shown.
         </AlertDescription>
       </Alert>
       <Card className="divide-y divide-border p-0">

@@ -29,7 +29,7 @@ export function NetworkHeader({
             Your <span className="text-brand-link">Network</span>
           </>
         }
-        subtitle="Browse and manage your social graph connections."
+        subtitle="See and manage who you're connected to on Nostr."
         testId="section-network-header"
       />
       {/* Whose scores these are, said once where every row's ring and coin follow it. */}

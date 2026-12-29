@@ -142,10 +142,7 @@ describe("MusicResults — the V4V lists while browsing", () => {
     open({ podcastIndex: { songs: [song(1, "Step Into the Light")], musicians: [torcon], loading: false } });
     const marks = screen.getAllByTestId("music-v4v-why");
     expect(marks).toHaveLength(2);
-    expect(marks[0]).toHaveAttribute(
-      "aria-label",
-      "Value-for-value: listeners pay these artists directly, no label and no platform between them.",
-    );
+    expect(marks[0]).toHaveAttribute("aria-label", "Value-for-value: listeners pay these artists directly.");
   });
 
   it("the front runs trust first: the network's musicians, then value-for-value songs and musicians, then Wavlake's chart, then New on Nostr", () => {

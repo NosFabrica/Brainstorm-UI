@@ -20,7 +20,7 @@ it("says vendors and music are here, and only communities are still to come", as
   await userEvent.click(screen.getByTestId("hero-dot-2"));
   expect(
     await screen.findByText(
-      "It starts with finding real people. Vendors and music are here too, and communities are coming next.",
+      "Finding people came first. Now you can look through things for sale and music the same way, and communities are coming next.",
     ),
   ).toBeInTheDocument();
 });

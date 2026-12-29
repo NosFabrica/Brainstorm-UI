@@ -83,10 +83,10 @@ export function NetworkFiltersCard({
                 className="text-sm font-bold tracking-tight text-slate-800 dark:text-slate-200"
                 style={{ fontFamily: "var(--font-display)" }}
               >
-                Network Filters
+                Network filters
               </CardTitle>
               <CardDescription className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                Social Graph
+                Social graph
               </CardDescription>
             </div>
           </div>
@@ -175,7 +175,7 @@ export function NetworkFiltersCard({
                   const count = getGroupCount(group.key);
                   return (
                     <option key={k} value={k}>
-                      {group.label} — {count}
+                      {group.label}: {count}
                     </option>
                   );
                 },

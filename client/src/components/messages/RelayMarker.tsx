@@ -59,7 +59,7 @@ export function authProblemLabel(problem: RelayAuthProblem): string {
 
 /** Another go: the signer's no needs a fresh approval; anything else, a fresh try. */
 export function authAgainLabel(problem: RelayAuthProblem): string {
-  return problem.by === "signer" ? "Rejected - Ask again" : "Try again";
+  return problem.by === "signer" ? "Ask again" : "Try again";
 }
 
 /** Which of `urls` have a login that didn't happen: the signer's no apart from everything else. */

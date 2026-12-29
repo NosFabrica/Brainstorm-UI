@@ -123,7 +123,7 @@ describe("resolveShow", () => {
     expect(await resolveShow({ title: "Night Lines", "feed-url": "https://feeds.example/guessed" })).toMatchObject({
       found: "one",
       values: { "feed-url": "https://feeds.example/night" },
-      note: expect.stringMatching(/isn't the one the directory has/),
+      note: expect.stringMatching(/directory has a different feed/),
     });
   });
 

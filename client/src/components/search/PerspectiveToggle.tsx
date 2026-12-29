@@ -83,7 +83,7 @@ export function PerspectiveToggle({
       <button
         type="button"
         onClick={() => setLocation(loginHref)}
-        aria-label="My perspective — sign in"
+        aria-label="My perspective, sign in"
         title="Sign in to search through the people you trust"
         className={segment(false)}
         data-testid="toggle-home-pov-signin"

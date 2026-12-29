@@ -186,7 +186,7 @@ export default function CreatePage() {
             ) : (
               <EmptyState
                 icon={PenLine}
-                title="Nothing begun"
+                title="No drafts yet"
                 description="What you write is kept here until you publish it."
               />
             )}

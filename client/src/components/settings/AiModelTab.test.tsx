@@ -326,7 +326,7 @@ describe("removing a Routstr key (audit, 2026-11-20)", () => {
         timeout: 3000,
       });
       const warning = screen.getByTestId("ai-model-remove-routstr");
-      expect(warning).toHaveTextContent(/lost with it/);
+      expect(warning).toHaveTextContent(/you lose them/);
       fireEvent.click(screen.getByTestId("ai-model-refund"));
       await act(async () => fireEvent.click(screen.getByTestId("ai-model-refund-confirm")));
       const dialog = screen.getByRole("alertdialog");
@@ -356,7 +356,7 @@ describe("with Brainstorm AI offered", () => {
     state.mockReturnValue({ status: "ready", keys: [{ key: SECRET, url: OPENROUTER }] });
     render(<AiModelTab />);
     expect(screen.getByTestId("ai-model-status")).toHaveTextContent("Using OpenRouter");
-    expect(screen.getByTestId("ai-model-lede")).toHaveTextContent("Bring your own AI");
+    expect(screen.getByTestId("ai-model-lede")).toHaveTextContent("Add a key for the AI model you want to use");
   });
 
   it("doesn't say it while a saved key is locked, or still being read", () => {
