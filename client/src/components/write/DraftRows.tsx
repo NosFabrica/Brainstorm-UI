@@ -4,7 +4,7 @@
  * post, and what only the chat can publish opens at its card in its conversation.
  */
 import { useState, type ReactNode } from "react";
-import { FileText, List, MessageSquare, Reply, Trash2, type LucideIcon } from "lucide-react";
+import { AudioLines, FileText, Image, List, MessageSquare, Reply, Trash2, Video, type LucideIcon } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { BusyConfirmDialog } from "@/components/BusyConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -17,9 +17,11 @@ import { dropAnswerDraft } from "@/lib/answerDrafts";
 import { wordCount } from "@/lib/articles/article";
 import { dropArticle, syncRow } from "@/lib/articles/drafts";
 import { dropPostDraft, postsMet } from "@/lib/postDrafts";
+import { filesIn, type PostFile } from "@/lib/postFiles";
 import { textsOf } from "@/lib/postTemplate";
 import { eventPath } from "@/lib/shareId";
-import type { Piece } from "@/lib/turnInto";
+import { kindOf, type Piece, type PieceKind } from "@/lib/turnInto";
+import { letGoOf, shownAt, stopFiles } from "@/services/postUploads";
 
 const NAMES = {
   post: "Post",
@@ -31,6 +33,28 @@ const NAMES = {
   item: "List item",
 } as const;
 type Said = keyof typeof NAMES;
+
+export const KIND_ICONS: Record<PieceKind, LucideIcon> = {
+  post: MessageSquare,
+  article: FileText,
+  photos: Image,
+  video: Video,
+  audio: AudioLines,
+};
+const filesOf = (all: AnyDraft): PostFile[] =>
+  all.from === "create" && all.piece.kind === "post" ? (all.piece.draft.files ?? []) : [];
+const photosSaid = (n: number) => (n === 1 ? "1 photo" : `${n} photos`);
+/** What it is made with, in a word or two; nothing for words alone. */
+const madeWith = ([first, ...rest]: PostFile[]) =>
+  !first
+    ? ""
+    : [first, ...rest].every((f) => f.kind === "photo")
+      ? photosSaid(rest.length + 1)
+      : rest.length
+        ? `${rest.length + 1} files`
+        : first.kind === "video"
+          ? "Video"
+          : "Audio";
 
 export const shortDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 const firstLine = (words: string | undefined) => words?.trim().split("\n")[0] || "Untitled";
@@ -44,23 +68,43 @@ function nameOf(all: AnyDraft): string {
   if (all.from === "post") return firstOf(textsOf(all.answer));
   if (all.from === "chat") return firstLine(all.draft.words);
   const { piece } = all;
-  return piece.kind === "article" ? piece.draft.title.trim() || "Untitled" : firstOf(textsOf(piece.draft));
+  if (piece.kind === "article") return piece.draft.title.trim() || "Untitled";
+  const { title, as = "post", files } = piece.draft;
+  const texts = textsOf(piece.draft);
+  if (title?.trim() && as !== "post" && as !== "audio") return title.trim();
+  return texts.some((t) => t.trim()) ? firstOf(texts) : title?.trim() || madeWith(filesIn(as, files)) || "Untitled";
 }
+
+const NAMES_OF = { video: "Video", audio: "Audio" } as const;
 
 function whatIs(all: AnyDraft): string {
   if (all.from === "post") return whatOf(all.answer.as, all.answer.on.author);
   if (all.from === "chat") return `${whatOf(all.draft.is, all.draft.author, all.draft.then)} · From Brainstorm`;
   const { piece } = all;
   const copy = piece.draft.copy && "From your other device";
-  if (piece.kind === "post") return copy || whatOf("post", undefined, piece.draft.then?.length);
+  if (piece.kind === "post") {
+    const { as = "post", then, files } = piece.draft;
+    const made = madeWith(filesIn(as, files));
+    if (copy) return copy;
+    if (as !== "post") return as === "photos" ? made || "Photos" : NAMES_OF[as];
+    return [whatOf("post", undefined, then?.length), made && made.toLowerCase()].filter(Boolean).join(" · ");
+  }
   const what = copy || (piece.draft.published ? "Changes to a published article" : "Article");
   return `${what} · ${wordCount(piece.draft.body)} words`;
 }
 
 function iconOf(all: AnyDraft): LucideIcon {
-  if (all.from === "create") return all.piece.kind === "post" ? MessageSquare : FileText;
+  if (all.from === "create") return KIND_ICONS[kindOf(all.piece)];
   const is = all.from === "post" ? all.answer.as : all.draft.is;
   return is === "reply" || is === "comment" ? Reply : is === "item" ? List : MessageSquare;
+}
+
+/** What shows it: its first photo, or its video's cover. */
+function pictureOf(all: AnyDraft): string | undefined {
+  const as = all.from === "create" && all.piece.kind === "post" ? all.piece.draft.as : undefined;
+  const first = filesIn(as ?? "post", filesOf(all)).find((f) => f.kind === "photo" || f.cover);
+  const url = first && (first.kind === "photo" ? first.url : first.cover?.url);
+  return url && shownAt(url);
 }
 
 const isShared = (me: string, { kind, draft }: Piece) =>
@@ -85,7 +129,14 @@ function lost(me: string, draft: AnyDraft): string {
 function discard(me: string, draft: AnyDraft): void {
   if (draft.from === "post") dropAnswerDraft(me, draft.answer.on.event.id, draft.answer.as);
   else if (draft.from === "chat") draft.draft.discard();
-  else (draft.piece.kind === "post" ? dropPostDraft : dropArticle)(me, draft.piece.draft.id);
+  else if (draft.piece.kind === "article") dropArticle(me, draft.piece.draft.id);
+  else {
+    const { id, files = [], copy } = draft.piece.draft;
+    stopFiles(id);
+    dropPostDraft(me, id);
+    // One kept beside another device's version has the files that one has: they are that one's to let go of.
+    if (!copy) letGoOf(me, files);
+  }
 }
 
 /** What takes the row's width, and is pressed. */
@@ -98,8 +149,11 @@ export function RowWords({
   name,
   about,
   way,
+  picture,
 }: {
   Icon: LucideIcon;
+  /** Shown in place of the icon. */
+  picture?: string;
   name: string;
   about: string;
   /** Where pressing it leads, where that isn't this page. */
@@ -107,7 +161,16 @@ export function RowWords({
 }) {
   return (
     <>
-      <Icon className="h-5 w-5 shrink-0 text-slate-400" aria-hidden />
+      {picture ? (
+        <img
+          src={picture}
+          alt=""
+          loading="lazy"
+          className="-ml-1 h-11 w-11 shrink-0 rounded-lg bg-slate-100 object-cover dark:bg-slate-800"
+        />
+      ) : (
+        <Icon className="h-5 w-5 shrink-0 text-slate-400" aria-hidden />
+      )}
       <span className="min-w-0 flex-1">
         <span className="block truncate font-semibold text-slate-900 dark:text-slate-100">{name}</span>
         <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{about}</span>
@@ -163,6 +226,7 @@ export function DraftRows({ me, drafts }: { me: string; drafts: AnyDraft[] }) {
           const words = (
             <RowWords
               Icon={iconOf(draft)}
+              picture={pictureOf(draft)}
               name={name}
               about={`${whatIs(draft)} · ${shortDate(draft.at)}`}
               way={to?.way}
@@ -199,7 +263,11 @@ export function DraftRows({ me, drafts }: { me: string; drafts: AnyDraft[] }) {
         open={!!going}
         onOpenChange={(is) => !is && setGoing(null)}
         title={`Discard "${going ? nameOf(going) : ""}"?`}
-        description={going ? lost(me, going) : ""}
+        description={
+          going
+            ? `${lost(me, going)}${filesOf(going).length ? " We'll also ask the file server to delete its files." : ""}`
+            : ""
+        }
         confirmLabel="Discard"
         destructive
         onConfirm={async () => {

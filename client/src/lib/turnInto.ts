@@ -5,10 +5,13 @@
  */
 import { blocksOf, type ArticleDraft } from "@/lib/articles/article";
 import type { PostDraft } from "@/lib/postDrafts";
+import type { PostAs } from "@/lib/postFiles";
 import { textsOf } from "@/lib/postTemplate";
 
 export type Piece = { kind: "post"; draft: PostDraft } | { kind: "article"; draft: ArticleDraft };
-export type PieceKind = Piece["kind"];
+/** What the page makes: a post with files is kept as any post is. */
+export type PieceKind = PostAs | "article";
+export const kindOf = ({ kind, draft }: Piece): PieceKind => (kind === "article" ? kind : (draft.as ?? "post"));
 
 /** A line that Markdown takes as an item of a list: the lines beside it need nothing to stay lines. */
 const ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
@@ -55,7 +58,8 @@ export const articleAsText = ({ title, subtitle, body }: ArticleDraft): string =
 
 /** Whether its words are all there is to it, so that nothing is lost where another kind takes its place. */
 export function isOnlyWords({ kind, draft }: Piece): boolean {
-  if (kind === "post") return !draft.then?.length && !draft.people.length && !draft.sent;
+  if (kind === "post")
+    return !draft.then?.length && !draft.people.length && !draft.sent && !draft.files?.length && !draft.title?.trim();
   const { title, subtitle, cover, photos, published, copy, changes, body } = draft;
   if (title.trim() || subtitle.trim() || cover || photos?.length || published || copy || changes?.length) return false;
   return articleAsText(draft) === body.trim().replace(/\\\n/g, "\n");

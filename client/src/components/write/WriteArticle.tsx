@@ -7,19 +7,11 @@
  * The Brainstorm Assistant is beside it for whoever asks for it (WriteFrame):
  * what it suggests comes in through the draft as it is kept, and is drawn over the writer's words.
  */
-import {
-  Suspense,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { CoverPhoto } from "@/components/write/CoverPhoto";
+import { Line } from "@/components/write/Line";
 import { PublishArticle } from "@/components/write/PublishArticle";
 import { SyncMark } from "@/components/write/SyncMark";
 import { KindRow, WriteFrame, type Kinds } from "@/components/write/WriteFrame";
@@ -37,6 +29,7 @@ import {
 import { dropArticle, keepArticle, useArticleDrafts, syncRow } from "@/lib/articles/drafts";
 import { wordsOf } from "@/lib/articles/sync";
 import { sizesOf } from "@/lib/articles/photos";
+import type { PieceKind } from "@/lib/turnInto";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import { eventPath } from "@/lib/shareId";
 import { cn } from "@/lib/utils";
@@ -48,56 +41,6 @@ const StoryEditor = lazyWithReload(() => import("@/components/write/StoryEditor"
 
 /** How long after the last key it is kept: every key of a long article would be written out whole. */
 const KEEP_AFTER_MS = 400;
-
-/** A line that grows with what is typed in it. Enter goes on to what is under it. */
-function Line({
-  label,
-  value,
-  onChange,
-  onNext,
-  className,
-  autoFocus,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  onNext: () => void;
-  className: string;
-  autoFocus?: boolean;
-}) {
-  const field = useRef<HTMLTextAreaElement>(null);
-  const fit = useCallback(() => {
-    const el = field.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, []);
-  useLayoutEffect(fit, [fit, value]);
-  useEffect(() => {
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
-  }, [fit]);
-  return (
-    <textarea
-      ref={field}
-      rows={1}
-      autoFocus={autoFocus}
-      aria-label={label}
-      placeholder={label}
-      value={value}
-      onChange={(e) => onChange(e.target.value.replace(/\n+/g, " "))}
-      onKeyDown={(e: KeyboardEvent) => {
-        if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-        e.preventDefault();
-        onNext();
-      }}
-      className={cn(
-        "block w-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500",
-        className,
-      )}
-    />
-  );
-}
 
 const canPublish = (d: ArticleDraft) => !!d.title.trim() && !!d.body.trim();
 
@@ -157,7 +100,7 @@ export function WriteArticle({
   helped: boolean;
   onHelp: (open: boolean) => void;
   /** It is to be something else, as it stands. */
-  onPick: (draft: ArticleDraft) => void;
+  onPick: (to: PieceKind, draft: ArticleDraft) => void;
   /** It has been kept, under its id. */
   onKept: () => void;
 }) {
@@ -294,7 +237,7 @@ export function WriteArticle({
     ...kinds,
     now: "article",
     // Changes to a published one, and a photo on its way, are this article's.
-    pick: draft.published || sending > 0 ? undefined : () => (keep(), onPick(latest.current)),
+    pick: draft.published || sending > 0 ? undefined : (to) => (keep(), onPick(to, latest.current)),
   };
 
   return (

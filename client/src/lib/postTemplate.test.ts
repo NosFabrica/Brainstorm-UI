@@ -206,3 +206,72 @@ describe("what can't be answered from here", () => {
     for (const kind of [1, 1111, 20, 30023, 31923, 39999]) expect(cantAnswer(event({ kind }))).toBeNull();
   });
 });
+
+describe("a post with files", () => {
+  const tram = {
+    kind: "photo" as const,
+    url: "https://files.test/tram.jpg",
+    type: "image/jpeg",
+    hash: id("a"),
+    size: { w: 2048, h: 1365 },
+    alt: "A tram\nat night",
+  };
+  const film = {
+    kind: "video" as const,
+    url: "https://files.test/tram.mp4",
+    type: "video/mp4",
+    hash: id("b"),
+    size: { w: 1080, h: 1920 },
+    secs: 48.2,
+    alt: "",
+    cover: { url: "https://files.test/still.jpg", hash: id("c") },
+  };
+  const tramTag = ["imeta", `url ${tram.url}`, "m image/jpeg", "dim 2048x1365", `x ${id("a")}`, "alt A tram at night"];
+  const filmTag = [
+    "imeta",
+    `url ${film.url}`,
+    "m video/mp4",
+    "dim 1080x1920",
+    "duration 48.2",
+    `x ${id("b")}`,
+    `image ${film.cover.url}`,
+  ];
+
+  it("stays a kind 1, their addresses under its words (NIP-92)", () => {
+    expect(made({ text: "Last one home. #lisbon", files: [tram, film] })).toEqual({
+      kind: 1,
+      content: `Last one home. #lisbon\n\n${tram.url}\n${film.url}`,
+      tags: [["t", "lisbon"], tramTag, filmTag],
+    });
+    expect(made({ text: "", files: [tram] }).content).toBe(tram.url);
+  });
+
+  it("is a photo set where it is made as one (NIP-68)", () => {
+    expect(
+      made({
+        text: "One roll. #lisbon",
+        as: "photos",
+        title: " A night with the 28 ",
+        topics: ["trams", "lisbon"],
+        files: [tram],
+      }),
+    ).toEqual({
+      kind: 20,
+      content: "One roll. #lisbon",
+      tags: [
+        ["title", "A night with the 28"],
+        ["t", "lisbon"],
+        ["t", "trams"],
+        tramTag,
+        ["m", "image/jpeg"],
+        ["x", id("a")],
+      ],
+    });
+  });
+
+  it("is a video where it is made as one, short or not (NIP-71)", () => {
+    const video = (file: typeof film) => made({ text: "The bell.", as: "video", title: "12:52", files: [file] });
+    expect(video(film)).toEqual({ kind: 22, content: "The bell.", tags: [["title", "12:52"], filmTag] });
+    expect(video({ ...film, size: { w: 1920, h: 1080 } }).kind).toBe(21);
+  });
+});

@@ -22,12 +22,15 @@ export function DescribePhoto({
   photo,
   title,
   onKeep,
+  onCover,
   onClose,
 }: {
   photo: StoryPhoto;
-  /** The article's. */
+  /** Of what it is in. */
   title: string;
   onKeep: (alt: string) => void;
+  /** Kept, and put first; not where it is already, or there is no first. */
+  onCover?: (alt: string) => void;
   onClose: () => void;
 }) {
   const assistant = useAssistant();
@@ -37,6 +40,7 @@ export function DescribePhoto({
   const [wrong, setWrong] = useState("");
   const stop = useRef<AbortController | null>(null);
   useEffect(() => () => stop.current?.abort(), []);
+  const now = () => said.replace(/\s+/g, " ").trim();
   const suggest = async () => {
     if (!assistant) return;
     const { signal } = (stop.current = new AbortController());
@@ -113,7 +117,12 @@ export function DescribePhoto({
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={() => onKeep(said.replace(/\s+/g, " ").trim())}>Save</Button>
+          {onCover && (
+            <Button variant="outline" onClick={() => onCover(now())}>
+              Make it the cover
+            </Button>
+          )}
+          <Button onClick={() => onKeep(now())}>Save</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

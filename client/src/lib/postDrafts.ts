@@ -7,13 +7,16 @@
 import { useSyncExternalStore } from "react";
 import { accountKey } from "@/lib/accountStorage";
 import type { Met } from "@/lib/draftMeet";
+import type { PostAs } from "@/lib/postFiles";
 import type { PostOffer } from "@/lib/postOffers";
 import { textsOf, type PostWords } from "@/lib/postTemplate";
 import type { ThreadSent } from "@/services/notes";
 
-export interface PostDraft extends Pick<PostWords, "text" | "then"> {
+export interface PostDraft extends Pick<PostWords, "text" | "then" | "title" | "topics" | "files"> {
   id: string;
   people: NonNullable<PostWords["people"]>;
+  /** What it is being made as; an ordinary post without it. */
+  as?: Exclude<PostAs, "post">;
   /** How far a thread has got, where publishing it has begun. */
   sent?: ThreadSent;
   /** Other words for it from Brainstorm, for its writer to use or not. They stay on this device. */
@@ -68,11 +71,12 @@ function write(me: string, drafts: PostDraft[]): boolean {
 export const fixedOf = (sent: ThreadSent | undefined): number => (sent ? sent.out.length + (sent.signed ? 1 : 0) : 0);
 
 /** Whether there is anything in it to keep. */
-export const postHasWords = (d: Pick<PostDraft, "text" | "then">): boolean => textsOf(d).some((text) => text.trim());
+export const postHasAny = (d: Pick<PostDraft, "text" | "then" | "title" | "files">): boolean =>
+  !!d.files?.length || !!d.title?.trim() || textsOf(d).some((text) => text.trim());
 
 /** Keeps a post as it stands. Emptied, there is nothing to keep. False where it wasn't kept. */
 export function keepPostDraft(me: string, draft: Omit<PostDraft, "at">): boolean {
-  if (!draft.sent && !postHasWords(draft)) return dropPostDraft(me, draft.id);
+  if (!draft.sent && !postHasAny(draft)) return dropPostDraft(me, draft.id);
   const others = postDrafts(me).filter((d) => d.id !== draft.id);
   if (!write(me, [{ ...draft, at: Date.now() }, ...others])) return false;
   const { gone } = postsMet(me);

@@ -9,6 +9,7 @@
 import type { NostrEvent } from "nostr-tools";
 import { npubEncode } from "nostr-tools/nip19";
 import { naddrForEvent } from "@/lib/articleLinks";
+import { filesIn, imetaOf, isShort, type PostAs, type PostFile } from "@/lib/postFiles";
 import { COMMENT_KIND, mentionPubkeysFromContent, replyRefs, VOICE_REPLY_KIND } from "@/lib/noteRefs";
 import { tagWithHint } from "@/lib/relayRouting";
 import { nostrUriForEvent } from "@/lib/shareId";
@@ -46,6 +47,12 @@ export interface PostWords {
   people?: PostPerson[];
   /** The posts after it, where it begins a thread: each its words, in order. */
   then?: string[];
+  /** What goes out with it, or with a thread's first, and what kind of post that makes. Never on an answer or a quote. */
+  files?: PostFile[];
+  as?: PostAs;
+  /** A photo set's or a video's. */
+  title?: string;
+  topics?: string[];
 }
 
 /** The longest a thread goes, its first post among them. */
@@ -53,6 +60,11 @@ export const THREAD_MOST = 10;
 
 /** The words of a post, and of each after it in its thread. */
 export const textsOf = ({ text, then = [] }: Pick<PostWords, "text" | "then">): string[] => [text, ...then];
+
+/** A photo set (NIP-68), and a video, short or not (NIP-71). */
+export const PICTURE_KIND = 20;
+export const VIDEO_KIND = 21;
+export const SHORT_VIDEO_KIND = 22;
 
 export type PostKind = "post" | "reply" | "comment" | "quote";
 
@@ -163,7 +175,7 @@ export const unpicked = ({ people = [], ...words }: PostWords): PostPerson[] =>
  * before it told isn't told again. Throws, in words for the reader, for what can't be answered or quoted.
  */
 export function postTemplate(
-  { text, answers, quotes, people = [] }: PostWords,
+  { text, answers, quotes, people = [], files: all = [], as = "post", title = "", topics = [] }: PostWords,
   { me, hint, goesOn = false }: { me: string; hint: Hint; goesOn?: boolean },
 ): { kind: number; content: string; tags: string[][] } {
   const on = answers ?? quotes;
@@ -184,13 +196,29 @@ export function postTemplate(
   const mentioned = [...new Set(mentionPubkeysFromContent(named))].filter((pk) => !told.has(pk));
   // Its hashtags as `t` tags (NIP-24), lower case and each once, so a hashtag's page finds the post.
   const hashtags = [...named.matchAll(/(?:^|\s)#([\p{L}\p{N}_]+)/gu)].map((m) => m[1].toLowerCase());
+  const words = [
+    ...tags,
+    ...mentioned.map((pk) => tagWithHint("p", pk, hint(pk))),
+    ...[...new Set([...hashtags, ...topics])].map((t) => ["t", t]),
+  ];
+  const files = filesIn(as, all);
+  const media = files.map(imetaOf);
+  if (as === "photos" || as === "video")
+    return {
+      kind: as === "photos" ? PICTURE_KIND : isShort(files[0]) ? SHORT_VIDEO_KIND : VIDEO_KIND,
+      content: named,
+      tags: [
+        ["title", title.trim()],
+        ...words,
+        ...media,
+        // For whoever asks a relay for photos by these.
+        ...(as === "photos" ? [...new Set(files.map((f) => f.type))].map((type) => ["m", type]) : []),
+        ...(as === "photos" ? files.map((f) => ["x", f.hash]) : []),
+      ],
+    };
   return {
     kind: answers && answers.event.kind !== 1 ? COMMENT_KIND : 1,
-    content: quote ? `${named}\n\n${quote.link}` : named,
-    tags: [
-      ...tags,
-      ...mentioned.map((pk) => tagWithHint("p", pk, hint(pk))),
-      ...[...new Set(hashtags)].map((t) => ["t", t]),
-    ],
+    content: [named, quote ? quote.link : files.map((f) => f.url).join("\n")].filter(Boolean).join("\n\n"),
+    tags: [...words, ...media],
   };
 }

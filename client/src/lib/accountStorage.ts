@@ -42,6 +42,8 @@ const NAMESPACES = {
   brainstorm_alerts_collapsed: "device",
   brainstorm_alerts_clear_dismissed: "device",
   brainstorm_personalization: "device",
+  // The hashes of files in posts published from here (services/postUploads): never asked to be deleted.
+  brainstorm_files_out: "device",
   brainstorm_profile_prefs_draft: "device",
   // Both are keyed by pubkey by hand rather than through `accountKey`, which is
   // how they went unregistered — and unregistered means "let this account go for

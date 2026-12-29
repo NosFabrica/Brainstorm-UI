@@ -93,6 +93,29 @@ describe("an empty one", () => {
   });
 });
 
+describe("the words with their photos", () => {
+  it("are one text, and the model is told it can't see what they go with", async () => {
+    words = { ...words, texts: ["One roll."], as: "photos" };
+    const { told, asked } = await turn([
+      calls("change_post", { thread: ["One.", "Two."] }),
+      calls("change_post", { versions: ["From the last run to the first."] }),
+      says("Here."),
+    ]);
+    expect(JSON.stringify(asked[0])).toContain(
+      "words with the photos they are publishing, which you can't see or hear",
+    );
+    expect(JSON.stringify(asked[0].tools.find((t) => t.name === "change_post"))).not.toContain("thread");
+    expect(told.map((t) => t.status)).toEqual(["problems", "suggested"]);
+    expect(words.texts).toEqual(["One roll."]);
+  });
+  it("aren't drafted as a thread", async () => {
+    words = { ...words, as: "photos" };
+    const { told } = await turn([calls("draft_post", { text: "One.", then: ["Two."] }), says("Right.")]);
+    expect(told[0].status).toBe("problems");
+    expect(words.texts).toEqual([""]);
+  });
+});
+
 describe("one with words", () => {
   beforeEach(() => {
     words = { ...words, texts: ["The last tram left early.", "Nobody knows why."] };

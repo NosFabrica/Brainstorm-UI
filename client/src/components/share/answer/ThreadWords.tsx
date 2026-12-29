@@ -103,7 +103,7 @@ export function ThreadWords({
                     busy={sending || helping}
                     helping={helpingAt === i}
                     roomy={roomy}
-                    rows={roomy && texts.length === 1 ? 4 : 2}
+                    rows={roomy && texts.length === 1 && !under ? 4 : 2}
                     field={(el) => void (fields.current[i] = el)}
                     onChange={(next, who) => onWrite(next, who, i)}
                     onFocus={() => onFocus?.(i)}

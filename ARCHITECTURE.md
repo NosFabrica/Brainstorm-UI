@@ -347,6 +347,12 @@ screen size. `scripts/pwa-assets.mjs` draws all the raster art from `favicon.svg
   first, which turns it upright, sizes it and drops what the camera wrote in it. In the story one is a
   Markdown image, its title the caption; sizes travel as `imeta` tags (NIP-92), so a page holds each
   one's place before it loads. A photo is sent as it is added: its address works before the article is published.
+  The same switch adds photos, a video or audio to a post, and photo sets and videos as things of their own
+  (`lib/postFiles` holds the rules; `lib/postTemplate` makes kinds 1, 20, 21 and 22). They stay one post draft, its
+  `as` saying what it is made as, so switching loses nothing. `services/postUploads` cleans and sends each file apart
+  from the page, so leaving it doesn't stop them: photos are redrawn, and `lib/onlyMedia` keeps only the picture and
+  sound of a video or recording, turning down one it can't clean. A file taken out or discarded is asked to be
+  deleted, never one another draft holds or that was published from this device.
 - **Replies and mentions** (`/notifications`, the bell in the header; staging only,
   `FEATURES.notices`): replies, comments, quotes, mentions and reposts that `p`-tag the
   reader, read from their inbox relays (`services/notices`) and sorted by `lib/notices`:

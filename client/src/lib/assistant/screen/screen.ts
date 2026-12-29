@@ -30,7 +30,10 @@ export type OnScreen =
   /** An article of their own being written (/create), by its draft: read and changed by lib/assistant/articles. */
   | { kind: "article"; id: string; title: string; begun: boolean }
   /** A post or a thread of theirs being written there: read and changed by lib/assistant/posts/onPage. */
-  | { kind: "draft"; id: string; begun: boolean; posts: number };
+  | { kind: "draft"; id: string; begun: boolean; posts: number; as?: WithFiles };
+
+/** What a post of theirs is made as, where its files are what it is and its words go with them. */
+export type WithFiles = "photos" | "video" | "audio";
 
 /** What the screen capability reads. What is being written is read by the capability that writes it. */
 export type ReadScreen = Exclude<OnScreen, { kind: "article" | "draft" }>;
@@ -99,6 +102,7 @@ export function screenLabel(on: OnScreen): string {
     case "article":
       return on.begun ? "Your article" : "Your new article";
     case "draft":
+      if (on.as) return `Your ${on.begun ? "" : "new "}${on.as}`;
       return on.posts > 1 ? "Your thread" : on.begun ? "Your post" : "Your new post";
   }
 }
@@ -150,7 +154,7 @@ export function screenTold(on: OnScreen): string {
     case "article":
       return `the article they are writing, ${JSON.stringify(on.title || "Untitled")}, id ${on.id}`;
     case "draft":
-      return `the post they are writing, id ${on.id}`;
+      return `the ${on.as ? `words with the ${on.as}` : "post"} they are ${on.as ? "publishing" : "writing"}, id ${on.id}`;
   }
 }
 
