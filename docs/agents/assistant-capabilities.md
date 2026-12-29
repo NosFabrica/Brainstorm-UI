@@ -229,7 +229,7 @@ choices of its own (an article's angles, which book) uses `ChoiceList` as well, 
   locked part of their own kind 10003 list (`services/saves`), and **a list that couldn't be read is never written over**.
   `my_saves` looks through it: the model is told only of what it shows.
 - **What they are writing stays theirs** (`articles/`, `posts/onPage`). Beside the Create page the chat writes into an
-  empty article or post, and once it has words only offers others beside them: they use one, or keep their own.
+  empty article, post, event or poll, and once it has words only offers others beside them: they use one, or keep their own.
 - **Keeping a search is their press too** (`search/SaveSearch`), on the Search page or beside a search the chat ran. The
   list is one locked kind 30078 event (`services/savedSearches`), read before it is changed as their saves are
   (`services/lockedList`). `my_searches` counts what is new as the dashboard's cards do, and doesn't count as a look.

@@ -1,6 +1,6 @@
 /** What a turn did to the post on the Create page (lib/assistant/posts/onPage), in the chat: small, with the way to it. */
 import type { MouseEvent } from "react";
-import { MessageSquare, PenLine } from "lucide-react";
+import { CalendarDays, ListChecks, MessageSquare, PenLine } from "lucide-react";
 import { Link } from "wouter";
 import { Voiced } from "@/components/items/assistant/Voiced";
 import { Button } from "@/components/ui/button";
@@ -25,14 +25,18 @@ export function WrittenCard({
 }) {
   const draft = usePostDrafts(me).find((d) => d.id === entry.id);
   const texts = draft ? textsOf(draft) : [];
-  const waiting = stillFor(draft?.offers ?? [], fixedOf(draft?.sent)).reduce((n, o) => n + o.ways.length, 0);
+  const waiting =
+    stillFor(draft?.offers ?? [], fixedOf(draft?.sent)).reduce((n, o) => n + o.ways.length, 0) +
+    (draft?.suggested ? 1 : 0);
+  const what = draft?.makes?.what ?? "post";
+  const Icon = { post: MessageSquare, event: CalendarDays, poll: ListChecks }[what];
   return (
     <Card className="ml-8 space-y-3 p-3" data-testid="assistant-written">
       <div className="flex items-start gap-3">
-        <MessageSquare className="mt-0.5 h-5 w-5 shrink-0 text-brand-primary dark:text-brand-link" aria-hidden />
+        <Icon className="mt-0.5 h-5 w-5 shrink-0 text-brand-primary dark:text-brand-link" aria-hidden />
         <div className="min-w-0">
           <p className="line-clamp-2 break-words font-semibold text-slate-900 dark:text-slate-100">
-            {texts.find((text) => text.trim())?.trim() || "Your post"}
+            {texts.find((text) => text.trim())?.trim() || `Your ${what}`}
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {!draft
@@ -49,7 +53,7 @@ export function WrittenCard({
       {draft &&
         (onShow ? (
           <Button size="sm" variant="outline" onClick={onShow}>
-            See it in your post
+            See it in your {what}
           </Button>
         ) : (
           <Button size="sm" asChild>

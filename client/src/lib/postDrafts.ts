@@ -1,5 +1,5 @@
 /**
- * The posts and threads an Account is writing on the Create page, in this browser: written as they are
+ * The posts, threads, events and polls an Account is writing on the Create page, in this browser: written as they are
  * typed, gone once published, discarded or emptied. Like articles they outlast signing out, and go
  * when the Account leaves the device (lib/accountStorage). Beside them, what this device knows of the
  * copies its writer's other devices share (services/draftSync).
@@ -7,6 +7,7 @@
 import { useSyncExternalStore } from "react";
 import { accountKey } from "@/lib/accountStorage";
 import type { Met } from "@/lib/draftMeet";
+import { hasMaking, type Making, type MadeWords } from "@/lib/making";
 import type { PostAs } from "@/lib/postFiles";
 import type { PostOffer } from "@/lib/postOffers";
 import { textsOf, type PostWords } from "@/lib/postTemplate";
@@ -17,6 +18,10 @@ export interface PostDraft extends Pick<PostWords, "text" | "then" | "title" | "
   people: NonNullable<PostWords["people"]>;
   /** What it is being made as; an ordinary post without it. */
   as?: Exclude<PostAs, "post">;
+  /** The rest of it, where it is an event or a poll: its text is that one's title or question. */
+  makes?: Making;
+  /** That one as Brainstorm would have it, for its writer to use or not. It stays on this device. */
+  suggested?: MadeWords;
   /** How far a thread has got, where publishing it has begun. */
   sent?: ThreadSent;
   /** Other words for it from Brainstorm, for its writer to use or not. They stay on this device. */
@@ -71,8 +76,8 @@ function write(me: string, drafts: PostDraft[]): boolean {
 export const fixedOf = (sent: ThreadSent | undefined): number => (sent ? sent.out.length + (sent.signed ? 1 : 0) : 0);
 
 /** Whether there is anything in it to keep. */
-export const postHasAny = (d: Pick<PostDraft, "text" | "then" | "title" | "files">): boolean =>
-  !!d.files?.length || !!d.title?.trim() || textsOf(d).some((text) => text.trim());
+export const postHasAny = (d: Pick<PostDraft, "text" | "then" | "title" | "files" | "makes">): boolean =>
+  (!!d.makes && hasMaking(d.makes)) || !!d.files?.length || !!d.title?.trim() || textsOf(d).some((text) => text.trim());
 
 /** Keeps a post as it stands. Emptied, there is nothing to keep. False where it wasn't kept. */
 export function keepPostDraft(me: string, draft: Omit<PostDraft, "at">): boolean {

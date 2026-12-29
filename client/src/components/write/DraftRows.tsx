@@ -4,7 +4,19 @@
  * post, and what only the chat can publish opens at its card in its conversation.
  */
 import { useState, type ReactNode } from "react";
-import { AudioLines, FileText, Image, List, MessageSquare, Reply, Trash2, Video, type LucideIcon } from "lucide-react";
+import {
+  AudioLines,
+  CalendarDays,
+  FileText,
+  Image,
+  List,
+  ListChecks,
+  MessageSquare,
+  Reply,
+  Trash2,
+  Video,
+  type LucideIcon,
+} from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { BusyConfirmDialog } from "@/components/BusyConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -16,6 +28,7 @@ import { openAnswer } from "@/lib/answerBox";
 import { dropAnswerDraft } from "@/lib/answerDrafts";
 import { wordCount } from "@/lib/articles/article";
 import { dropArticle, syncRow } from "@/lib/articles/drafts";
+import { myZone, whenOf, type Making } from "@/lib/making";
 import { dropPostDraft, postsMet } from "@/lib/postDrafts";
 import { filesIn, type PostFile } from "@/lib/postFiles";
 import { textsOf } from "@/lib/postTemplate";
@@ -40,6 +53,8 @@ export const KIND_ICONS: Record<PieceKind, LucideIcon> = {
   photos: Image,
   video: Video,
   audio: AudioLines,
+  event: CalendarDays,
+  poll: ListChecks,
 };
 const filesOf = (all: AnyDraft): PostFile[] =>
   all.from === "create" && all.piece.kind === "post" ? (all.piece.draft.files ?? []) : [];
@@ -69,10 +84,17 @@ function nameOf(all: AnyDraft): string {
   if (all.from === "chat") return firstLine(all.draft.words);
   const { piece } = all;
   if (piece.kind === "article") return piece.draft.title.trim() || "Untitled";
+  if (piece.kind === "made") return firstLine(piece.draft.text);
   const { title, as = "post", files } = piece.draft;
   const texts = textsOf(piece.draft);
   if (title?.trim() && as !== "post" && as !== "audio") return title.trim();
   return texts.some((t) => t.trim()) ? firstOf(texts) : title?.trim() || madeWith(filesIn(as, files)) || "Untitled";
+}
+
+function madeSaid(makes: Making): string {
+  if (makes.what === "event") return ["Event", whenOf(makes, myZone()).when].filter(Boolean).join(" · ");
+  const answers = makes.options.filter((o) => o.trim()).length;
+  return `Poll${answers ? ` · ${answers} ${answers === 1 ? "answer" : "answers"}` : ""}`;
 }
 
 const NAMES_OF = { video: "Video", audio: "Audio" } as const;
@@ -82,6 +104,7 @@ function whatIs(all: AnyDraft): string {
   if (all.from === "chat") return `${whatOf(all.draft.is, all.draft.author, all.draft.then)} · From Brainstorm`;
   const { piece } = all;
   const copy = piece.draft.copy && "From your other device";
+  if (piece.kind === "made") return copy || madeSaid(piece.draft.makes);
   if (piece.kind === "post") {
     const { as = "post", then, files } = piece.draft;
     const made = madeWith(filesIn(as, files));
@@ -96,7 +119,13 @@ function whatIs(all: AnyDraft): string {
 function iconOf(all: AnyDraft): LucideIcon {
   if (all.from === "create") return KIND_ICONS[kindOf(all.piece)];
   const is = all.from === "post" ? all.answer.as : all.draft.is;
-  return is === "reply" || is === "comment" ? Reply : is === "item" ? List : MessageSquare;
+  return is === "reply" || is === "comment"
+    ? Reply
+    : is === "item"
+      ? List
+      : is === "event" || is === "poll"
+        ? KIND_ICONS[is]
+        : MessageSquare;
 }
 
 /** What shows it: its first photo, or its video's cover. */
@@ -108,7 +137,7 @@ function pictureOf(all: AnyDraft): string | undefined {
 }
 
 const isShared = (me: string, { kind, draft }: Piece) =>
-  !!(kind === "post" ? postsMet(me) : syncRow(me)).drafts[draft.id]?.words;
+  !!(kind === "article" ? syncRow(me) : postsMet(me)).drafts[draft.id]?.words;
 
 /** What is lost where it is discarded. */
 function lost(me: string, draft: AnyDraft): string {

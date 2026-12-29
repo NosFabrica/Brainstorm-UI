@@ -39,3 +39,40 @@ describe("sharing a post with files", () => {
     expect(POST_RULES.sends({ ...plain, text: " ", as: "photos" })).toBe(false);
   });
 });
+
+describe("sharing an event or a poll", () => {
+  const event = {
+    id: "e",
+    text: "Tram night",
+    people: [],
+    at: 5000,
+    makes: { what: "event" as const, date: "2027-01-08", time: "19:00", zone: "Europe/Lisbon", place: "Café Tejo" },
+  };
+  const poll = { ...event, text: "Which line?", makes: { what: "poll" as const, options: ["The 28", ""], many: true } };
+
+  it("arrives as it was written, and nothing takes it for a post", () => {
+    for (const draft of [event, poll]) expect(unwrappedPost(wrappedPost("me", draft), "e")).toEqual(draft);
+    expect(JSON.parse(wrappedPost("me", event)).kind).not.toBe(1);
+  });
+
+  it("is told from one with another day, and what Brainstorm suggests for it stays here", () => {
+    const later = { ...event, makes: { ...event.makes, date: "2027-01-09" } };
+    expect(POST_RULES.wordsOf(later)).not.toBe(POST_RULES.wordsOf(event));
+    const suggested = { ...event, suggested: { text: "Other", makes: event.makes } };
+    expect(POST_RULES.wordsOf(suggested)).toBe(POST_RULES.wordsOf(event));
+    expect(wrappedPost("me", suggested)).toBe(wrappedPost("me", event));
+  });
+
+  it("isn't taken where it isn't whole", () => {
+    const broken = JSON.stringify({ ...JSON.parse(wrappedPost("me", poll)), makes: { what: "poll", options: [1] } });
+    expect(unwrappedPost(broken, "e")).toBeNull();
+  });
+
+  it("is worth sending once anything in it is said", () => {
+    const blank = { ...event, text: "", makes: { what: "event" as const, date: "", time: "", zone: "UTC" } };
+    expect(POST_RULES.sends(blank)).toBe(false);
+    expect(POST_RULES.sends({ ...blank, makes: { ...blank.makes, date: "2027-01-08" } })).toBe(true);
+    expect(POST_RULES.sends({ ...poll, text: "" })).toBe(true);
+    expect(POST_RULES.sends({ ...poll, text: "", makes: { what: "poll", options: ["", ""] } })).toBe(false);
+  });
+});

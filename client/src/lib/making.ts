@@ -46,10 +46,39 @@ export interface MadeWords {
   makes: Making;
 }
 
+/** One with nothing said in it yet: its day and hour are asked for, and a poll closes only when told to. */
+export const newMaking = (what: Making["what"], zone: string): Making =>
+  what === "event" ? { what, date: "", time: "", zone } : { what, options: ["", ""] };
+
+/** Whether anything of it is said. Whose clock it is on, and what is ticked, are nothing without the rest. */
+export function hasMaking(makes: Making): boolean {
+  if (makes.what === "poll") return makes.options.some((o) => o.trim());
+  const { date, time, endDate, endTime, place, about } = makes;
+  return [date, time, endDate, endTime, place, about].some((part) => part?.trim());
+}
+
+/** What a row or a store kept is, where it is one; null for anything else. */
+export function makingFrom(kept: unknown): Making | null {
+  const makes = kept as Partial<EventPlan & { options: unknown[]; many: unknown; closes: Partial<ClockTime> }> | null;
+  const said = (...parts: unknown[]) => parts.every((part) => typeof part === "string");
+  const perhaps = (...parts: unknown[]) => parts.every((part) => part === undefined || typeof part === "string");
+  const what = (makes as { what?: unknown } | null)?.what;
+  if (!makes) return null;
+  if (what === "event") {
+    const { date, time, endDate, endTime, zone, place, about } = makes;
+    return said(date, zone) && perhaps(time, endDate, endTime, place, about) ? (kept as EventPlan) : null;
+  }
+  const { options, closes } = makes;
+  const whole = Array.isArray(options) && said(...options) && (!closes || said(closes.date, closes.time, closes.zone));
+  return what === "poll" && whole ? (kept as PollPlan) : null;
+}
+
 export const ANSWERS_MOST = 10;
 /** Days an event is tagged as on (`D`), at most. */
 const DAYS_TAGGED = 60;
 const DAY = 86_400;
+export const DAY_EVENT_KIND = 31922;
+export const TIMED_EVENT_KIND = 31923;
 
 /** The numbers of a day that there is: null for `2026-02-30`, and for words. */
 function dayOf(date: string | undefined): [number, number, number] | null {
@@ -153,7 +182,7 @@ export function madeTemplate(
   ];
   if (!span)
     return {
-      kind: 31922,
+      kind: DAY_EVENT_KIND,
       content: about,
       tags: [
         ...head,
@@ -167,7 +196,7 @@ export function madeTemplate(
   // Its end is when it is over, not part of it: one that ends at midnight isn't on the next day.
   const last = Math.min(Math.floor(((end ?? start + 1) - 1) / DAY), first + DAYS_TAGGED - 1);
   return {
-    kind: 31923,
+    kind: TIMED_EVENT_KIND,
     content: about,
     tags: [
       ...head,
@@ -195,6 +224,10 @@ const timeWords = (at: number, zone: string, locale?: string) =>
   plain(new Date(at * 1000).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit", timeZone: zone }));
 const bothWords = (at: number, zone: string, locale?: string) =>
   `${dayWords(at, zone, locale)}, ${timeWords(at, zone, locale)}`;
+
+/** The kind it is published as. */
+export const kindMade = (makes: Making): number =>
+  makes.what === "poll" ? POLL_KIND : makes.time === undefined ? DAY_EVENT_KIND : TIMED_EVENT_KIND;
 
 /** Whether a draft is an event or a poll, and not a post. */
 export const isMade = <T extends { makes?: Making }>(draft: T): draft is T & { makes: Making } => !!draft.makes;

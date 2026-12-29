@@ -28,7 +28,7 @@ export function LastLook({
   says,
   children,
   topics,
-  undescribed,
+  undescribed = 0,
   note,
   go,
   onClose,
@@ -38,9 +38,10 @@ export function LastLook({
   says: string;
   /** How it will be listed. */
   children: ReactNode;
-  topics: string[];
+  /** Not asked for without it. */
+  topics?: string[];
   /** How many of its photos have no description. */
-  undescribed: number;
+  undescribed?: number;
   /** What else is to be known before it goes. */
   note?: string;
   /** What the press that publishes it is called. */
@@ -49,7 +50,7 @@ export function LastLook({
   /** Throws, in words for the writer, where it wasn't published. */
   onPublish: (topics: string[]) => Promise<void>;
 }) {
-  const [said, setSaid] = useState(topics.join(", "));
+  const [said, setSaid] = useState((topics ?? []).join(", "));
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState("");
   const publish = async () => {
@@ -70,21 +71,23 @@ export function LastLook({
           <DialogDescription>{says}</DialogDescription>
         </DialogHeader>
         <div className="rounded-xl border border-border bg-card p-4">{children}</div>
-        <div className="space-y-1.5">
-          <Label htmlFor="article-topics">Topics</Label>
-          <Input
-            id="article-topics"
-            value={said}
-            disabled={busy}
-            onChange={(e) => setSaid(e.target.value)}
-            autoCapitalize="none"
-            placeholder="travel, history"
-            className="text-base sm:text-sm"
-          />
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            They help people find it. Separate them with commas.
-          </p>
-        </div>
+        {topics && (
+          <div className="space-y-1.5">
+            <Label htmlFor="article-topics">Topics</Label>
+            <Input
+              id="article-topics"
+              value={said}
+              disabled={busy}
+              onChange={(e) => setSaid(e.target.value)}
+              autoCapitalize="none"
+              placeholder="travel, history"
+              className="text-base sm:text-sm"
+            />
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              They help people find it. Separate them with commas.
+            </p>
+          </div>
+        )}
         {undescribed > 0 && (
           <p className="text-sm text-slate-600 dark:text-slate-300">
             {undescribed === 1

@@ -4768,6 +4768,47 @@ describe("the Brainstorm Assistant, besides lists", () => {
       expect(show).toHaveBeenCalledOnce();
     });
 
+    it("sits beside an event being made, and suggests beside what they have", async () => {
+      const makes = { what: "event" as const, date: "2027-06-12", time: "21:30", zone: "Europe/Lisbon" };
+      keepPostDraft(state.me, { id: "m1", text: "Tram night", people: [], makes });
+      const show = vi.fn();
+      const on: OnScreen = { kind: "making", what: "event", id: "m1", title: "Tram night", begun: true };
+      const Room = () => {
+        useOnScreen(on);
+        const page = useAssistantPage();
+        const [element, setElement] = useState<HTMLElement | null>(null);
+        const room = useMemo(() => ({ element, open: vi.fn(), close: vi.fn(), show }), [element]);
+        useEffect(() => page?.beside(room), [page, room]);
+        return <aside ref={setElement} />;
+      };
+      state.replies = [
+        {
+          text: null,
+          toolCalls: [{ id: "d1", name: "draft_event", input: { replaces: "m1", title: "Riding the 28 at night" } }],
+        },
+        says("Here's one."),
+      ];
+      renderWithProviders(
+        <AssistantProvider>
+          <Room />
+        </AssistantProvider>,
+      );
+      const panel = await screen.findByTestId("assistant-beside");
+      expect(
+        await within(panel).findByText(/suggestions in your event. Nothing changes until you use one/),
+      ).toBeTruthy();
+      await userEvent.click(within(panel).getByText("A better title"));
+      await screen.findByText("Here's one.");
+      expect(postDrafts(state.me)[0]).toMatchObject({
+        text: "Tram night",
+        suggested: { text: "Riding the 28 at night" },
+      });
+      expect(within(panel).queryByRole("button", { name: /Publish/ })).toBeNull();
+      expect(within(panel).getByText("1 suggestion to look at")).toBeTruthy();
+      await userEvent.click(within(panel).getByRole("button", { name: "See it in your event" }));
+      expect(show).toHaveBeenCalledOnce();
+    });
+
     it("opens at its top on a small screen, where what to do is, and not at its end", async () => {
       const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
       over(POST);

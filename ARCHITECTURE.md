@@ -329,7 +329,9 @@ screen size. `scripts/pwa-assets.mjs` draws all the raster art from `favicon.svg
   (`lib/postDrafts`) and articles begun here, the answers begun under posts, and what waits in the chat.
   The chat hands those over (`useAssistant().watchDrafts`), since a page can't read its store; a post
   drafted there moves here with "Open in Create". Beside it, `/create/published` lists their own posts and
-  articles from the EventStore. `/write`, where articles were written before, redirects.
+  articles from the EventStore. **Events and polls** are under More (staging only, `FEATURES.chatEvents` and
+  `chatPolls`; `components/write/WriteMade`): each is a draft among the posts (`PostDraft.makes`), filled in
+  with the fields the chat's cards have (`components/share/MadeParts`) and looked over before it goes out. `/write`, where articles were written before, redirects.
 - **Articles** (on the same page): long-form content (kind 30023)
   written in place, set as the reader sets it. The editor is ProseMirror and loads with the page
   (`components/write`); what it holds, keeps and publishes is Markdown (`lib/articles`), and what it

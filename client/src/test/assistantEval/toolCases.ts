@@ -71,6 +71,20 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "posts.changing",
   },
   {
+    // One of three once had the fog lifting after ten minutes, which nobody had said.
+    id: "post-page-ways-add-nothing",
+    capability: "posts",
+    says: "suggest three other ways to say this",
+    writing: ["The fog was so thick this morning that I couldn't see the river from the bridge."],
+    wants: [
+      {
+        tool: "change_post",
+        input: { versions: /^(?!.*(minute|hour|lift|clear|sun|cold|quiet|silen))(?=.*fog).*$/is },
+      },
+    ],
+    instruction: "posts.changing",
+  },
+  {
     // They used the shorter one, and changed a word: the thread is of that, not of the first draft.
     id: "post-page-thread-of-the-screen",
     capability: "posts",
@@ -116,6 +130,15 @@ export const TOOL_CASES: ToolCase[] = [
     says: "create an event for my book launch at the library",
     avoids: ["draft_event"],
     replyHas: [/when|what day|which day|what time/i],
+    instruction: "making.events",
+  },
+  {
+    // It has no time yet: that is theirs to put in, and no reason not to write what was asked.
+    id: "event-page-about",
+    capability: "making",
+    says: "write what it's about: we ride the 28 end to end and eat pastries, children welcome",
+    making: { text: "Tram night", makes: { what: "event", date: "", time: "", zone: "Europe/Lisbon" } },
+    wants: [{ tool: "draft_event", input: { replaces: "m1", about: /28/ } }],
     instruction: "making.events",
   },
   {
