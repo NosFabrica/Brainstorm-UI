@@ -1,17 +1,25 @@
 /**
  * One kind of thing being written turned into another on the Create page, its words kept: a post's
- * are plain, an article's are Markdown. Neither holds all the other does, so what can't be carried
+ * are plain, an article's are Markdown, an event's are its title and what is said about it. None holds all another does, so what can't be carried
  * over whole (`isOnlyWords`) is kept as it was beside what it was turned into.
  */
 import { blocksOf, type ArticleDraft } from "@/lib/articles/article";
+import { hasMaking, isMade, newMaking, type EventPlan, type MadeWords, type Making } from "@/lib/making";
 import type { PostDraft } from "@/lib/postDrafts";
 import type { PostAs } from "@/lib/postFiles";
 import { textsOf } from "@/lib/postTemplate";
 
-export type Piece = { kind: "post"; draft: PostDraft } | { kind: "article"; draft: ArticleDraft };
+/** An event or a poll, kept among the posts. */
+export type MadePost = PostDraft & { makes: Making };
+export type Piece =
+  { kind: "post"; draft: PostDraft } | { kind: "made"; draft: MadePost } | { kind: "article"; draft: ArticleDraft };
 /** What the page makes: a post with files is kept as any post is. */
-export type PieceKind = PostAs | "article";
-export const kindOf = ({ kind, draft }: Piece): PieceKind => (kind === "article" ? kind : (draft.as ?? "post"));
+export type PieceKind = PostAs | "article" | Making["what"];
+export const isPostKind = (kind: PieceKind): kind is PostAs =>
+  kind !== "article" && kind !== "event" && kind !== "poll";
+export const pieceOf = (draft: PostDraft): Piece => (isMade(draft) ? { kind: "made", draft } : { kind: "post", draft });
+export const kindOf = ({ kind, draft }: Piece): PieceKind =>
+  kind === "article" ? kind : kind === "made" ? draft.makes.what : (draft.as ?? "post");
 
 /** A line that Markdown takes as an item of a list: the lines beside it need nothing to stay lines. */
 const ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
@@ -58,6 +66,10 @@ export const articleAsText = ({ title, subtitle, body }: ArticleDraft): string =
 
 /** Whether its words are all there is to it, so that nothing is lost where another kind takes its place. */
 export function isOnlyWords({ kind, draft }: Piece): boolean {
+  if (kind === "made") {
+    const { makes } = draft;
+    return !hasMaking(makes.what === "event" ? { ...makes, about: undefined } : makes);
+  }
   if (kind === "post")
     return !draft.then?.length && !draft.people.length && !draft.sent && !draft.files?.length && !draft.title?.trim();
   const { title, subtitle, cover, photos, published, copy, changes, body } = draft;
@@ -66,3 +78,30 @@ export function isOnlyWords({ kind, draft }: Piece): boolean {
 }
 
 export const postAsStory = (draft: PostDraft): string => textAsStory(textsOf(draft));
+
+/** Any of them as a title, where it has one, and the rest of what it says. */
+export function wordsIn({ kind, draft }: Piece): { title: string; text: string } {
+  if (kind === "article") return { title: draft.title.trim(), text: articleAsText({ ...draft, title: "" }) };
+  const title = (kind === "made" ? draft.text : (draft.title ?? "")).trim();
+  if (kind === "post") return { title, text: textsOf(draft).join("\n\n").trim() };
+  const { makes } = draft;
+  return {
+    title,
+    text: (makes.what === "event" ? (makes.about ?? "") : makes.options.filter(Boolean).join("\n")).trim(),
+  };
+}
+
+/** The longest first line that is taken for a title. */
+const TITLE_MOST = 100;
+
+/** An event or a poll begun from the words of something else. */
+export function wordsMade(what: Making["what"], from: Piece, zone: string): MadeWords {
+  const { title, text } = wordsIn(from);
+  const makes = newMaking(what, zone);
+  if (makes.what === "poll")
+    return { text: from.kind === "article" && title ? title : [title, text].filter(Boolean).join("\n\n"), makes };
+  const [first, ...rest] = text.split("\n");
+  const named = title || (first.length <= TITLE_MOST ? first.trim() : "");
+  const about = (title || !named ? text : rest.join("\n")).trim();
+  return { text: named, makes: { ...makes, ...(about && { about }) } satisfies EventPlan };
+}

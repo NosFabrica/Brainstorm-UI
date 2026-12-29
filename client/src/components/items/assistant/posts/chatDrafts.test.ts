@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** A post drafted in the chat, taken to the Create page to go on with: one draft of it, wherever it is looked for. */
+/** What was drafted in the chat, taken to the Create page to go on with: one draft of it, wherever it is looked for. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { postDrafts } from "@/lib/postDrafts";
 import {
@@ -42,6 +42,13 @@ describe("a post drafted in the chat", () => {
     expect(told).toHaveBeenCalled();
   });
 
+  it("takes an event there whole", () => {
+    const makes = { what: "event" as const, date: "2027-01-08", time: "19:00", zone: "Europe/Lisbon" };
+    saveConversation(ME, "one", chatWith({ key: "p", text: "Tram night", makes }));
+    expect(toCreate(ME, "one", "p")).toBeTruthy();
+    expect(postDrafts(ME)[0]).toMatchObject({ text: "Tram night", makes });
+  });
+
   it("keeps how far its thread has got, so nothing goes out twice", () => {
     const out = { id: "e".repeat(64), pubkey: ME, kind: 1, created_at: 1, content: "One", tags: [], sig: "s" };
     saveConversation(ME, "one", chatWith({ key: "p", text: "One", then: ["Two"], sent: { out: [out] } }));
@@ -63,7 +70,7 @@ describe("a post drafted in the chat", () => {
     expect(postDrafts(ME)).toEqual([]);
   });
 
-  it("isn't taken where it answers a post, or is an event or a poll: those are published from the chat", () => {
+  it("isn't taken where it answers a post: that is published from the chat", () => {
     const on = {
       event: { id: "e".repeat(64), pubkey: ME, kind: 1, created_at: 1, content: "hi", tags: [], sig: "s" },
       author: "Ana",

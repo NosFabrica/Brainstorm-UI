@@ -5,7 +5,9 @@
  */
 import {
   AtSign,
+  CalendarDays,
   Filter,
+  ListChecks,
   ListPlus,
   ListTree,
   MessageCircle,
@@ -71,6 +73,65 @@ function onPost(on: PostOn, answered: boolean): ScreenAction[] {
     ...answers,
     { label: "Explain this", hint: "What it means", icon: Lightbulb, does: { says: "Explain this post" } },
   ];
+}
+
+const SPELLING = (what: string): ScreenAction => ({
+  label: "Check the spelling",
+  hint: "Only the mistakes",
+  icon: SpellCheck,
+  does: { says: `Fix the spelling and grammar in this ${what}, and change nothing else` },
+});
+
+function onMaking(what: "event" | "poll", begun: boolean): ScreenAction[] {
+  if (what === "event")
+    return begun
+      ? [
+          {
+            label: "Write about it",
+            hint: "Say what people should know",
+            icon: PenLine,
+            does: { starts: "Write what this event is about: " },
+          },
+          {
+            label: "A better title",
+            hint: "Shown for you to use or not",
+            icon: Type,
+            does: { says: "Suggest a better title for this event" },
+          },
+          SPELLING(what),
+        ]
+      : [
+          {
+            label: "Fill it in for me",
+            hint: "Say what, when and where",
+            icon: CalendarDays,
+            does: { starts: "Make an event for ", skill: "event" },
+          },
+        ];
+  return begun
+    ? [
+        {
+          label: "Suggest answers",
+          hint: "Shown for you to use or not",
+          icon: Lightbulb,
+          does: { says: "Suggest answers for this poll" },
+        },
+        {
+          label: "A fairer question",
+          hint: "One that doesn't lean",
+          icon: Type,
+          does: { says: "Suggest a clearer, fairer way to ask this poll's question" },
+        },
+        SPELLING(what),
+      ]
+    : [
+        {
+          label: "Write it for me",
+          hint: "Say what you want to know",
+          icon: ListChecks,
+          does: { starts: "Make a poll asking ", skill: "poll" },
+        },
+      ];
 }
 
 /** `answered`: whether a post on screen has replies to be caught up on. */
@@ -202,6 +263,8 @@ export function screenActions(on: OnScreen, answered: boolean): ScreenAction[] {
                   },
                 ]),
           ];
+    case "making":
+      return onMaking(on.what, on.begun);
     case "article":
       return on.begun
         ? [

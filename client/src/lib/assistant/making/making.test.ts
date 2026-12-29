@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { choicesIn } from "@/lib/assistant/choices";
 import { assistantTurn, type AgentMessage, type ModelReply, type ModelRequest, type TurnDeps } from "@/lib/assistant";
 import type { MakingBench } from "@/lib/assistant/making/making";
+import type { MadeWords } from "@/lib/making";
 
 const LISBON = "Europe/Lisbon";
 const calls = (name: string, input: unknown): ModelReply => ({ text: null, toolCalls: [{ id: "c1", name, input }] });
@@ -263,5 +264,82 @@ describe("an event put right after it was drafted again", () => {
     expect(told[2]).toMatchObject({ status: "none" });
     expect(made).toHaveLength(1);
     expect(made[0].makes).toMatchObject({ date: "2027-01-09" });
+  });
+});
+
+describe("one being made on the Create page", () => {
+  const blank: MadeWords = { text: "", makes: { what: "event", date: "", time: "", zone: LISBON } };
+  const night: MadeWords = {
+    text: "Tram night",
+    makes: { what: "event", date: "2026-12-25", time: "19:00", zone: LISBON, place: "Café Tejo" },
+  };
+  /** The page as it stands, and what it was given to show beside that. */
+  const pageOf = (words: MadeWords) => {
+    const page = { now: words as MadeWords | null, suggested: undefined as MadeWords | undefined };
+    const onPage: MakingBench["onPage"] = {
+      id: "m1",
+      now: () => page.now,
+      write: (next) => ((page.now = next), true),
+      suggest: (next) => ((page.suggested = next), true),
+    };
+    return { page, making: bench({ onPage }) };
+  };
+
+  it("is drafted into while nothing is said in it", async () => {
+    const { page, making } = pageOf(blank);
+    const { asked, told, made, onPage } = await turn([calls("draft_event", meetup)], making);
+    expect(asked[0].system).toContain("a new event of theirs on the Create page, with nothing in it yet");
+    expect(told[0]).toMatchObject({ status: "written", id: "m1", published: false });
+    expect(page.now).toEqual(night);
+    expect([made, onPage]).toEqual([[], { id: "m1", did: "drafted" }]);
+  });
+
+  it("is only suggested to once it says something, and what isn't settled yet is no reason not to", async () => {
+    const begun: MadeWords = { text: "Tram night", makes: { what: "event", date: "", time: "", zone: LISBON } };
+    const { page, making } = pageOf(begun);
+    const change = { replaces: "m1", about: "Bring a coat." };
+    const { asked, told, onPage } = await turn([calls("draft_event", change)], making);
+    expect(asked[0].system).toContain(
+      'the event they are making on the Create page, id m1, as it stands now: {"title":"Tram night"',
+    );
+    expect(told[0]).toMatchObject({ status: "suggested", id: "m1", still_needs: "Pick a day." });
+    expect(page.now).toEqual(begun);
+    expect(page.suggested).toEqual({ ...begun, makes: { ...begun.makes, about: "Bring a coat." } });
+    expect(onPage).toEqual({ id: "m1", did: "suggested" });
+  });
+
+  it("is left alone by a draft of another, and by one of the other kind", async () => {
+    const { page, making } = pageOf(night);
+    const { made } = await turn(
+      [calls("draft_event", { ...meetup, title: "Tram day" }), calls("draft_poll", lines)],
+      making,
+    );
+    expect(made.map((m) => m.text)).toEqual(["Tram day", "Best line?"]);
+    expect([page.now, page.suggested]).toEqual([night, undefined]);
+  });
+
+  it("is a poll's page the same, closing in a week where nobody says, and put right in the same turn", async () => {
+    const { page, making } = pageOf({ text: "", makes: { what: "poll", options: ["", ""] } });
+    const { asked } = await turn(
+      [calls("draft_poll", lines), calls("draft_poll", { replaces: "m1", many: true })],
+      making,
+    );
+    expect(asked[0].system).toContain("a new poll of theirs");
+    expect(page.now).toMatchObject({
+      text: "Best line?",
+      makes: { options: lines.answers, many: true, closes: { date: "2026-12-30" } },
+    });
+    expect(page.suggested).toBeUndefined();
+  });
+
+  it("isn't brought back once it is gone", async () => {
+    const { page, making } = pageOf(night);
+    const gone = { ...making.onPage!, now: () => (page.now ? ((page.now = null), night) : null) };
+    const { told, made } = await turn(
+      [calls("draft_event", { replaces: "m1", about: "Coats." })],
+      bench({ onPage: gone }),
+    );
+    expect(told[0]).toMatchObject({ status: "problems", message: expect.stringContaining("gone") });
+    expect([made, page.suggested]).toEqual([[], undefined]);
   });
 });

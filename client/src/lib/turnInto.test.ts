@@ -1,7 +1,7 @@
 /** A post's words as an article's, and back. */
 import { describe, expect, it } from "vitest";
 import { newArticle } from "@/lib/articles/article";
-import { articleAsText, isOnlyWords, textAsStory } from "./turnInto";
+import { articleAsText, isOnlyWords, kindOf, pieceOf, textAsStory, wordsIn, wordsMade, type Piece } from "./turnInto";
 
 describe("a post's words as a story", () => {
   it("keeps its lines and its paragraphs apart, and a list a list", () => {
@@ -46,5 +46,37 @@ describe("only words, so that nothing goes with it", () => {
     expect(isOnlyWords({ kind: "article", draft: { ...article, title: "T" } })).toBe(false);
     expect(isOnlyWords({ kind: "article", draft: { ...article, body: "**One**" } })).toBe(false);
     expect(isOnlyWords({ kind: "article", draft: { ...article, cover: { url: "u", alt: "" } } })).toBe(false);
+  });
+});
+
+describe("an event or a poll from words, and back", () => {
+  const post = (text: string, more = {}): Piece => pieceOf({ id: "a", text, people: [], at: 1, ...more });
+
+  it("takes a post's first line for an event's title, and the rest for what is said about it", () => {
+    expect(wordsMade("event", post("Tram night\n\nBring a coat.\nWe ride the 28."), "Europe/Lisbon")).toEqual({
+      text: "Tram night",
+      makes: { what: "event", date: "", time: "", zone: "Europe/Lisbon", about: "Bring a coat.\nWe ride the 28." },
+    });
+    const long = "a ".repeat(80).trim();
+    expect(wordsMade("event", post(long), "Europe/Lisbon")).toMatchObject({ text: "", makes: { about: long } });
+  });
+
+  it("takes all of it for a poll's question", () => {
+    expect(wordsMade("poll", post("Which line?\nThe pretty one."), "Europe/Lisbon")).toMatchObject({
+      text: "Which line?\nThe pretty one.",
+      makes: { what: "poll", options: ["", ""] },
+    });
+  });
+
+  it("gives the words back, and says when there is more to it than those", () => {
+    const event = post("Tram night", {
+      makes: { what: "event", date: "", time: "", zone: "UTC", about: "Bring a coat." },
+    });
+    expect(wordsIn(event)).toEqual({ title: "Tram night", text: "Bring a coat." });
+    expect([kindOf(event), isOnlyWords(event)]).toEqual(["event", true]);
+    expect(isOnlyWords(post("Tram night", { makes: { what: "event", date: "2027-01-08", zone: "UTC" } }))).toBe(false);
+    const poll = post("Which line?", { makes: { what: "poll", options: ["The 28", "", "The 15"] } });
+    expect(wordsIn(poll)).toEqual({ title: "Which line?", text: "The 28\nThe 15" });
+    expect([kindOf(poll), isOnlyWords(poll)]).toEqual(["poll", false]);
   });
 });

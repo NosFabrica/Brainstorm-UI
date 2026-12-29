@@ -8,7 +8,7 @@ import { useAnswerDrafts, type AnswerDraft } from "@/lib/answerDrafts";
 import { answerWays } from "@/lib/answerWays";
 import { useArticleDrafts } from "@/lib/articles/drafts";
 import { usePostDrafts } from "@/lib/postDrafts";
-import type { Piece } from "@/lib/turnInto";
+import { pieceOf, type Piece } from "@/lib/turnInto";
 
 export type AnyDraft = { at: number; id: string } & (
   { from: "create"; piece: Piece } | { from: "chat"; draft: ChatDraft } | { from: "post"; answer: AnswerDraft }
@@ -32,7 +32,7 @@ export function useAllDrafts(me: string | undefined): AnyDraft[] {
     () =>
       [
         ...[
-          ...posts.map((draft): Piece => ({ kind: "post", draft })),
+          ...posts.map(pieceOf),
           // One opened from what is published and left as it was is no draft yet.
           ...articles.filter((d) => !d.untouched).map((draft): Piece => ({ kind: "article", draft })),
         ].map((piece): AnyDraft => ({ from: "create", piece, at: piece.draft.at, id: piece.draft.id })),

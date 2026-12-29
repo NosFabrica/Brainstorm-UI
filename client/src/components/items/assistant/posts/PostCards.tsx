@@ -360,7 +360,14 @@ export function PostCard({
   if (!post) return null;
   if (isMade(post))
     return (
-      <MadeCard draft={post} publishing={publishing} onPublish={onPublish} onDiscard={onDiscard} onChange={onChange} />
+      <MadeCard
+        draft={post}
+        publishing={publishing}
+        onPublish={onPublish}
+        onDiscard={onDiscard}
+        onChange={onChange}
+        onCreate={onCreate}
+      />
     );
   const as = postKindOf(post);
   const texts = textsOf(post);

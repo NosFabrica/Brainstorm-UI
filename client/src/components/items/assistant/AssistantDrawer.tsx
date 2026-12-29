@@ -157,7 +157,7 @@ import { choicesIn, pickedBy, type Choices } from "@/lib/assistant/choices";
 import { DRAFT_ARTICLE } from "@/lib/assistant/articles/articles";
 import { useArticleDrafts } from "@/lib/articles/drafts";
 import { articlesOf, beginArticle } from "@/services/assistant/articles";
-import { postOnPage } from "@/services/assistant/postOnPage";
+import { madeOnPage, postOnPage } from "@/services/assistant/postOnPage";
 import { WrittenCard } from "@/components/items/assistant/posts/WrittenCard";
 import type { BesidePage } from "@/hooks/useAssistantPage";
 import { SaidSkill, SkillBox, useSkillTag } from "@/components/items/assistant/SkillTag";
@@ -1463,6 +1463,7 @@ function Conversation({
           zone: myZone(),
           now: () => Math.floor(Date.now() / 1000),
           held: (key) => posts.find((p) => p.key === key),
+          ...(about?.kind === "making" && { onPage: madeOnPage(me, about) }),
         },
         pages: true,
         ...(FEATURES.articles && { articles: articlesOf(me, about?.kind === "article" ? about.id : null) }),
@@ -2381,7 +2382,8 @@ function Conversation({
   // What was picked for its page isn't offered over again as something else to make.
   // Beside what is being written, that is what there is to do.
   const writing = !!lookingAt && !isRead(lookingAt);
-  const writingWhat = lookingAt?.kind === "article" ? "article" : "post";
+  const writingWhat =
+    lookingAt?.kind === "making" ? lookingAt.what : lookingAt?.kind === "article" ? "article" : "post";
   const AttachedIcon = slashIcon(attached?.as ?? "");
   const otherMakes = lookingAt?.kind === "post" ? makes.filter((m) => m.slash === "post" || m.slash === "list") : makes;
   const talking = (
@@ -2471,7 +2473,7 @@ function Conversation({
             )}
             <p className="max-w-[20rem] text-sm text-slate-600 dark:text-slate-300">
               {writing
-                ? `You'll see my suggestions in your ${writingWhat}. Nothing changes until you ${writingWhat === "post" ? "use" : "keep"} one.`
+                ? `You'll see my suggestions in your ${writingWhat}. Nothing changes until you ${writingWhat === "article" ? "keep" : "use"} one.`
                 : "You'll see a draft first. Nothing is published until you press Publish."}
             </p>
             {!attached && !writing && (
@@ -2656,7 +2658,11 @@ function Conversation({
                 me={me}
                 entry={entry}
                 onOpen={stepAside}
-                onShow={beside && pageOn?.kind === "draft" && pageOn.id === entry.id ? beside.show : undefined}
+                onShow={
+                  beside && (pageOn?.kind === "draft" || pageOn?.kind === "making") && pageOn.id === entry.id
+                    ? beside.show
+                    : undefined
+                }
               />
             )
           ) : entry.kind === "setting" ? (

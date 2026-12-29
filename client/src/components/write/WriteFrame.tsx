@@ -4,10 +4,28 @@
  * above the keyboard, so an article's formatting stands just over it.
  */
 import { useEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
-import { ArrowLeft, AudioLines, FileText, Image, MessageSquare, Video, type LucideIcon } from "lucide-react";
+import {
+  ArrowLeft,
+  AudioLines,
+  CalendarDays,
+  ChevronDown,
+  Ellipsis,
+  FileText,
+  Image,
+  ListChecks,
+  MessageSquare,
+  Video,
+  type LucideIcon,
+} from "lucide-react";
 import { Link } from "wouter";
 import { BrainLogo } from "@/components/BrainLogo";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { FEATURES } from "@/config/featureFlags";
 import { useAssistant } from "@/hooks/useAssistant";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -38,29 +56,89 @@ const KINDS: { kind: PieceKind; label: string; Icon: LucideIcon }[] = [
   { kind: "audio", label: "Audio", Icon: AudioLines },
 ];
 const kindsHere = () => (FEATURES.photos ? KINDS : KINDS.slice(0, 2));
+/** Those made less often, in a menu after the rest. */
+const MORE = [
+  { kind: "event", label: "Event", hint: "Something people can come to", Icon: CalendarDays },
+  { kind: "poll", label: "Poll", hint: "A question people vote on", Icon: ListChecks },
+] as const;
+const moreHere = () => MORE.filter(({ kind }) => (kind === "event" ? FEATURES.chatEvents : FEATURES.chatPolls));
 
-/** All five, on anything narrower than a wide window: a row of tabs, each as wide as the next. */
+/** The rest of them; what it is, where it is one of those. */
+function MoreKinds({ now, pick, tab }: Pick<Kinds, "now" | "pick"> & { tab?: boolean }) {
+  const all = moreHere();
+  if (!pick || !all.length) return null;
+  const one = all.find(({ kind }) => kind === now);
+  const { Icon, label } = one ?? { Icon: Ellipsis, label: "More" };
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        className={tab ? tabLook(!!one) : pillLook(!!one)}
+        aria-label={one ? `${label}, or something else` : "More to make"}
+        data-testid="create-more"
+      >
+        <Icon className={tab ? "h-5 w-5" : "h-4 w-4"} aria-hidden />
+        <span className="flex items-center gap-0.5">
+          {label}
+          <ChevronDown className="h-3 w-3 opacity-60" aria-hidden />
+        </span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64 rounded-xl p-1.5">
+        {all.map(({ kind, label, hint, Icon }) => (
+          <DropdownMenuItem
+            key={kind}
+            className="min-h-12 gap-3 rounded-lg px-3"
+            onSelect={() => kind !== now && pick(kind)}
+            data-testid={`create-${kind}`}
+          >
+            <Icon className="h-5 w-5 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden />
+            <span>
+              <span className="block text-sm font-medium">{label}</span>
+              <span className="block text-xs text-slate-500 dark:text-slate-400">{hint}</span>
+            </span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+const tabLook = (is: boolean) =>
+  cn(
+    "flex min-h-[3.25rem] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/50",
+    is
+      ? "bg-brand-primary/10 text-brand-link"
+      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white",
+  );
+const pillLook = (is: boolean) =>
+  cn(
+    "flex min-h-9 items-center gap-1.5 rounded-full px-3.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/50",
+    is
+      ? "bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-slate-100"
+      : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white",
+  );
+
+/** On anything the bar has no room for them in: a row of tabs, each as wide as the next. */
 function KindTabs({ now, pick }: Kinds) {
   if (!pick) return null;
   return (
-    <div role="group" aria-label="What you're making" className="mx-auto flex max-w-xl gap-0.5 px-2 pt-2 xl:hidden">
+    <div
+      role="group"
+      aria-label="What you're making"
+      className={cn("mx-auto flex max-w-xl gap-0.5 px-2 pt-2", FEATURES.photos ? "xl:hidden" : "md:hidden")}
+    >
       {kindsHere().map(({ kind, label, Icon }) => (
         <button
           key={kind}
           type="button"
           aria-pressed={kind === now}
           onClick={() => kind !== now && pick(kind)}
-          className={cn(
-            "flex min-h-[3.25rem] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/50",
-            kind === now
-              ? "bg-brand-primary/10 text-brand-link"
-              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white",
-          )}
+          className={tabLook(kind === now)}
         >
           <Icon className="h-5 w-5" aria-hidden />
           {label}
         </button>
       ))}
+      <MoreKinds now={now} pick={pick} tab />
     </div>
   );
 }
@@ -79,18 +157,14 @@ function KindPicker({ now, pick }: Kinds) {
           type="button"
           aria-pressed={kind === now}
           onClick={() => kind !== now && pick(kind)}
-          className={cn(
-            "flex min-h-9 items-center gap-1.5 rounded-full px-3.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/50",
-            kind === now
-              ? "bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-slate-100"
-              : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white",
-          )}
+          className={pillLook(kind === now)}
           data-testid={`create-${kind}`}
         >
           <Icon className="h-4 w-4" aria-hidden />
           {label}
         </button>
       ))}
+      <MoreKinds now={now} pick={pick} />
     </div>
   );
 }
@@ -108,11 +182,9 @@ const DraftsLink = ({ drafts }: Kinds) =>
 export function KindRow(kinds: Kinds) {
   return (
     <>
-      {FEATURES.photos && <KindTabs {...kinds} />}
-      {(kinds.pick || kinds.drafts > 0) && (
-        <div className="flex items-center justify-between gap-2 px-3 pt-3 md:hidden">
-          {!FEATURES.photos && <KindPicker {...kinds} />}
-          <span className="flex-1" />
+      <KindTabs {...kinds} />
+      {kinds.drafts > 0 && (
+        <div className="flex justify-end px-3 pt-3 md:hidden">
           <DraftsLink {...kinds} />
         </div>
       )}

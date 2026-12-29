@@ -17,8 +17,8 @@ import { newArticleId } from "@/lib/articles/drafts";
 import { keepPostDraft } from "@/lib/postDrafts";
 import { postKindOf, textsOf } from "@/lib/postTemplate";
 
-/** Whether the Create page can hold it: a post or a thread of its own, and not an answer, an event or a poll. */
-const fitsCreate = (post: HeldPost): boolean => !post.makes && postKindOf(post) === "post";
+/** Whether the Create page can hold it: anything of its own, and not an answer. */
+const fitsCreate = (post: HeldPost): boolean => postKindOf(post) === "post";
 
 /** Moves it there, and says its id. Null where it stays: it is being signed, or the browser won't keep it. */
 export function toCreate(me: string, chat: string, key: string): string | null {
@@ -26,8 +26,18 @@ export function toCreate(me: string, chat: string, key: string): string | null {
   const post = left.posts?.find((p) => p.key === key);
   if (!post || !fitsCreate(post) || signingIn(me, chat) === key) return null;
   const id = newArticleId();
-  const { text, then, people = [], sent } = post;
-  if (!keepPostDraft(me, { id, text, people, ...(then?.length && { then }), ...(sent && { sent }) })) return null;
+  const { text, then, people = [], sent, makes } = post;
+  if (
+    !keepPostDraft(me, {
+      id,
+      text,
+      people,
+      ...(then?.length && { then }),
+      ...(sent && { sent }),
+      ...(makes && { makes }),
+    })
+  )
+    return null;
   saveConversation(
     me,
     chat,

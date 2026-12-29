@@ -520,7 +520,7 @@ rain again
 
 ## Everything the drawer offers, with answering switched on
 
-20487 characters of system prompt, 22238 of tools (26): 42725 in all.
+20487 characters of system prompt, 22278 of tools (26): 42765 in all.
 
 ### System prompt
 
@@ -736,8 +736,8 @@ I asked at the depot.
 - `draft_item` (786 characters)
 - `draft_post` (1304 characters)
 - `read_post` (463 characters)
-- `draft_event` (1230 characters)
-- `draft_poll` (812 characters)
+- `draft_event` (1250 characters)
+- `draft_poll` (832 characters)
 - `plan_article` (843 characters)
 - `draft_article` (725 characters)
 - `read_article` (338 characters)
@@ -918,7 +918,7 @@ I asked at the depot.
         },
         "replaces": {
           "type": "string",
-          "description": "The id of one drafted earlier that this changes. Give only what changes; the rest stays."
+          "description": "The id of the one this changes: drafted earlier, or on their screen. Give only what changes; the rest stays."
         }
       },
       "additionalProperties": false
@@ -950,7 +950,7 @@ I asked at the depot.
         },
         "replaces": {
           "type": "string",
-          "description": "The id of one drafted earlier that this changes. Give only what changes; the rest stays."
+          "description": "The id of the one this changes: drafted earlier, or on their screen. Give only what changes; the rest stays."
         }
       },
       "additionalProperties": false
@@ -3837,7 +3837,7 @@ The house dictionary's lists you can add to, by name:
 
 ## A post being written on screen, and posting
 
-5344 characters of system prompt, 1942 of tools (4): 7286 in all.
+5498 characters of system prompt, 1942 of tools (4): 7440 in all.
 
 ### System prompt
 
@@ -3884,7 +3884,7 @@ The post on their screen is theirs: you suggest, and they use it or keep their o
 - Change only what they asked for. To shorten is to cut. To fix the spelling is to touch nothing else.
 - Give one version for a change they described, and up to three, each different, when they want to choose.
 - To split it over several posts, or to change more than one post of a thread, give all of it as thread.
-- Keep their voice, their facts and their language.
+- Say only what their post says, in their voice and their language. Every version has the facts theirs has and no others: no time, number, reason, feeling or ending of your own, however well it would read.
 - Say in a sentence what you suggested, as something they can use: their post hasn't changed yet. The words are under it, so don't repeat them.
 
 On their screen: the post they are writing on the Create page, id p1, as it stands now: "The last tram left early.".

@@ -20,7 +20,7 @@ import { Line } from "@/components/write/Line";
 import { PostMedia } from "@/components/write/PostMedia";
 import { PostOffers } from "@/components/write/PostOffers";
 import { PublishMedia } from "@/components/write/PublishMedia";
-import { SyncMark } from "@/components/write/SyncMark";
+import { PostSyncMark, SavedStatus } from "@/components/write/SavedMark";
 import { KindRow, WriteFrame, type Kinds } from "@/components/write/WriteFrame";
 import { useFileAdding } from "@/components/write/useFileAdding";
 import { FEATURES } from "@/config/featureFlags";
@@ -32,16 +32,14 @@ import {
   keepPostDraft,
   postDraft,
   postHasAny,
-  postsMet,
   usePostDrafts,
   type PostDraft,
 } from "@/lib/postDrafts";
 import { filesIn, missing, type PostAs, type PostFile } from "@/lib/postFiles";
 import { putBack, stillFor, takenOut, used, type PostOffer } from "@/lib/postOffers";
-import { POST_RULES } from "@/lib/postSync";
 import { nameInText, textsOf, THREAD_MOST, type PostPerson } from "@/lib/postTemplate";
 import { eventPath } from "@/lib/shareId";
-import type { PieceKind } from "@/lib/turnInto";
+import { isPostKind, type PieceKind } from "@/lib/turnInto";
 import { cn } from "@/lib/utils";
 import { sendOnLeaving, type DraftSync } from "@/services/draftSync";
 import { publishNote, publishThread, type ThreadSent } from "@/services/notes";
@@ -303,7 +301,7 @@ export function WritePost({
   const pick = (to: PieceKind) => {
     adding.clearWrong();
     // Its files are what it is, or go with it: the same draft either way.
-    if (to !== "article" && texts.length === 1) return make({ as: to === "post" ? undefined : to });
+    if (isPostKind(to) && texts.length === 1) return make({ as: to === "post" ? undefined : to });
     // They would come to a draft that isn't here any more.
     if (coming.some((c) => c.stage !== "failed")) return setWait(true);
     stopFiles(id);
@@ -353,28 +351,12 @@ export function WritePost({
       status={
         onWay.length > 0 ? (
           `Adding ${onWay.length > 1 ? `${onWay.length} ${onWay.every((c) => c.kind === "photo") ? "photos" : "files"}` : `your ${onWay[0].kind}`}…`
-        ) : kept === false ? (
-          <span className="text-red-600 dark:text-red-400">Not saved: this browser's storage is full</span>
-        ) : stored ? (
-          <>
-            Saved<span className="hidden xl:inline"> · only you can see this</span>
-          </>
         ) : (
-          IS_NEW[as]
+          <SavedStatus kept={kept} stored={!!stored} isNew={IS_NEW[as]} />
         )
       }
       // Some of a thread is out: the rest of it goes out from here.
-      mark={
-        stored &&
-        !stored.sent && (
-          <SyncMark
-            me={me.pubkey}
-            id={id}
-            there={postsMet(me.pubkey).drafts[id]?.words === POST_RULES.wordsOf(stored)}
-            sync={sync}
-          />
-        )
-      }
+      mark={stored && !stored.sent && <PostSyncMark me={me.pubkey} draft={stored} sync={sync} />}
       publish={
         <Button size="sm" onClick={press} disabled={sending || !ready} data-testid="create-publish">
           {sending ? (
