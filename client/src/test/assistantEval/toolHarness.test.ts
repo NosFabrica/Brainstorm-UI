@@ -162,6 +162,13 @@ describe("a behaviour case", () => {
     expect(await runToolCase({ model: drafted, test: none })).toMatchObject({ passed: false, why: ["drafted a post"] });
   });
 
+  it("carries on from what was said earlier, where a case has it", async () => {
+    const model = scripted(says("ok"));
+    const earlier = [{ role: "user" as const, text: "write about the tram" }];
+    await runToolCase({ model, test: { ...test, earlier } });
+    expect(model.asked[0].messages.slice(0, 2)).toMatchObject([earlier[0], { role: "user", text: test.says }]);
+  });
+
   it("withholds its instruction from what the model is told, under `without`", async () => {
     const body = instructions["search.or-feed"];
     const withIt = scripted(says("ok"));
