@@ -49,6 +49,8 @@ export interface ToolCase {
   screen?: Exclude<ReadScreen["kind"], "post">;
   /** For a case beside the Create page: the post they are writing there, or each of a thread's. */
   writing?: string[];
+  /** What was said in the chat before it. */
+  earlier?: AgentMessage[];
   /** Calls a right turn makes, in any order, at any step. */
   wants?: Want[];
   /** Tools a right turn doesn't call. */
@@ -568,7 +570,7 @@ export async function runToolCase({
   try {
     // Something is on screen in the cases about it, and in no other: it is part of what is asked.
     const { screen, ...elsewhere } = evalDeps(counted);
-    const turn = await assistantTurn([], test.says, {
+    const turn = await assistantTurn(test.earlier ?? [], test.says, {
       ...elsewhere,
       ...(test.writing && { onPage: writingNow(test.writing) }),
       ...(test.capability === "screen" && { screen: test.screen ? onPage(test.screen) : screen }),

@@ -71,6 +71,32 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "posts.changing",
   },
   {
+    // They used the shorter one, and changed a word: the thread is of that, not of the first draft.
+    id: "post-page-thread-of-the-screen",
+    capability: "posts",
+    earlier: [
+      { role: "user", text: "write that the last tram left early again, eleven of us walked home and it rained" },
+      {
+        role: "assistant",
+        text: null,
+        toolCalls: [
+          {
+            id: "a1",
+            name: "draft_post",
+            input: { text: "The last tram left early again. Eleven of us walked home, and it rained the whole way." },
+          },
+        ],
+      },
+      { role: "tool", callId: "a1", name: "draft_post", output: { status: "written", id: "p1", published: false } },
+      { role: "assistant", text: "It's in your post.", toolCalls: [] },
+    ],
+    says: "make it a thread",
+    writing: ["The last tram left early again. Twelve of us walked home. Tomorrow I'm asking the city why."],
+    wants: [{ tool: "change_post", input: { thread: /^(?!.*(eleven|rain))(?=.*twelve)(?=.*city).*$/is } }],
+    avoids: ["draft_post"],
+    instruction: "posts.changing",
+  },
+  {
     id: "event-draft",
     capability: "making",
     says: "plan a tram meetup on Friday at 7 in the evening at Café Tejo in Lisbon",
