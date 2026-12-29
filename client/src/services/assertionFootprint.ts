@@ -10,6 +10,7 @@
  */
 import { pool } from "@/lib/relayPool";
 import { searchOnce } from "@/lib/searchOnce";
+import { withReadLens } from "@/lib/trustReadLens";
 
 export const FOOTPRINT_CAP = 200;
 
@@ -39,7 +40,7 @@ export async function fetchAssertionFootprint(
     relay = null;
   }
   const { events } = await searchOnce(
-    { kinds: [30382], authors: [providerPubkey], limit: FOOTPRINT_CAP },
+    await withReadLens({ kinds: [30382], authors: [providerPubkey], limit: FOOTPRINT_CAP }, relayUrl),
     { relay, timeoutMs },
   );
   const people = new Set<string>();

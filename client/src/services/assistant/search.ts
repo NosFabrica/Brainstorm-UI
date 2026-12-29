@@ -20,6 +20,7 @@ import { accountManager } from "@/accounts";
 import { getMetadata, type BrainstormAccount } from "@/accounts/metadata";
 import { getActivePerspective } from "@/hooks/useActivePerspective";
 import { searchStream, type SearchHit, type SearchPov, type SearchTab } from "@/services/search";
+import { withReadLens } from "@/lib/trustReadLens";
 
 /** How long a search may take, all its pages together, before it is answered with what came. */
 export const SEARCH_DEADLINE_MS = 15_000;
@@ -203,11 +204,11 @@ async function cardsFrom(relay: string, taPubkey: string, people: string[], size
   const unheard: string[] = [];
   for (const some of chunksOf(chunksOf(people, size), RANKS_AT_ONCE)) {
     const reads = await Promise.all(
-      some.map((chunk) =>
+      some.map(async (chunk) =>
         requestAllWithReach(
           [relay],
           // One a person: told how many, a relay stops once it has them all.
-          { kinds: [30382], authors: [taPubkey], "#d": chunk, limit: chunk.length },
+          await withReadLens({ kinds: [30382], authors: [taPubkey], "#d": chunk, limit: chunk.length }, relay),
           ENGAGEMENT_DEADLINE_MS,
         ),
       ),
