@@ -28,10 +28,13 @@ export type OnScreen =
   /** One of the house dictionary's lists, by its name. */
   | { kind: "list"; name: string }
   /** An article of their own being written (/create), by its draft: read and changed by lib/assistant/articles. */
-  | { kind: "article"; id: string; title: string; begun: boolean };
+  | { kind: "article"; id: string; title: string; begun: boolean }
+  /** A post or a thread of theirs being written there: read and changed by lib/assistant/posts/onPage. */
+  | { kind: "draft"; id: string; begun: boolean; posts: number };
 
-/** What the screen capability reads. An article being written has a capability of its own. */
-export type ReadScreen = Exclude<OnScreen, { kind: "article" }>;
+/** What the screen capability reads. What is being written is read by the capability that writes it. */
+export type ReadScreen = Exclude<OnScreen, { kind: "article" | "draft" }>;
+export const isRead = (on: OnScreen): on is ReadScreen => on.kind !== "article" && on.kind !== "draft";
 
 /** What was read of it. */
 export interface ScreenRead {
@@ -95,6 +98,8 @@ export function screenLabel(on: OnScreen): string {
       return on.name;
     case "article":
       return on.begun ? "Your article" : "Your new article";
+    case "draft":
+      return on.posts > 1 ? "Your thread" : on.begun ? "Your post" : "Your new post";
   }
 }
 
@@ -121,6 +126,8 @@ export function screenKey(on: OnScreen): string {
       return `list ${on.name}`;
     case "article":
       return `article ${on.id}`;
+    case "draft":
+      return `draft ${on.id}`;
   }
 }
 
@@ -142,6 +149,8 @@ export function screenTold(on: OnScreen): string {
       return `the list ${what}`;
     case "article":
       return `the article they are writing, ${JSON.stringify(on.title || "Untitled")}, id ${on.id}`;
+    case "draft":
+      return `the post they are writing, id ${on.id}`;
   }
 }
 

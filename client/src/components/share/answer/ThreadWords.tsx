@@ -23,6 +23,7 @@ export function ThreadWords({
   placeholder,
   fields,
   under,
+  beside,
   onWrite,
   onTakeOut,
   onAdd,
@@ -47,6 +48,8 @@ export function ThreadWords({
   fields: MutableRefObject<(HTMLTextAreaElement | null)[]>;
   /** Under the first post: what it quotes. */
   under?: ReactNode;
+  /** Under each that can be written in: other words for it. */
+  beside?: (post: number) => ReactNode;
   onWrite: (text: string, people: PostPerson[] | undefined, post: number) => void;
   onTakeOut: (post: number) => void;
   /** Without it, no other post can follow just now. */
@@ -121,6 +124,7 @@ export function ThreadWords({
               </div>
             )}
             {i === 0 && under}
+            {i >= fixed && beside?.(i)}
           </div>
         </div>
       ))}

@@ -7,6 +7,7 @@
 import { useSyncExternalStore } from "react";
 import { accountKey } from "@/lib/accountStorage";
 import type { Met } from "@/lib/draftMeet";
+import type { PostOffer } from "@/lib/postOffers";
 import { textsOf, type PostWords } from "@/lib/postTemplate";
 import type { ThreadSent } from "@/services/notes";
 
@@ -15,6 +16,8 @@ export interface PostDraft extends Pick<PostWords, "text" | "then"> {
   people: NonNullable<PostWords["people"]>;
   /** How far a thread has got, where publishing it has begun. */
   sent?: ThreadSent;
+  /** Other words for it from Brainstorm, for its writer to use or not. They stay on this device. */
+  offers?: PostOffer[];
   /** Written further on another device while this one was too: kept beside it. */
   copy?: boolean;
   /** When it was last written, in milliseconds. */
@@ -60,6 +63,9 @@ function write(me: string, drafts: PostDraft[]): boolean {
   listeners.forEach((changed) => changed());
   return kept;
 }
+
+/** How many of its posts are past changing: published, or signed already. */
+export const fixedOf = (sent: ThreadSent | undefined): number => (sent ? sent.out.length + (sent.signed ? 1 : 0) : 0);
 
 /** Whether there is anything in it to keep. */
 export const postHasWords = (d: Pick<PostDraft, "text" | "then">): boolean => textsOf(d).some((text) => text.trim());

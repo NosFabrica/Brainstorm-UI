@@ -5,12 +5,14 @@
  * draft is handed back in the turn's `posts`, and the person publishes it from its card
  * (components/items/assistant/posts).
  * A thread is one draft too: the post that begins it, and the ones after (`then`).
+ * One being written on the Create page takes the draft itself, or suggestions beside its words (./onPage).
  *
  * Whether an answer is a reply or a comment, what can't be answered from here, and who is told of it
  * are decided by code (lib/postTemplate), never by the model.
  */
 import { DRAFTED } from "@/lib/assistant/claims";
 import { writtenOut } from "@/lib/assistant/writing/writtenOut";
+import { CHANGE_POST, openPage, PEOPLE } from "@/lib/assistant/posts/onPage";
 import { aroundTold, saidBy, THEIR_WAY, type AnswerAround } from "@/lib/assistant/posts/around";
 import { postsDrafted } from "@/lib/assistant/history";
 import type { CapabilityModule, PostDraft, ToolSpec } from "@/lib/assistant/types";
@@ -82,12 +84,7 @@ function draftPostTool(answering: boolean, threads: boolean): ToolSpec {
         ...(answering && {
           answers: { type: "string", description: "The post, article or other thing it answers: its id or link." },
           quotes: { type: "string", description: "The post it shares under these words: its id or link." },
-          people: {
-            type: "array",
-            items: { type: "string" },
-            description:
-              "Names of more than one word written as @Name in the text. One-word names are found on their own.",
-          },
+          people: PEOPLE,
         }),
         replaces: { type: "string", description: "The id of a post drafted earlier that this one takes the place of." },
       },
@@ -182,6 +179,26 @@ export const posts: CapabilityModule = {
     const bench = deps.answering;
     // The posts drafted this turn, by key; a draft put right takes the place of the one it replaces.
     const drafted: PostDraft[] = [];
+    /** Whom the names in some posts are of, for the one on the Create page: there, a name is picked as it is typed. */
+    const naming = async (texts: string[], before: PostPerson[], given?: unknown) => {
+      if (!bench) return { people: before };
+      const names = namesIn(texts.join("\n\n"), given);
+      const who = await Promise.all(
+        names.map((name) => {
+          turn.doing({ at: "people", name });
+          return whoIs(name, undefined, before, bench);
+        }),
+      );
+      const people = who.map((w) => w.person).filter((p) => p.pubkey);
+      const told = who.map(({ person, told }) => [
+        `@${person.name}`,
+        person.choices.length
+          ? "could be several people, so it is plain text until they type @ there and pick who"
+          : told,
+      ]);
+      return { people, ...(told.length && { told: Object.fromEntries(told) }) };
+    };
+    const page = deps.onPage && openPage(deps.onPage, turn, !!bench?.threads, naming);
     const draftedBefore = postsDrafted(turn.history);
 
     /** What a post is for, found and allowed, or why it can't be. */
@@ -218,6 +235,22 @@ export const posts: CapabilityModule = {
       const text = words(input?.text);
       const replaces = words(input?.replaces);
       if (!text) return problem("give the post's whole text as text.");
+      const mayThread = !bench || bench.threads;
+      const after = mayThread && Array.isArray(input?.then) ? input.then.map(words).filter(Boolean) : null;
+      const whole = [text, ...(after ?? [])];
+      // A post of their own goes where they are writing one: into it, or beside what it says.
+      if (page && whole.length <= THREAD_MOST && !words(input?.answers) && !words(input?.quotes)) {
+        if (page.hasWords() || page.gone()) {
+          // The rest of a thread left out stays as it is: it is the first post that is said another way.
+          if (replaces === page.id)
+            return after && !page.gone()
+              ? page.suggest(whole, input?.people)
+              : page.change({ post: 1, versions: [text], people: input?.people });
+        } else if (!replaces || replaces === page.id) {
+          const toAsk = turn.toAsk(whole);
+          return toAsk ? { status: "problems", message: toAsk } : page.write(whole, input?.people);
+        }
+      }
       // One put right keeps its key, so its card is the one that changes; any other is a new draft.
       const known = replaces && (draftedBefore.has(replaces) || drafted.some((p) => p.key === replaces));
       const key = known ? replaces : `post-${turn.tail()}`;
@@ -303,18 +336,28 @@ export const posts: CapabilityModule = {
     return {
       id: "posts",
       claims: [DRAFTED, writtenOut(turn.said)],
-      tools: [draftPostTool(!!bench, !!bench?.threads), ...(bench ? [readPostTool()] : [])],
+      get tools() {
+        return [draftPostTool(!!bench, !!bench?.threads), ...(bench ? [readPostTool()] : []), ...(page?.tools ?? [])];
+      },
+      ...(page && { accepts: [CHANGE_POST] }),
+      get context() {
+        return page?.context;
+      },
       rules: [],
       // One after another: a draft put right in the same reply is the one drafted before it.
-      queue: (call) => (call.name === DRAFT_POST ? "draft" : null),
-      run: (call) => (call.name === READ_POST ? read(call.input) : draft(call.input as Record<string, unknown> | null)),
+      queue: (call) => (call.name === READ_POST ? null : "draft"),
+      run: (call) => {
+        if (call.name === READ_POST) return read(call.input);
+        const input = call.input as Record<string, unknown> | null;
+        return call.name === CHANGE_POST && page ? page.change(input ?? {}) : draft(input);
+      },
       ending: () =>
         !drafted.length
-          ? null
+          ? (page?.ending() ?? null)
           : drafted.length > 1
             ? `I've drafted ${drafted.length} posts. They're yours to read over and publish.`
             : `I've drafted a ${drafted[0].then ? `thread of ${textsOf(drafted[0]).length} posts` : postKindOf(drafted[0])}. It's yours to read over and publish.`,
-      parts: () => ({ posts: drafted }),
+      parts: () => ({ posts: drafted, onPage: page?.written ?? null }),
     };
   },
 };

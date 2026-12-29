@@ -157,6 +157,8 @@ import { choicesIn, pickedBy, type Choices } from "@/lib/assistant/choices";
 import { DRAFT_ARTICLE } from "@/lib/assistant/articles/articles";
 import { useArticleDrafts } from "@/lib/articles/drafts";
 import { articlesOf, beginArticle } from "@/services/assistant/articles";
+import { postOnPage } from "@/services/assistant/postOnPage";
+import { WrittenCard } from "@/components/items/assistant/posts/WrittenCard";
 import type { BesidePage } from "@/hooks/useAssistantPage";
 import { SaidSkill, SkillBox, useSkillTag } from "@/components/items/assistant/SkillTag";
 import { SlashButton, slashIcon, SlashMenu, useSlashMenu } from "@/components/items/assistant/SlashMenu";
@@ -198,7 +200,14 @@ import { useListDefinitions } from "@/hooks/useListDefinitions";
 import { useLinkTemplates } from "@/hooks/useLinkTemplates";
 import { useListHeader } from "@/hooks/useListHeader";
 import { assistantTurn, type AddList, type AddOutcome, type TurnStep, type AgentMessage } from "@/lib/assistant";
-import { screenKey, screenLabel, screenTold, type OnScreen, type ScreenRead } from "@/lib/assistant/screen/screen";
+import {
+  isRead,
+  screenKey,
+  screenLabel,
+  screenTold,
+  type OnScreen,
+  type ScreenRead,
+} from "@/lib/assistant/screen/screen";
 import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
 import { coordinateOf } from "@/lib/dlistFields";
 import { cn } from "@/lib/utils";
@@ -1457,8 +1466,9 @@ function Conversation({
         },
         pages: true,
         ...(FEATURES.articles && { articles: articlesOf(me, about?.kind === "article" ? about.id : null) }),
+        ...(about?.kind === "draft" && { onPage: postOnPage(me, about.id) }),
         ...(about &&
-          about.kind !== "article" && {
+          isRead(about) && {
             screen: {
               on: about,
               // One ask a window for the same thing, as a page's.
@@ -2110,8 +2120,10 @@ function Conversation({
 
   // An article's card is one too: earlier ones would say the same of it as it stands now.
   const lastArticleTurnOf = new Map<string, number>();
+  const lastWrittenTurnOf = new Map<string, number>();
   entries.forEach((entry, i) => {
     if (entry.kind === "article") lastArticleTurnOf.set(entry.id, i);
+    if (entry.kind === "written") lastWrittenTurnOf.set(entry.id, i);
   });
 
   // A field changed by hand: the same draft, written again by the list's rules, at the same address.
@@ -2367,8 +2379,9 @@ function Conversation({
     ? screenActions(lookingAt, answered).filter((a) => source.connected || "answers" in a.does)
     : [];
   // What was picked for its page isn't offered over again as something else to make.
-  // Beside an article, the article is what there is to do.
-  const writing = lookingAt?.kind === "article";
+  // Beside what is being written, that is what there is to do.
+  const writing = !!lookingAt && !isRead(lookingAt);
+  const writingWhat = lookingAt?.kind === "article" ? "article" : "post";
   const AttachedIcon = slashIcon(attached?.as ?? "");
   const otherMakes = lookingAt?.kind === "post" ? makes.filter((m) => m.slash === "post" || m.slash === "list") : makes;
   const talking = (
@@ -2458,7 +2471,7 @@ function Conversation({
             )}
             <p className="max-w-[20rem] text-sm text-slate-600 dark:text-slate-300">
               {writing
-                ? "You'll see my suggestions in your article. Nothing changes until you keep one."
+                ? `You'll see my suggestions in your ${writingWhat}. Nothing changes until you ${writingWhat === "post" ? "use" : "keep"} one.`
                 : "You'll see a draft first. Nothing is published until you press Publish."}
             </p>
             {!attached && !writing && (
@@ -2634,6 +2647,16 @@ function Conversation({
                 entry={entry}
                 onOpen={stepAside}
                 onShow={beside && pageOn?.kind === "article" && pageOn.id === entry.id ? beside.show : undefined}
+              />
+            )
+          ) : entry.kind === "written" ? (
+            lastWrittenTurnOf.get(entry.id) === i && (
+              <WrittenCard
+                key={i}
+                me={me}
+                entry={entry}
+                onOpen={stepAside}
+                onShow={beside && pageOn?.kind === "draft" && pageOn.id === entry.id ? beside.show : undefined}
               />
             )
           ) : entry.kind === "setting" ? (
