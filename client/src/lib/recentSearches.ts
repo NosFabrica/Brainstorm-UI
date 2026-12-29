@@ -14,6 +14,7 @@
 // browser, signing in as a different account — or creating a new one — must not
 // inherit or overwrite the previous person's search history. Each identity keeps
 // its own list, so switching back restores it untouched.
+import { showableNow } from "@/lib/blockedAccounts";
 import { activePubkey } from "@/accounts/display";
 
 const KEY_PREFIX = "brainstorm_recent_searches";
@@ -115,10 +116,13 @@ export function getRecentItems(): RecentItem[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map(normalize)
-      .filter((x): x is RecentItem => x !== null)
-      .slice(0, MAX);
+    return (
+      parsed
+        .map(normalize)
+        // Kept with a name and a picture: one of an account we no longer show goes (lib/blockedAccounts).
+        .filter((x): x is RecentItem => x !== null && (x.type === "query" || showableNow(x.pubkey)))
+        .slice(0, MAX)
+    );
   } catch {
     return [];
   }

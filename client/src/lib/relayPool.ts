@@ -35,11 +35,13 @@ import {
   Subject,
   defer,
   filter,
+  from,
   identity,
   isObservable,
   map,
   NEVER,
   concat,
+  concatMap,
   of,
   race,
   repeat,
@@ -54,6 +56,7 @@ import {
 } from "rxjs";
 import { isUnreachableLocalRelay, onConsentChange } from "./localNetwork";
 import { answersFilters } from "./relayAnswers";
+import { showableEvent } from "./blockedAccounts";
 import { PROFILE_RELAYS, SEARCH_RELAY, SEARCH_RELAY_READ_TOKEN } from "./relays";
 
 /**
@@ -177,6 +180,10 @@ type ReqMessage = ReqMessages extends Observable<infer M> ? M : never;
  * fetchTrustProviderList) would take it for the user's own. The filters are the
  * ones the library reports sending, on its OPEN frame — so a live REQ whose
  * filters change is judged by the filters now on the wire.
+ *
+ * And every EVENT of an account we don't show (lib/blockedAccounts). The few that
+ * have to be asked about hold what follows them, the EOSE included, so a read
+ * doesn't finish without them.
  */
 function onlyWhatWasAsked(source: ReqMessages): ReqMessages {
   return defer(() => {
@@ -186,6 +193,15 @@ function onlyWhatWasAsked(source: ReqMessages): ReqMessages {
         if (message.type === "OPEN") asked = message.filters as NostrFilter[];
         if (message.type !== "EVENT") return true;
         return !!asked && answersFilters(asked, message.event);
+      }),
+      concatMap((message: ReqMessage) => {
+        if (message.type !== "EVENT") return of(message);
+        const shown = showableEvent(message.event);
+        if (typeof shown === "boolean") return shown ? of(message) : EMPTY;
+        return from(shown).pipe(
+          filter(identity),
+          map(() => message),
+        );
       }),
     );
   }) as ReqMessages;

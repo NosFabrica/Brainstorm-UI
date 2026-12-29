@@ -1,3 +1,4 @@
+import "./env"; // first: lib/runtimeEnv reads it as soon as anything below imports it
 import "@testing-library/jest-dom/vitest";
 import { afterAll, afterEach, beforeEach, expect, vi } from "vitest";
 import { __resetAsks } from "@/lib/askOnce";
@@ -16,17 +17,6 @@ const hasDom = typeof window !== "undefined";
 // spell out the en-US form and `npm test` pins LC_ALL to match. Node resolves
 // the default locale at process start, which is why the pin lives in the
 // script rather than in this file.
-
-// api.ts captures VITE_API_URL at module load — provide a stable test base URL.
-// `.invalid` (RFC 6761) fails to resolve at once everywhere. It was `test.local`,
-// which macOS sends to multicast DNS: a test that reached the network unmocked
-// (the house observer's /.well-known lookup) waited ~5s and timed out, on a Mac only.
-if (hasDom) {
-  window.__ENV__ = {
-    VITE_API_URL: "http://test.invalid",
-    VITE_NIP85_RELAY_URL: "wss://test.invalid",
-  };
-}
 
 // No test reaches the network. Each starts with a fetch that refuses and remembers;
 // a test that mocks fetch (vi.stubGlobal, vi.spyOn) replaces it as before. One that
@@ -67,6 +57,14 @@ vi.mock("@/services/compromised", () => ({
   compromisedVersion: () => 0,
   hasSettledCompromised: () => true,
   __resetCompromised: () => {},
+}));
+
+// Nor labelled (services/accountLabels), for the same reason.
+vi.mock("@/services/accountLabels", () => ({
+  lookupLabel: () => {},
+  settledLabel: () => null,
+  subscribeLabels: () => () => {},
+  __resetLabels: () => {},
 }));
 
 // Nobody has answered anything unless a test says so. Every card and search result asks who has

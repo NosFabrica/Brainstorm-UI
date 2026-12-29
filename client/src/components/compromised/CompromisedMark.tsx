@@ -1,5 +1,6 @@
 import { ShieldAlert, UserCheck } from "lucide-react";
 import { Chip } from "@/components/ui/chip";
+import { LabelMark } from "@/components/labels/LabelMark";
 import { RetiredMark } from "@/components/retired/RetiredMark";
 import { useCompromised, useReplaces } from "@/hooks/useCompromised";
 import { cn } from "@/lib/utils";
@@ -13,6 +14,7 @@ import { cn } from "@/lib/utils";
  *
  * A Retired account's mark rides here too (components/retired), since this is
  * the mark every name row carries: Compromised first, when an account is both.
+ * So does the mark of a scam, an impostor or a bot (components/labels).
  */
 export function CompromisedMark({
   pubkey,
@@ -51,5 +53,10 @@ export function CompromisedMark({
         New account
       </Chip>
     );
-  return <RetiredMark pubkey={pubkey} size={size} className={className} />;
+  return (
+    <>
+      <LabelMark pubkey={pubkey} size={size} className={className} />
+      <RetiredMark pubkey={pubkey} size={size} className={className} />
+    </>
+  );
 }

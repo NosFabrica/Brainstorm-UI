@@ -10,6 +10,7 @@ describe("parseAdminTab", () => {
 
   it("opens the Compromised tab", () => {
     expect(parseAdminTab("compromised", { assistants: false })).toBe("compromised");
+    expect(parseAdminTab("labels", { assistants: false })).toBe("labels");
   });
 
   it("keeps the tabs it always opened", () => {

@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { blockedVersion, showableNow, subscribeBlocked } from "@/lib/blockedAccounts";
 import { useStoreReplaceable } from "@/hooks/useStoreReplaceable";
 import { dmEngine, subscribeDmEngine } from "@/services/dm/current";
 import type { DmEngine, DmEngineState } from "@/services/dm/engine";
@@ -96,16 +97,22 @@ export function useDmPrefs(pubkey: string | undefined): DmPrefs {
 
 /**
  * People on the reader's mute list — the same query (and optimistic updates)
- * as useSocialActions, so muting someone anywhere takes their chats away here.
+ * as useSocialActions, so muting someone anywhere takes their chats away here —
+ * and accounts we don't show (lib/blockedAccounts): a message's sender is sealed
+ * inside it, so the relay pool can't have dropped theirs.
  */
 export function useMutedPeople(me: string): (pk: string) => boolean {
   const mutes = useStoreReplaceable(10000, me || null, () => fetchMuteList(me));
   const data = mutes.event;
 
+  const blocked = useSyncExternalStore(subscribeBlocked, blockedVersion, blockedVersion);
+
   return useMemo(() => {
     const set = getMutedPubkeys(data ?? null);
-    return (pk: string) => set.has(pk);
-  }, [data]);
+    return (pk: string) => set.has(pk) || (pk !== me && !showableNow(pk));
+    // `blocked` counts the server's answers: a new one is a new function.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, me, blocked]);
 }
 
 export type ShelvesView = Shelves & { scoreOf: (pk: string) => number | null | undefined };

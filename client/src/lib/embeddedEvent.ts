@@ -9,6 +9,7 @@
  * tags and content) whose id is its hash and whose signature is that author's.
  */
 import { verifyEvent, type NostrEvent } from "nostr-tools";
+import { showableNow } from "./blockedAccounts";
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const HEX128 = /^[0-9a-f]{128}$/;
@@ -105,7 +106,8 @@ export function readEmbeddedEvent(json: unknown, expect: EmbeddedExpectations = 
   } else {
     event = isVerifiedEvent(json) ? json : null;
   }
-  if (!event) return null;
+  // Carried by someone else, it never passed the pool's check on its author.
+  if (!event || !showableNow(event.pubkey)) return null;
   if (expect.expectId !== undefined && event.id !== expect.expectId.toLowerCase()) return null;
   if (expect.expectAddr !== undefined && addrOf(event) !== normalAddr(expect.expectAddr)) return null;
   return event;

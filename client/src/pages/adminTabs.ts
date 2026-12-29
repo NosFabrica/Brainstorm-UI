@@ -9,6 +9,7 @@ export type AdminTab =
   | "billing"
   | "trusted-lists"
   | "compromised"
+  | "labels"
   | "support"
   | "growth";
 
@@ -20,6 +21,7 @@ const ALWAYS: readonly AdminTab[] = [
   "billing",
   "trusted-lists",
   "compromised",
+  "labels",
   "support",
   "growth",
 ];

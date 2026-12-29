@@ -155,11 +155,14 @@ export function buildMarkRequest(
 
 export type ZeroState = "pending" | "complete" | "incomplete" | "failed";
 
+/** What the zeroing left on the row; a blocked account's row has the same. */
+type ZeroedRow = Pick<CompromisedPubkey, "last_zeroed_at" | "last_zero_report" | "zero_requested_at" | "updated_at">;
+
 /**
  * Where the zeroing stands for a row: pending while it hasn't reported since it
  * was last asked for (every PUT; a metadata PATCH asks for none).
  */
-export function zeroState(row: CompromisedPubkey): ZeroState {
+export function zeroState(row: ZeroedRow): ZeroState {
   const report = row.last_zero_report;
   if (!report || !row.last_zeroed_at) return "pending";
   const requested = row.zero_requested_at ?? row.updated_at;

@@ -10,6 +10,7 @@
 import { reactionEmoji, type CustomEmoji } from "@/lib/customEmoji";
 import { tagValue } from "@/lib/tagValue";
 import { POLL_KIND, acceptedChoices } from "@/lib/pollKinds";
+import { showableNow } from "@/lib/blockedAccounts";
 import { isVerifiedEvent, readZapRequest } from "@/lib/zapRequest";
 import { parseZapReceipt } from "@/services/search";
 
@@ -443,7 +444,12 @@ export function readApproval(ev: ActivityEvent): Approval {
   try {
     const parsed: unknown = JSON.parse(ev.content);
     // Anyone can write any JSON here: a post is shown as its author's only under their signature.
-    if (post && isVerifiedEvent(parsed) && (post.id ? parsed.id === post.id : coordOfEvent(parsed) === post.addr))
+    if (
+      post &&
+      isVerifiedEvent(parsed) &&
+      showableNow(parsed.pubkey) &&
+      (post.id ? parsed.id === post.id : coordOfEvent(parsed) === post.addr)
+    )
       embedded = parsed;
   } catch {
     /* an approval that does not carry its post still names it */

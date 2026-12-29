@@ -21,6 +21,7 @@ import type { NostrEvent } from "nostr-tools";
 import { keepTagIndex } from "./storeTagIndex";
 import { loadFastVerifierWhenBusy, verifySignature } from "./verifier";
 import { connectionSpeed } from "./connection";
+import { blocked$, blockedPrefixes$, isOwnList, showableNow } from "./blockedAccounts";
 
 export const eventStore = new EventStore();
 // A tag filter reads an index kept as events arrive, not one built by walking the store per value.
@@ -163,6 +164,8 @@ export const relayConfirmed$ = new Subject<NostrEvent>();
 
 const libraryAdd = eventStore.add.bind(eventStore);
 eventStore.add = (event: NostrEvent, fromRelay?: string) => {
+  // Whatever way it came in: a relay, the device's cache, the search head start.
+  if (!isOwnList(event) && !showableNow(event.pubkey)) return null;
   if (event.kind === kinds.EventDeletion) {
     if (eventStore.verifyEvent && !verifySignature(event)) return null;
     if (!keptKinds.size) return libraryAdd(event, fromRelay);
@@ -178,6 +181,26 @@ eventStore.add = (event: NostrEvent, fromRelay?: string) => {
   if (kept && kept !== event && kept.id === event.id && getSeenRelays(event)?.size) relayConfirmed$.next(kept);
   return kept;
 };
+
+/**
+ * An account we don't show was let in before we knew, so a page may hold a copy of
+ * its own (search keeps its results in its components): the app rebuilds the page.
+ */
+export const blockedLate$ = new Subject<void>();
+
+/** Let go of everything held from an account we turn out not to show (lib/blockedAccounts). */
+blocked$.subscribe((pubkey) => {
+  let held = false;
+  for (const event of [...eventStore.getByFilters({ authors: [pubkey] })])
+    if (!isOwnList(event)) held = eventStore.remove(event) || held;
+  if (held) blockedLate$.next();
+});
+// Held before the prefixes were known: asked about now, and dropped above if blocked.
+blockedPrefixes$.subscribe(() => {
+  const authors = new Set<string>();
+  for (const event of eventStore.getByFilters({})) authors.add(event.pubkey);
+  for (const pubkey of authors) showableNow(pubkey);
+});
 
 // The wasm verifier loads once there is real verifying to do — a results
 // page's first frames — never at boot in front of the first screen

@@ -341,6 +341,22 @@ All of it reads `hooks/useCompromised`, which batches lookups against the server
 `/compromised` check (`services/compromised.ts`), the only record: admins mark accounts in
 the Admin page's Compromised tab.
 
+## Labelled accounts
+
+An account found to run a scam or to pretend to be someone else, or one that is a bot
+(CONTEXT.md **Label**). Everything is in `components/labels/`, and all of it draws nothing for
+anyone else.
+
+| Piece                    | Where it goes                                       | What it says                                                                                                             |
+| ------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `LabelMark pubkey`       | inside `CompromisedMark`, so in every name row      | red "Scam" or "Impostor" chip; a small neutral "Bot" chip, which is no warning                                           |
+| `LabelBanner pubkey own` | top of the account's page, unless it is Compromised | what not to do, and for an impostor a link to the real account; on the owner's own page, "This is wrong" sends an appeal |
+
+It reads `hooks/useAccountLabel`, which batches lookups against the server's public `/labels`
+(`services/accountLabels.ts`). A server that doesn't publish labels answers 404 and isn't asked
+again. Admins confirm or reject what the labelling service found in the Admin page's Labels tab.
+Spam is never shown to readers.
+
 ## Retired accounts
 
 An account its owner no longer uses (CONTEXT.md **Retired**), and the owner's **Current

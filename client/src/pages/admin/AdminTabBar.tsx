@@ -13,6 +13,7 @@ import {
   ListChecks,
   TrendingUp,
   KeyRound,
+  Tags,
 } from "lucide-react";
 import { useState, type ComponentType } from "react";
 import { type AdminTab } from "../adminTabs";
@@ -35,6 +36,7 @@ export function adminTabList(): AdminTabEntry[] {
     { key: "users", label: "Users", icon: Users },
     { key: "trusted-lists", label: "Trusted Lists", icon: ListChecks },
     { key: "compromised", label: "Compromised", icon: KeyRound },
+    { key: "labels", label: "Labels", icon: Tags },
     { key: "growth", label: "Growth", icon: TrendingUp },
     ...(FEATURES.assistantsAdmin ? [{ key: "assistants" as AdminTab, label: "Assistants", icon: Sparkles }] : []),
     { key: "health", label: "System Health", icon: Server },
