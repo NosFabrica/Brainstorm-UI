@@ -32,13 +32,19 @@ export function holdDeviceKey(needed: boolean, locks: Locks | undefined = browse
     return;
   }
   if (holding || !locks?.request) return;
+  let granted = false;
   holding = locks
-    .request(NAME, { mode: "shared" }, () => (wanted ? new Promise<void>((resolve) => (release = resolve)) : undefined))
+    .request(NAME, { mode: "shared" }, () => {
+      granted = true;
+      return wanted ? new Promise<void>((resolve) => (release = resolve)) : undefined;
+    })
     .catch(() => undefined)
     .finally(() => {
       holding = undefined;
-      // Wanted again while it was being let go.
-      if (wanted) holdDeviceKey(true, locks);
+      // Wanted again while it was being let go, or taken back by Safari from a page the
+      // Back button then returned. Only a lock we had: Safari refuses a closing page every
+      // request, and asking after each refusal never let the page close.
+      if (wanted && granted) holdDeviceKey(true, locks);
     });
 }
 
