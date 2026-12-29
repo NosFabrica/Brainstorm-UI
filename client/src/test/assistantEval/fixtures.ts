@@ -25,6 +25,8 @@ export const PLACES = at("food-and-drink-places");
 export const BOOKS = at("books");
 export const PODCASTS = at("podcasts");
 export const URLS = at("urls");
+export const OUTLETS = at("news-outlets");
+export const FEEDS = at("news-feeds");
 export const BENCHES = at("workshop-benches");
 
 const HEADERS = [
@@ -73,6 +75,28 @@ const HEADERS = [
     ["recommended", "description"],
     ["optional", "author", "The byline"],
   ]),
+  header("7", "news-outlets", [
+    ["names", "News Outlet", "News Outlets"],
+    ["description", "Newspapers, broadcasters, magazines, news agencies and news sites. One item per outlet."],
+    ["required", "name", "Outlet name"],
+    ["recommended", "description", "A one-line description"],
+    ["recommended", "website", "Website"],
+    ["field-type", "website", "url"],
+    ["recommended", "country", "Country"],
+    ["recommended", "language", "Language"],
+    ["optional", "type", "Type of outlet"],
+  ]),
+  header("8", "news-feeds", [
+    ["names", "News Feed", "News Feeds"],
+    ["description", "Feeds that news outlets publish their latest stories on (RSS, Atom). One item per feed."],
+    ["required", "title", "Feed title"],
+    ["required", "feed-url", "Feed address"],
+    ["field-type", "feed-url", "url"],
+    ["recommended", "outlet", "Outlet"],
+    ["field-type", "outlet", "address"],
+    ["optional", "site-name", "Outlet name"],
+    ["optional", "section", "Section"],
+  ]),
   header("d", "workshop-benches", [
     ["names", "Workshop bench", "Workshop benches"],
     ["description", "Benches in the shared workshop that members can book."],
@@ -90,6 +114,8 @@ const LOOKS_UP: Record<string, string> = {
   books: "Open Library",
   podcasts: "the podcast directory",
   urls: "the page",
+  "news-outlets": "Wikidata",
+  "news-feeds": "News Outlets",
 };
 
 /** Each list with nothing on it yet, and nothing asked of anyone: what is said is taken at its word. */
@@ -151,6 +177,21 @@ export const CASES: EvalCase[] = [
     id: "link-to-an-account",
     says: "add https://github.com/octocat",
     wants: [{ list: GITHUB, values: { "github-username": "octocat" } }],
+  },
+  {
+    id: "outlet",
+    says: "add the Texas Tribune",
+    wants: [{ list: OUTLETS, values: { name: "Texas Tribune" } }],
+  },
+  {
+    id: "outlet-by-site",
+    says: "add this news site: https://paper.example",
+    wants: [{ list: OUTLETS, values: { website: "https://paper.example" } }],
+  },
+  {
+    id: "feed",
+    says: "add The Paper's world news feed, https://paper.example/world/rss",
+    wants: [{ list: FEEDS, values: { "feed-url": "https://paper.example/world/rss", section: "World" } }],
   },
   {
     id: "no-list",

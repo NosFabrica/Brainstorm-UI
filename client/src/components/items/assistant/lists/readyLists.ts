@@ -23,6 +23,16 @@ import {
   sameBook,
 } from "@/components/items/assistant/lists/bookLookup";
 import {
+  FEED_DRAWN,
+  NEWS_FEED,
+  feedAddress,
+  feedEditing,
+  feedMarks,
+  findFeed,
+  resolveFeed,
+  sameFeed,
+} from "@/components/items/assistant/lists/feedLookup";
+import {
   LINK_DRAWN,
   findLink,
   linkEditing,
@@ -30,6 +40,16 @@ import {
   resolveLink,
   sameLink,
 } from "@/components/items/assistant/lists/linkLookup";
+import {
+  OUTLET_DRAWN,
+  SITE,
+  findOutlet,
+  outletAddress,
+  outletChoice,
+  outletEditing,
+  resolveOutlet,
+  sameOutlet,
+} from "@/components/items/assistant/lists/outletLookup";
 import {
   OSM_ID,
   findPlace,
@@ -56,6 +76,8 @@ import {
 } from "@/components/items/assistant/lists/podcastLookup";
 import { BYLINE_FIELD, HANDLE_FIELD, githubHandleOf } from "@/components/items/githubAccount";
 import type { Voice } from "@/components/items/WhoStandsBehindIt";
+import { newsFeedOf } from "@/components/items/newsFeed";
+import { outletOf } from "@/components/items/outlet";
 import { placeOf } from "@/components/items/place";
 import { podcastOf } from "@/components/items/podcast";
 import { urlItemOf } from "@/components/items/urlItem";
@@ -205,6 +227,50 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
     Face: lazy(() => import("@/components/items/PodcastDraft")),
     faces: (event, resolved) => podcastOf(event, resolved.governing) !== null,
     drawn: SHOW_DRAWN,
+  },
+  outlet: {
+    label: "News Outlets",
+    asks: "Wikidata",
+    voice: "recommend",
+    way: {
+      chip: "News outlets",
+      says: "Add a news outlet",
+      asks: "Which one? Its name is enough, or paste its website. Several at once is fine.",
+      eg: "The Texas Tribune",
+    },
+    tidy: (values) => values,
+    resolve: resolveOutlet,
+    sameBy: SITE,
+    find: findOutlet,
+    address: outletAddress,
+    same: sameOutlet,
+    editing: outletEditing,
+    choice: outletChoice,
+    Face: lazy(() => import("@/components/items/OutletDraft")),
+    faces: (event, resolved) => outletOf(event, resolved.governing) !== null,
+    drawn: OUTLET_DRAWN,
+  },
+  feed: {
+    label: "News Feeds",
+    asks: "News Outlets",
+    voice: "recommend",
+    way: {
+      chip: "News feeds",
+      says: "Add a news feed",
+      asks: "Paste the feed's address. A site usually links to it as RSS, at the foot of its pages.",
+      eg: "https://…/rss",
+    },
+    tidy: (values) => values,
+    resolve: resolveFeed,
+    sameBy: NEWS_FEED,
+    find: findFeed,
+    also: feedMarks,
+    address: feedAddress,
+    same: sameFeed,
+    editing: feedEditing,
+    Face: lazy(() => import("@/components/items/NewsFeedDraft")),
+    faces: (event, resolved) => newsFeedOf(event, resolved.governing) !== null,
+    drawn: FEED_DRAWN,
   },
   url: {
     label: "URLs",

@@ -308,6 +308,24 @@ export default defineConfig({
         rewrite: (path) => path.replace(/^\/osm/, ""),
         headers: { "User-Agent": "Brainstorm-UI-dev" },
       },
+      // Wikidata, the same way (services/wikidata): the assistant asks our origin what an outlet is.
+      "/wikidata": {
+        target: "https://www.wikidata.org",
+        changeOrigin: true,
+        rewrite: (path) => {
+          const { pathname, searchParams } = new URL(path, "http://localhost");
+          const ASKS: Record<string, string> = {
+            search: "action=wbsearchentities&language=en&uselang=en&type=item&limit=10&search=",
+            things:
+              "action=wbgetentities&languages=en&languagefallback=1&props=labels%7Cdescriptions%7Caliases%7Cclaims&ids=",
+            names: "action=wbgetentities&languages=en&languagefallback=1&props=labels&ids=",
+            picture: "action=query&prop=imageinfo&iiprop=size&titles=File:",
+          };
+          const [said = ""] = [...searchParams.values()];
+          return `/w/api.php?format=json&formatversion=2&${ASKS[pathname.split("/").pop()!]}${encodeURIComponent(said)}`;
+        },
+        headers: { "User-Agent": "Brainstorm-UI-dev" },
+      },
       // Apple's podcast directory, the same way (services/podcastDirectory): the assistant
       // asks our origin for the show someone named.
       "/applepodcasts": {

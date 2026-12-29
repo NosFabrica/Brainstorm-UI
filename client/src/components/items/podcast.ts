@@ -1,6 +1,7 @@
 /** A podcast as the Podcasts list describes one: the community concept's field names. */
 import type { ConceptDefinition } from "@/lib/conceptResolution";
-import { fieldCell, httpUrl } from "@/lib/dlistFields";
+import { fieldReader } from "@/components/items/listedFields";
+import { httpUrl } from "@/lib/dlistFields";
 
 export const PODCAST_FIELDS = {
   title: "title",
@@ -26,10 +27,7 @@ export interface Podcast {
 
 /** The show the item names, read through the definition; null when it gives no name or no feed. */
 export function podcastOf(item: { tags: string[][] }, definition: ConceptDefinition): Podcast | null {
-  const read = (name: string) => {
-    const decl = definition.fields.find((f) => f.name === name);
-    return decl ? fieldCell(item, decl).value?.trim() || null : null;
-  };
+  const read = fieldReader(item, definition);
   const [title, feed] = [read(PODCAST_FIELDS.title), httpUrl(read(PODCAST_FIELDS.feed))];
   if (!title || !feed) return null;
   return {

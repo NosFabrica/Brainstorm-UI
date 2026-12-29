@@ -355,8 +355,27 @@ vi.mock("@/services/podcastDirectory", () => ({
   showById: async () => [],
   aboutShow: async () => "Trams, after dark.",
 }));
+vi.mock("@/services/wikidata", () => ({
+  searchThings: async () => [{ id: "Q1", description: "Portuguese daily newspaper" }],
+  readThings: async () => [
+    {
+      id: "Q1",
+      name: "O Elétrico",
+      description: "Portuguese daily newspaper",
+      aliases: [],
+      facts: (p: string) => ({ P31: ["Q2"], P856: ["https://www.eletrico.example"], P17: ["Q45"] })[p] ?? [],
+    },
+  ],
+  namesOf: async () =>
+    new Map([
+      ["Q2", "newspaper"],
+      ["Q45", "Portugal"],
+    ]),
+  logoOf: async () => null,
+}));
 vi.mock("@/services/unfurl", async (original) => ({
   ...(await original<object>()),
+  whatAnswers: async () => "other",
   fetchUnfurl: async (url: string) =>
     url.includes("paper.example")
       ? {
@@ -3097,6 +3116,8 @@ const BOOKS = `39998:${LIBRARIAN}:books`;
 // The Books list's header, as it stood on 2026-12-01.
 const PODCASTS = conceptOfView("podcast")!;
 const URLS = conceptOfView("url")!;
+const OUTLETS = conceptOfView("outlet")!;
+const FEEDS = conceptOfView("feed")!;
 const listAt = (at: string, id: string, tags: string[][]): HeaderEvent => {
   const [, pubkey, d] = at.split(":");
   return { id: id.repeat(64), pubkey, kind: 39998, created_at: 1, tags: [["d", d], ...tags, ["b", at, "pointer"]] };
@@ -3117,6 +3138,25 @@ const urlsList = listAt(URLS, "8", [
   ["required", "title"],
   ...["description", "site-name", "i"].map((f) => ["recommended", f]),
   ...["image", "author"].map((f) => ["optional", f]),
+  ["display", "title", "title"],
+]);
+
+const outletsList = listAt(OUTLETS, "5", [
+  ["names", "News Outlet", "News Outlets"],
+  ["required", "name"],
+  ...["description", "website", "country", "language"].map((f) => ["recommended", f]),
+  ["field-type", "website", "url"],
+  ...["type", "known-as", "image"].map((f) => ["optional", f]),
+  ["display", "title", "name"],
+]);
+const feedsList = listAt(FEEDS, "6", [
+  ["names", "News Feed", "News Feeds"],
+  ["required", "title"],
+  ["required", "feed-url"],
+  ["field-type", "feed-url", "url"],
+  ["recommended", "outlet"],
+  ["field-type", "outlet", "address"],
+  ...["site-name", "description", "language", "section", "country", "website", "image"].map((f) => ["optional", f]),
   ["display", "title", "title"],
 ]);
 
@@ -3393,6 +3433,54 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
       expect.stringContaining("Added to GitHub accounts"),
       expect.stringContaining("Added to Books"),
     ]);
+  });
+
+  it("adds a news outlet by its name and a feed by its address, each where the list's own items sit", async () => {
+    state.lists = {
+      "news-outlets": { header: outletsList, defs: defsOf(outletsList, OUTLETS) },
+      "news-feeds": { header: feedsList, defs: defsOf(feedsList, FEEDS) },
+    };
+    state.replies = [
+      {
+        text: null,
+        toolCalls: [
+          draftsOn("news-outlets", { name: "o eletrico" }, "call-1"),
+          draftsOn(
+            "news-feeds",
+            { "feed-url": "https://www.eletrico.example/world/rss", "site-name": "O Elétrico", section: "World" },
+            "call-2",
+          ),
+        ],
+      },
+      says("An outlet and its feed, both drafted."),
+    ];
+    anywhere();
+    const user = await ask("add o eletrico, and its world feed https://www.eletrico.example/world/rss");
+
+    expect(await screen.findByTestId("outlet-draft-facts")).toHaveTextContent("Newspaper · Portugal");
+    expect(await screen.findByTestId("feed-draft-title")).toHaveTextContent("O Elétrico: World");
+    expect(screen.getByText(/The feed itself couldn't be opened/)).toBeInTheDocument();
+    for (const card of screen.getAllByTestId("add-by-asking-draft"))
+      await user.click(within(card).getByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+    const filed = publish.mock.calls.map((c) => c[0].tags as string[][]);
+    const onto = (list: string) => filed.find((tags) => tags.some((t) => t[0] === "z" && t[1] === list))!;
+    expect(onto(OUTLETS)).toEqual(
+      expect.arrayContaining([
+        ["d", "eletrico-example"],
+        ["name", "O Elétrico"],
+        ["website", "https://www.eletrico.example"],
+      ]),
+    );
+    expect(onto(FEEDS)).toEqual(
+      expect.arrayContaining([
+        ["d", "https://www.eletrico.example/world/rss"],
+        ["feed-url", "https://www.eletrico.example/world/rss"],
+        ["section", "World"],
+        ["i", "https://www.eletrico.example/world/rss"],
+        ["k", "web"],
+      ]),
+    );
   });
 
   it("adds a podcast by its name and a page by its link, each as the directory and the page have it", async () => {

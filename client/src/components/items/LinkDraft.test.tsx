@@ -1,4 +1,4 @@
-/** A link and a podcast before they are listed, as their cards in the assistant's conversation. */
+/** A link, a podcast, a news outlet and a feed before they are listed, as their cards in the assistant's conversation. */
 import { describe, expect, it } from "vitest";
 import { screen } from "@testing-library/react";
 import type { NostrEvent } from "nostr-tools";
@@ -6,6 +6,8 @@ import { renderWithProviders } from "@/test/utils";
 import { conceptOfView } from "@/config/dictionary";
 import { resolveConcept, type HeaderEvent } from "@/lib/conceptResolution";
 import LinkDraft from "./LinkDraft";
+import NewsFeedDraft from "./NewsFeedDraft";
+import OutletDraft from "./OutletDraft";
 import PodcastDraft from "./PodcastDraft";
 
 function listOf(at: string, fields: string[]) {
@@ -86,5 +88,61 @@ describe("PodcastDraft", () => {
       "https://feeds.example/night",
     );
     expect(screen.getByTestId("podcast-draft-cover-missing")).toBeInTheDocument();
+  });
+});
+
+describe("OutletDraft", () => {
+  const { resolved, draft } = listOf(conceptOfView("outlet")!, [
+    ...["name", "description", "website", "country", "language", "type", "known-as", "image"],
+  ]);
+  it("draws the outlet: its logo, what kind it is and where from, its other names and its site", () => {
+    const event = draft({
+      name: "O Elétrico",
+      description: "Portuguese daily newspaper",
+      website: "https://www.eletrico.example",
+      country: "Portugal",
+      language: "pt",
+      type: "Newspaper",
+      "known-as": "The Tram",
+      image: "https://logo.example/a.svg",
+    });
+    renderWithProviders(<OutletDraft event={event} resolved={resolved} />);
+    expect(screen.getByTestId("outlet-draft-title")).toHaveTextContent("O Elétrico");
+    expect(screen.getByTestId("outlet-draft-facts")).toHaveTextContent("Newspaper · Portugal · pt");
+    expect(screen.getByText("Also known as The Tram")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Logo of O Elétrico" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "eletrico.example" })).toHaveAttribute(
+      "href",
+      "https://www.eletrico.example",
+    );
+  });
+});
+
+describe("NewsFeedDraft", () => {
+  const { resolved, draft } = listOf(conceptOfView("feed")!, [
+    ...["title", "feed-url", "outlet", "site-name", "description", "language", "section", "country", "website"],
+  ]);
+  it("draws the feed: whose it is, what it carries, and its address in full", () => {
+    const event = draft({
+      title: "O Elétrico: World",
+      "feed-url": "https://www.eletrico.example/world/rss",
+      "site-name": "O Elétrico",
+      section: "World",
+      country: "Portugal",
+      language: "pt",
+      website: "https://www.eletrico.example",
+    });
+    renderWithProviders(<NewsFeedDraft event={event} resolved={resolved} />);
+    expect(screen.getByTestId("feed-draft-author")).toHaveTextContent("O Elétrico");
+    expect(screen.getByTestId("feed-draft-facts")).toHaveTextContent("World · Portugal · pt");
+    expect(screen.getByRole("link", { name: "eletrico.example/world/rss" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "eletrico.example" })).toBeInTheDocument();
+  });
+
+  it("draws nothing for what has no address to read", () => {
+    renderWithProviders(
+      <NewsFeedDraft event={draft({ title: "x", "feed-url": "javascript:x" })} resolved={resolved} />,
+    );
+    expect(screen.queryByTestId("feed-draft")).toBeNull();
   });
 });
