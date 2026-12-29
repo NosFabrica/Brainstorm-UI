@@ -1,6 +1,6 @@
 /**
  * A post being written, or a thread of them: its words, and Publish. Kept in this browser with every
- * key (lib/postDrafts), and sent in one press. Where a thread stops partway it goes on from there.
+ * key (lib/postDrafts), on its writer's other devices too (services/draftSync), and sent in one press. Where a thread stops partway it goes on from there.
  */
 import { useEffect, useRef, useState } from "react";
 import { Globe, Loader2 } from "lucide-react";
@@ -10,12 +10,15 @@ import { signingProblem } from "@/accounts/signing";
 import { ThreadWords } from "@/components/share/answer/ThreadWords";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { SyncMark } from "@/components/write/SyncMark";
 import { KindRow, WriteFrame, type Kinds } from "@/components/write/WriteFrame";
 import { FEATURES } from "@/config/featureFlags";
 import { setGoing, useGoing } from "@/lib/going";
-import { dropPostDraft, keepPostDraft, postHasWords, usePostDrafts, type PostDraft } from "@/lib/postDrafts";
+import { dropPostDraft, keepPostDraft, postHasWords, postsMet, usePostDrafts, type PostDraft } from "@/lib/postDrafts";
+import { POST_RULES } from "@/lib/postSync";
 import { nameInText, textsOf, THREAD_MOST, type PostPerson } from "@/lib/postTemplate";
 import { eventPath } from "@/lib/shareId";
+import { sendOnLeaving, type DraftSync } from "@/services/draftSync";
 import { publishNote, publishThread, type ThreadSent } from "@/services/notes";
 
 const NOT_SENT = "It wasn't published. What you wrote is still here.";
@@ -23,12 +26,14 @@ const NOT_SENT = "It wasn't published. What you wrote is still here.";
 export function WritePost({
   me,
   start,
+  sync,
   kinds,
   onPick,
   onKept,
 }: {
   me: AccountDisplay;
   start: PostDraft;
+  sync: DraftSync;
   kinds: Omit<Kinds, "now" | "pick">;
   /** It is to be something else, as it stands. */
   onPick: (draft: PostDraft) => void;
@@ -66,6 +71,17 @@ export function WritePost({
     keep(all, who);
   };
 
+  // Written on another device while it is open here: every word typed here is kept as it is typed, so
+  // what is kept is the newest there is.
+  const [seen, setSeen] = useState(stored);
+  if (stored !== seen) {
+    setSeen(stored);
+    if (stored && !sending) {
+      setTexts(textsOf(stored));
+      setPeople(stored.people);
+    }
+  }
+
   // The cursor at the end of what is there.
   const fields = useRef<(HTMLTextAreaElement | null)[]>([]);
   useEffect(() => {
@@ -75,10 +91,14 @@ export function WritePost({
   }, []);
   // Gone from the page, it goes on being sent, and takes nobody anywhere.
   const here = useRef(true);
+  const turned = useRef(false);
   useEffect(() => {
     here.current = true;
-    return () => void (here.current = false);
-  }, []);
+    return () => {
+      here.current = false;
+      if (!turned.current) sendOnLeaving(me.pubkey);
+    };
+  }, [me.pubkey]);
 
   // One left empty is let go of.
   const said = texts.map((t) => t.trim()).filter(Boolean);
@@ -115,8 +135,8 @@ export function WritePost({
   };
 
   const canGoOn = FEATURES.chatThreads && texts.length < THREAD_MOST && !!texts[texts.length - 1].trim() && !sending;
-  const saved = kept ?? !!stored;
   const pick = () => {
+    turned.current = true;
     const [text = "", ...then] = texts;
     onPick({ ...start, text, people, then: then.length ? then : undefined });
   };
@@ -130,12 +150,24 @@ export function WritePost({
       status={
         kept === false ? (
           <span className="text-red-600 dark:text-red-400">Not saved: this browser's storage is full</span>
-        ) : saved && (said.length || sent) ? (
+        ) : stored ? (
           <>
-            Saved<span className="hidden sm:inline"> in this browser</span>
+            Saved<span className="hidden xl:inline"> · only you can see this</span>
           </>
         ) : (
           "New post"
+        )
+      }
+      // Some of a thread is out: the rest of it goes out from here.
+      mark={
+        stored &&
+        !stored.sent && (
+          <SyncMark
+            me={me.pubkey}
+            id={id}
+            there={postsMet(me.pubkey).drafts[id]?.words === POST_RULES.wordsOf(stored)}
+            sync={sync}
+          />
         )
       }
       publish={

@@ -70,6 +70,7 @@ const NAMESPACES = {
   // What this device last met of their shared copies, and whether an outside signer may sync them
   // (lib/articles/drafts `SyncRow`).
   brainstorm_article_sync: "device",
+  brainstorm_post_sync: "device",
   // Which of the account's saved AI model keys it last used there, and the model picked for each
   // provider (components/items/assistant/modelSource). Never a key.
   brainstorm_assistant_model: "device",

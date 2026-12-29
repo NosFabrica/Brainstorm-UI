@@ -1,7 +1,7 @@
 /**
  * An article being written, in place and as it will be read: title, subtitle and story, with the
  * formatting along the top. It is kept in this browser as it is typed (lib/articles/drafts), and
- * locked to its writer on their other devices (services/articleSync); nobody else reads it until they
+ * locked to its writer on their other devices (services/draftSync); nobody else reads it until they
  * press Publish.
  *
  * The Brainstorm Assistant is beside it for whoever asks for it (hooks/useAssistantPage `beside`):
@@ -36,12 +36,13 @@ import {
   type HeadChange,
   type StoryChange,
 } from "@/lib/articles/article";
-import { dropArticle, keepArticle, useArticleDrafts } from "@/lib/articles/drafts";
+import { dropArticle, keepArticle, useArticleDrafts, syncRow } from "@/lib/articles/drafts";
+import { wordsOf } from "@/lib/articles/sync";
 import { sizesOf } from "@/lib/articles/photos";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import { eventPath } from "@/lib/shareId";
 import { cn } from "@/lib/utils";
-import { beforeMeeting, sendOnLeaving, type ArticleSync } from "@/services/articleSync";
+import { beforeMeeting, sendOnLeaving, type DraftSync } from "@/services/draftSync";
 import { publishArticle } from "@/services/notes";
 import { makePhoto, sendPhoto } from "@/services/photos";
 
@@ -151,7 +152,7 @@ export function WriteArticle({
   me: string;
   author: string;
   start: ArticleDraft;
-  sync: ArticleSync;
+  sync: DraftSync;
   kinds: Omit<Kinds, "now" | "pick">;
   /** It is to be something else, as it stands. */
   onPick: (draft: ArticleDraft) => void;
@@ -342,7 +343,17 @@ export function WriteArticle({
           </>
         )
       }
-      mark={stored && !stored.untouched && <SyncMark me={me} draft={stored} sync={sync} />}
+      mark={
+        stored &&
+        !stored.untouched && (
+          <SyncMark
+            me={me}
+            id={stored.id}
+            there={syncRow(me).drafts[stored.id]?.words === wordsOf(stored)}
+            sync={sync}
+          />
+        )
+      }
       help={
         assistant && (
           <Button

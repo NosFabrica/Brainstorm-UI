@@ -4,7 +4,7 @@
  * conversation, and nothing is signed until the admin presses Publish.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { NostrEvent } from "nostr-tools";
 import { neventEncode } from "nostr-tools/nip19";
 import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
@@ -428,8 +428,8 @@ import { closeAnswer, useOpenAnswer } from "@/lib/answerBox";
 import { newArticle } from "@/lib/articles/article";
 import { articleDrafts, keepArticle } from "@/lib/articles/drafts";
 import { keepAnswerDraft } from "@/lib/answerDrafts";
-import { keepPostDraft } from "@/lib/postDrafts";
-import { listChats, loadConversation } from "./conversationStore";
+import { keepPostDraft, postDrafts } from "@/lib/postDrafts";
+import { listChats, loadConversation, saveConversation } from "./conversationStore";
 
 const COMMUNITY = `39998:${CURATOR}:github-accounts`;
 const header = (pubkey: string, d: string, tags: string[][]): HeaderEvent => ({
@@ -479,10 +479,10 @@ const OPENROUTER_LIST = {
 };
 
 /** The assistant somewhere in the app that isn't a list's page. */
-const anywhere = () =>
+const anywhere = (beside?: ReactNode) =>
   renderWithProviders(
     <AssistantProvider>
-      <main>Some page</main>
+      <main>Some page{beside}</main>
     </AssistantProvider>,
   );
 /** The assistant on a list's own page. */
@@ -5163,6 +5163,39 @@ describe("the Brainstorm Assistant, besides lists", () => {
     await user.click(rows[1]);
     expect(screen.queryByTestId("assistant-drafts")).toBeNull();
     expect(screen.getByTestId("assistant-post-says")).toHaveTextContent("first words");
+  });
+
+  it("takes a post it drafted to the Create page, and stops counting it", async () => {
+    state.replies = [drafting({ text: "first words" }), says("One.")];
+    anywhere();
+    const user = await ask("post one");
+    await screen.findByText("One.");
+    await user.click(screen.getByRole("button", { name: "Open in Create" }));
+    const [draft] = postDrafts(ME);
+    expect(draft.text).toBe("first words");
+    expect(window.location.pathname).toBe(`/create/${draft.id}`);
+    const [chat] = listChats(ME);
+    expect(loadConversation(ME, chat.id).posts ?? []).toEqual([]);
+  });
+
+  it("opens at a draft asked for from elsewhere, in the chat it is in", async () => {
+    saveConversation(ME, "older", {
+      entries: [
+        { kind: "you", text: "say hi" },
+        { kind: "post", key: "p9" },
+      ],
+      messages: [],
+      drafts: [],
+      posts: [{ key: "p9", text: "waiting words" }],
+      added: {},
+    });
+    const Ask = () => {
+      const assistant = useAssistant();
+      return <button onClick={() => assistant?.open({ draft: { chat: "older", key: "p9" } })}>there</button>;
+    };
+    anywhere(<Ask />);
+    await userEvent.click(await screen.findByRole("button", { name: "there" }));
+    expect(await screen.findByTestId("assistant-post-says")).toHaveTextContent("waiting words");
   });
 
   it("has what was begun on the Create page in the tray too, each opening there", async () => {

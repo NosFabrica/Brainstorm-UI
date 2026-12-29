@@ -174,8 +174,15 @@ export const ASSISTANT_PAGES: readonly AssistantPage[] = [
         {
           key: "drafts",
           name: "Your drafts",
-          holds: "The posts, threads and articles they've begun on the Create page and not published.",
+          holds:
+            "Everything they've begun and not published: posts, threads and articles, what you drafted for them in any chat, and replies begun under posts.",
           path: "/create/drafts",
+        },
+        {
+          key: "published",
+          name: "Published",
+          holds: "The posts and articles they've published, the newest first, each to open, and articles to edit.",
+          path: "/create/published",
         },
       ]
     : []),
@@ -335,7 +342,13 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   "/admin": "admins only",
   "/dev/renderers": "a development tool",
   "/dev/messages": "a development tool",
-  ...(FEATURES.articles ? {} : { "/create": "on staging only, for now", "/create/drafts": "on staging only, for now" }),
+  ...(FEATURES.articles
+    ? {}
+    : {
+        "/create": "on staging only, for now",
+        "/create/drafts": "on staging only, for now",
+        "/create/published": "on staging only, for now",
+      }),
   "/create/:id": "one draft, reached from Your drafts",
   "/write": "a redirect to `create`",
   "/write/:id": "a redirect to one draft",

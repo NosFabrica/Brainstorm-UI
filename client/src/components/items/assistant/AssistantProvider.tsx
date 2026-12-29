@@ -111,6 +111,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         // A button may hand its click here: only words are something to say.
         if (typeof text === "string" && text.trim()) setSay({ text: text.trim() });
         else if (typeof text === "object" && "about" in text) setSay({ text: "", about: text.about });
+        else if (typeof text === "object" && "draft" in text) setSay({ text: "", draft: text.draft });
         else if (typeof text === "object" && "on" in text && text.on?.post)
           setSay({ text: text.text?.trim() ?? "", on: text.on });
         setCrashed(false);
@@ -125,13 +126,27 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           setCrashed(false);
           setHelping({ ask, signal, done, failed });
         }),
+      watchDrafts: (hear) => {
+        if (!whose) return () => {};
+        let stop: (() => void) | undefined;
+        let over = false;
+        // Without its code (offline), there are none to tell of.
+        void import("./posts/chatDrafts").then(
+          (m) => over || (stop = m.watchChatDrafts(whose, hear)),
+          () => {},
+        );
+        return () => {
+          over = true;
+          stop?.();
+        };
+      },
       setPageList,
       setOnScreen: (on) => {
         if (on?.kind === "post") sawPost(on.on);
         setOnScreen(on);
       },
     }),
-    [],
+    [whose],
   );
   // Only a hand on its button, so never a reload: the code first, and the chat drawn once it is here.
   const onReach = () => void AssistantDrawer.preload().then((here) => here && setWantedBy(whose));
