@@ -55,6 +55,7 @@ import {
 import { isUnreachableLocalRelay, onConsentChange } from "./localNetwork";
 import { answersFilters } from "./relayAnswers";
 import { PROFILE_RELAYS, SEARCH_RELAY, SEARCH_RELAY_READ_TOKEN } from "./relays";
+import { takesReadLensNow } from "./trustReadLens";
 
 /**
  * How long an idle socket stays open, for the relays the app comes back to. The
@@ -235,7 +236,8 @@ class ReadFirstRelay extends Relay {
       }
       filters = answerable;
     }
-    const asked = this.url === SEARCH_RELAY ? withSearchToken(filters) : filters;
+    // Our search relay, and any relay that has said it takes the same lens (lib/trustReadLens).
+    const asked = this.url === SEARCH_RELAY || takesReadLensNow(this.url) ? withSearchToken(filters) : filters;
     if (opts?.waitForAuth) return this.liveReq(asked, opts);
     return onlyWhatWasAsked(super.req(asked, { ...opts, waitForAuth: false })).pipe(
       // A refusal the library didn't recognise still tells services/relayAuth to log in.

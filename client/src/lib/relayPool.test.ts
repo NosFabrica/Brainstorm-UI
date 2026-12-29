@@ -26,6 +26,7 @@ import {
   warmRelay,
 } from "./relayPool";
 import { PROFILE_RELAYS, SEARCH_RELAY } from "./relays";
+import { takesReadLensNow } from "./trustReadLens";
 
 /**
  * A relay on a fake socket. `answer` is what it says to any REQ: an event
@@ -447,6 +448,36 @@ describe("a read that asks each relay for its own (requestAllByRelay)", () => {
     await firstValueFrom(pool.request([SEARCH_RELAY, PURPLE], theirs, { eventStore: null }).pipe(toArray()));
     expect(received.get(SEARCH_RELAY)).toEqual([{ kinds: [3], authors: ["b".repeat(64)], search: "include:spam" }]);
     expect(received.get(PURPLE)).toEqual([{ kinds: [3], authors: ["a".repeat(64)] }]);
+  }, 4000);
+});
+
+describe("a relay known to take the read lens", () => {
+  const SCORES = "wss://scores.example/";
+  const received = new Map<string, unknown[]>();
+  scripts.set("wss://scores.example", (id, send) => send(["EOSE", id]));
+  class RecordingSocket extends FakeSocket {
+    override send(data: string) {
+      const frame = JSON.parse(data) as unknown[];
+      if (frame[0] === "REQ") received.set(normalizeURL(this.url), frame.slice(2));
+      super.send(data);
+    }
+  }
+  const ask = async () => {
+    const pool = createPool({ WebSocket: RecordingSocket as unknown as typeof WebSocket });
+    await firstValueFrom(
+      pool.request([SCORES], { kinds: [10040], authors: ["a".repeat(64)] }, { eventStore: null }).pipe(toArray()),
+    );
+    return received.get(SCORES);
+  };
+
+  it("is asked every read through it, and a plain filter before it is known", async () => {
+    expect(await ask()).toEqual([{ kinds: [10040], authors: ["a".repeat(64)] }]);
+    vi.mocked(takesReadLensNow).mockImplementation((url) => normalizeURL(url) === SCORES);
+    try {
+      expect(await ask()).toEqual([{ kinds: [10040], authors: ["a".repeat(64)], search: "include:spam" }]);
+    } finally {
+      vi.mocked(takesReadLensNow).mockImplementation(() => false);
+    }
   }, 4000);
 });
 

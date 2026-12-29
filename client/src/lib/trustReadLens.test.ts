@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.unmock("@/lib/trustReadLens");
 
-import { clearReadLensCache, needsReadLens, takesReadLens, withReadLens } from "./trustReadLens";
+import { clearReadLensCache, needsReadLens, takesReadLens, takesReadLensNow, withReadLens } from "./trustReadLens";
 
 const LENSED = { supported_nips: [1, 11, 50], nip50: ["ext observer", "ext include:spam"] };
 const FILTER = { kinds: [30382], authors: ["a"], "#d": ["b"] };
@@ -56,6 +56,16 @@ describe("the lens a scorer's relay is read through", () => {
     const searching = { ...FILTER, search: "observer:abc" };
     expect(await withReadLens(searching, "wss://scores.example.test")).toBe(searching);
     expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it("is known without a lookup only once the relay has answered that it takes it", async () => {
+    vi.stubGlobal("fetch", answering(LENSED));
+    expect(takesReadLensNow("wss://scores.example.test/")).toBe(false);
+    await needsReadLens("wss://scores.example.test");
+    expect(takesReadLensNow("wss://scores.example.test/")).toBe(true);
+    vi.stubGlobal("fetch", answering({ name: "strfry" }));
+    await needsReadLens("wss://strfry.example.test");
+    expect(takesReadLensNow("wss://strfry.example.test")).toBe(false);
   });
 
   it("asks a relay for its document once", async () => {

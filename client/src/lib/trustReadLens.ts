@@ -7,12 +7,19 @@
  * the plain filter: strfry rejects a `search` field, and a relay that searches
  * without the extension would look for the words. Answers are kept per relay for
  * the session, a failed lookup included, which reads as no lens.
+ *
+ * Once a relay is known to take it, every read the pool sends there carries it
+ * (lib/relayPool), as our search relay's do: the reads above are the ones that wait
+ * for the answer, the rest get it from then on.
  */
 import { relayInfoUrl } from "./relayLimits";
 import { SEARCH_RELAY_READ_TOKEN } from "./relays";
 
 const TIMEOUT_MS = 3000;
 const cache = new Map<string, Promise<boolean>>();
+const taking = new Set<string>();
+
+const keyOf = (relay: string) => relay.trim().replace(/\/+$/, "");
 
 /** Whether a parsed NIP-11 document says the relay takes the lens. */
 export function takesReadLens(doc: unknown): boolean {
@@ -37,13 +44,21 @@ async function lookUp(relay: string, timeoutMs: number): Promise<boolean> {
 
 /** Whether reads of this relay carry the lens; never throws. */
 export function needsReadLens(relay: string, timeoutMs = TIMEOUT_MS): Promise<boolean> {
-  const key = relay.trim().replace(/\/+$/, "");
+  const key = keyOf(relay);
   let pending = cache.get(key);
   if (!pending) {
-    pending = lookUp(relay, timeoutMs);
+    pending = lookUp(relay, timeoutMs).then((takes) => {
+      if (takes) taking.add(key);
+      return takes;
+    });
     cache.set(key, pending);
   }
   return pending;
+}
+
+/** Whether this relay is already known to take the lens: no lookup, for the pool. */
+export function takesReadLensNow(relay: string): boolean {
+  return taking.has(keyOf(relay));
 }
 
 /** `filter` as this relay must be asked it. One that already searches is left as it is. */
@@ -55,4 +70,5 @@ export async function withReadLens<F extends object>(filter: F, relay: string): 
 /** For tests. */
 export function clearReadLensCache(): void {
   cache.clear();
+  taking.clear();
 }

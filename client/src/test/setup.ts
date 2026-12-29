@@ -75,6 +75,7 @@ vi.mock("@/lib/trustReadLens", () => ({
   needsReadLens: vi.fn(() => Promise.resolve(false)),
   withReadLens: vi.fn((filter: unknown) => Promise.resolve(filter)),
   takesReadLens: () => false,
+  takesReadLensNow: vi.fn(() => false),
   clearReadLensCache: () => {},
 }));
 
