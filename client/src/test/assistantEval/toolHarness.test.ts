@@ -8,7 +8,15 @@ import { assistantTurn, type Model, type ModelReply, type ModelRequest, type Too
 import { CAPABILITIES } from "@/lib/assistant/capabilities";
 import { readInstructions } from "@/lib/assistant/instructions/plugin";
 import { TOOL_CASES } from "./toolCases";
-import { evalDeps, runToolCase, runToolEval, toolTableOf, withheldTableOf, type ToolCase } from "./toolHarness";
+import {
+  evalDeps,
+  writingNow,
+  runToolCase,
+  runToolEval,
+  toolTableOf,
+  withheldTableOf,
+  type ToolCase,
+} from "./toolHarness";
 
 /** A model that says these, one a call, and records what it was asked. */
 function scripted(...replies: ModelReply[]): Model & { asked: ModelRequest[] } {
@@ -40,7 +48,7 @@ async function everyTool(): Promise<Set<string>> {
       { role: "tool", callId: "w", name: "work_with_screens", output: {} },
     ],
     "hi",
-    evalDeps(opened),
+    { ...evalDeps(opened), onPage: writingNow(["gm"]) },
   );
   return new Set([...first.asked, ...opened.asked].flatMap((r) => r.tools.map((t) => t.name)));
 }

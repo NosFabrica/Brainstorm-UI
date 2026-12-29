@@ -4,7 +4,7 @@
  * locked to its writer on their other devices (services/draftSync); nobody else reads it until they
  * press Publish.
  *
- * The Brainstorm Assistant is beside it for whoever asks for it (hooks/useAssistantPage `beside`):
+ * The Brainstorm Assistant is beside it for whoever asks for it (WriteFrame):
  * what it suggests comes in through the draft as it is kept, and is drawn over the writer's words.
  */
 import {
@@ -19,14 +19,12 @@ import {
 } from "react";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
-import { BrainLogo } from "@/components/BrainLogo";
 import { CoverPhoto } from "@/components/write/CoverPhoto";
 import { PublishArticle } from "@/components/write/PublishArticle";
 import { SyncMark } from "@/components/write/SyncMark";
 import { KindRow, WriteFrame, type Kinds } from "@/components/write/WriteFrame";
 import { FEATURES } from "@/config/featureFlags";
 import { useAssistant, useOnScreen } from "@/hooks/useAssistant";
-import { useAssistantPage } from "@/hooks/useAssistantPage";
 import { useEditingText } from "@/hooks/useEditingText";
 import {
   applyChange,
@@ -146,6 +144,8 @@ export function WriteArticle({
   start,
   sync,
   kinds,
+  helped,
+  onHelp,
   onPick,
   onKept,
 }: {
@@ -154,6 +154,8 @@ export function WriteArticle({
   start: ArticleDraft;
   sync: DraftSync;
   kinds: Omit<Kinds, "now" | "pick">;
+  helped: boolean;
+  onHelp: (open: boolean) => void;
   /** It is to be something else, as it stands. */
   onPick: (draft: ArticleDraft) => void;
   /** It has been kept, under its id. */
@@ -280,26 +282,6 @@ export function WriteArticle({
     addressed(next.id);
   }, [stored, addressed]);
 
-  // The assistant's room beside it.
-  const [helped, setHelped] = useState(false);
-  const [panel, setPanel] = useState<HTMLElement | null>(null);
-  const room = useAssistantPage();
-  const beside = useMemo(
-    () => ({
-      element: panel,
-      open: () => setHelped(true),
-      close: () => setHelped(false),
-      show: () => {
-        // Over the article rather than beside it, it is put away to see it.
-        if (!window.matchMedia("(min-width: 1024px)").matches) setHelped(false);
-        const find = () => page.current?.querySelector("[data-offered], .story-new, .story-old");
-        requestAnimationFrame(() => find()?.scrollIntoView({ block: "center" }));
-      },
-    }),
-    [panel],
-  );
-  useEffect(() => room?.beside(beside), [room, beside]);
-  useEffect(() => () => room?.beside(null), [room]);
   const begun = hasWords(draft);
   useOnScreen(
     useMemo(
@@ -354,93 +336,70 @@ export function WriteArticle({
           />
         )
       }
-      help={
-        assistant && (
-          <Button
-            size="sm"
-            variant="outline"
-            aria-expanded={helped}
-            onClick={() => (helped ? setHelped(false) : assistant.open())}
-            className="gap-1.5"
-            data-testid="write-help"
-          >
-            <span aria-hidden className="flex">
-              <BrainLogo size={16} />
-            </span>
-            Help
-          </Button>
-        )
-      }
+      helped={helped}
+      onHelp={onHelp}
+      suggested="[data-offered], .story-new, .story-old"
       publish={
         <Button size="sm" disabled={!ready || sending > 0} onClick={() => (keep(), setPublishing(true))}>
           Publish
         </Button>
       }
     >
-      <div className="flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col" onBlur={keep}>
-          {/* On a phone it comes with the keyboard, and the story has the room until then. */}
-          <div
-            ref={setBar}
-            className={cn(
-              "order-last shrink-0 border-t border-border md:order-none md:block md:border-b md:border-t-0",
-              !editing && "hidden",
+      <div className="flex min-w-0 flex-1 flex-col" onBlur={keep}>
+        {/* On a phone it comes with the keyboard, and the story has the room until then. */}
+        <div
+          ref={setBar}
+          className={cn(
+            "order-last shrink-0 border-t border-border md:order-none md:block md:border-b md:border-t-0",
+            !editing && "hidden",
+          )}
+        />
+        <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <KindRow {...whole} />
+          <div className="mx-auto w-full max-w-[46rem] px-4 pb-24 pt-8 md:px-14 md:pt-12">
+            {FEATURES.photos && (
+              <CoverPhoto
+                cover={draft.cover}
+                size={draft.cover && sizes.get(draft.cover.url)}
+                title={draft.title.trim()}
+                onChange={(cover, sent) =>
+                  write({ cover, ...(sent && { photos: [...(latest.current.photos ?? []), sent.tag] }) })
+                }
+              />
             )}
-          />
-          <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            <KindRow {...whole} />
-            <div className="mx-auto w-full max-w-[46rem] px-4 pb-24 pt-8 md:px-14 md:pt-12">
-              {FEATURES.photos && (
-                <CoverPhoto
-                  cover={draft.cover}
-                  size={draft.cover && sizes.get(draft.cover.url)}
-                  title={draft.title.trim()}
-                  onChange={(cover, sent) =>
-                    write({ cover, ...(sent && { photos: [...(latest.current.photos ?? []), sent.tag] }) })
-                  }
-                />
-              )}
-              <Line
-                label="Title"
-                value={draft.title}
-                autoFocus={!start.title.trim()}
-                onChange={(title) => write({ title })}
-                onNext={() => page.current?.querySelector<HTMLElement>('[aria-label="Subtitle"]')?.focus()}
-                className="text-3xl font-bold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-4xl"
+            <Line
+              label="Title"
+              value={draft.title}
+              autoFocus={!start.title.trim()}
+              onChange={(title) => write({ title })}
+              onNext={() => page.current?.querySelector<HTMLElement>('[aria-label="Subtitle"]')?.focus()}
+              className="text-3xl font-bold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-4xl"
+            />
+            <Offered part="title" texts={offered("title")} onPick={(text) => pick("title", text)} />
+            <Line
+              label="Subtitle"
+              value={draft.subtitle}
+              onChange={(subtitle) => write({ subtitle })}
+              onNext={story}
+              className="mt-3 text-lg leading-snug text-slate-600 dark:text-slate-300 sm:text-xl"
+            />
+            <Offered part="subtitle" texts={offered("subtitle")} onPick={(text) => pick("subtitle", text)} />
+            <hr className="my-6 border-border" />
+            <Suspense fallback={<div className="min-h-56" />}>
+              <StoryEditor
+                story={draft.body}
+                changes={(draft.changes ?? []).filter((c): c is StoryChange => c.part === "story")}
+                focus={false}
+                bar={bar}
+                onChange={(body) => write({ body })}
+                onKeep={(change) => settle(change, true)}
+                onDrop={(change) => settle(change, false)}
+                onAsk={assistant ? () => assistant.open() : undefined}
+                photos={photos}
               />
-              <Offered part="title" texts={offered("title")} onPick={(text) => pick("title", text)} />
-              <Line
-                label="Subtitle"
-                value={draft.subtitle}
-                onChange={(subtitle) => write({ subtitle })}
-                onNext={story}
-                className="mt-3 text-lg leading-snug text-slate-600 dark:text-slate-300 sm:text-xl"
-              />
-              <Offered part="subtitle" texts={offered("subtitle")} onPick={(text) => pick("subtitle", text)} />
-              <hr className="my-6 border-border" />
-              <Suspense fallback={<div className="min-h-56" />}>
-                <StoryEditor
-                  story={draft.body}
-                  changes={(draft.changes ?? []).filter((c): c is StoryChange => c.part === "story")}
-                  focus={false}
-                  bar={bar}
-                  onChange={(body) => write({ body })}
-                  onKeep={(change) => settle(change, true)}
-                  onDrop={(change) => settle(change, false)}
-                  onAsk={assistant ? () => assistant.open() : undefined}
-                  photos={photos}
-                />
-              </Suspense>
-            </div>
-          </main>
-        </div>
-        {helped && (
-          <aside
-            ref={setPanel}
-            aria-label="Help from Brainstorm"
-            className="absolute inset-x-0 bottom-0 top-14 z-40 border-border bg-background shadow-2xl md:left-auto md:w-[26rem] md:border-l lg:static lg:z-auto lg:w-[24rem] lg:shrink-0 lg:shadow-none"
-          />
-        )}
+            </Suspense>
+          </div>
+        </main>
       </div>
       {publishing && (
         <PublishArticle

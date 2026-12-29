@@ -428,7 +428,7 @@ import { closeAnswer, useOpenAnswer } from "@/lib/answerBox";
 import { newArticle } from "@/lib/articles/article";
 import { articleDrafts, keepArticle } from "@/lib/articles/drafts";
 import { keepAnswerDraft } from "@/lib/answerDrafts";
-import { keepPostDraft, postDrafts } from "@/lib/postDrafts";
+import { keepPostDraft, postDrafts, usePostDrafts } from "@/lib/postDrafts";
 import { listChats, loadConversation, saveConversation } from "./conversationStore";
 
 const COMMUNITY = `39998:${CURATOR}:github-accounts`;
@@ -4720,6 +4720,51 @@ describe("the Brainstorm Assistant, besides lists", () => {
       const [draft] = articleDrafts(state.me);
       expect(draft).toMatchObject({ body: "One.\n\nTwo.", changes: [{ was: ["Two."], text: "Too." }] });
       await userEvent.click(screen.getByRole("button", { name: "See it in your article" }));
+      expect(show).toHaveBeenCalledOnce();
+    });
+
+    it("sits beside a post being written: into an empty one, and only offered under one with words", async () => {
+      const show = vi.fn();
+      const Room = () => {
+        const [draft] = usePostDrafts(state.me);
+        const begun = !!draft;
+        useOnScreen(useMemo(() => ({ kind: "draft", id: "p1", begun, posts: 1 }), [begun]));
+        const page = useAssistantPage();
+        const [element, setElement] = useState<HTMLElement | null>(null);
+        const room = useMemo(() => ({ element, open: vi.fn(), close: vi.fn(), show }), [element]);
+        useEffect(() => page?.beside(room), [page, room]);
+        return <aside ref={setElement} />;
+      };
+      state.replies = [
+        { text: null, toolCalls: [{ id: "d1", name: "draft_post", input: { text: "The last tram left early." } }] },
+        says("It's in your post."),
+        {
+          text: null,
+          toolCalls: [{ id: "c1", name: "change_post", input: { versions: ["Early again.", "It left early."] } }],
+        },
+        says("Shorter."),
+      ];
+      renderWithProviders(
+        <AssistantProvider>
+          <Room />
+        </AssistantProvider>,
+      );
+      const panel = await screen.findByTestId("assistant-beside");
+      expect(offered()).toEqual(["Help me start", "Find something to say"]);
+      await userEvent.type(within(panel).getByTestId("add-by-asking-input"), "say the last tram left early{Enter}");
+      await screen.findByText("It's in your post.");
+      expect(systemOf(0)).toContain("a new post of theirs on the Create page");
+      expect(postDrafts(state.me)[0]).toMatchObject({ id: "p1", text: "The last tram left early." });
+      // It is on the page, so no card of the chat's own to publish it from.
+      expect(within(panel).queryByRole("button", { name: /Publish/ })).toBeNull();
+      await userEvent.click(within(panel).getByText("Make it shorter"));
+      await screen.findByText("Shorter.");
+      expect(postDrafts(state.me)[0]).toMatchObject({
+        text: "The last tram left early.",
+        offers: [{ post: 0, ways: [["Early again."], ["It left early."]] }],
+      });
+      expect(within(panel).getByText("2 suggestions to look at")).toBeTruthy();
+      await userEvent.click(screen.getByRole("button", { name: "See it in your post" }));
       expect(show).toHaveBeenCalledOnce();
     });
 

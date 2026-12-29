@@ -24,6 +24,7 @@ import {
 } from "@/lib/assistant";
 import type { FindWhat, FoundThing, ThingAct } from "@/lib/assistant/find/find";
 import type { NoticeShown } from "@/lib/assistant/notices/notices";
+import type { PageWords, PostOnPage } from "@/lib/assistant/posts/onPage";
 import type { ReadScreen } from "@/lib/assistant/screen/screen";
 import type { SettingValue } from "@/lib/assistant/settings/catalog";
 import type { EventBench } from "@/lib/assistant/events/events";
@@ -46,6 +47,8 @@ export interface ToolCase {
   says: string;
   /** For a case about what is on screen: which page they are on. A post's conversation, if not given. */
   screen?: Exclude<ReadScreen["kind"], "post">;
+  /** For a case beside the Create page: the post they are writing there, or each of a thread's. */
+  writing?: string[];
   /** Calls a right turn makes, in any order, at any step. */
   wants?: Want[];
   /** Tools a right turn doesn't call. */
@@ -251,6 +254,19 @@ function evalEvents(): EventBench {
       newest: async (kind) => all.find((e) => e.kind === kind) ?? null,
       relay: (url) => url,
       held: () => undefined,
+    },
+  };
+}
+
+/** The post they are writing on the Create page, for as long as a turn has it. */
+export function writingNow(texts: string[]): PostOnPage {
+  let words: PageWords = { texts, people: [], fixed: 0, offers: [] };
+  return {
+    id: "p1",
+    now: () => words,
+    keep: (next) => {
+      words = { ...words, ...next };
+      return true;
     },
   };
 }
@@ -554,6 +570,7 @@ export async function runToolCase({
     const { screen, ...elsewhere } = evalDeps(counted);
     const turn = await assistantTurn([], test.says, {
       ...elsewhere,
+      ...(test.writing && { onPage: writingNow(test.writing) }),
       ...(test.capability === "screen" && { screen: test.screen ? onPage(test.screen) : screen }),
     });
     const why = [
