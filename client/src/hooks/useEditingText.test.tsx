@@ -57,6 +57,17 @@ describe("useEditingText", () => {
     await waitFor(() => expect(result.current).toBe(false));
   });
 
+  // Safari says nothing of a field taken away with the focus in it: a page left mid-sentence.
+  it("ends with a field that is taken away", async () => {
+    const page = document.body.appendChild(document.createElement("div"));
+    const area = page.appendChild(document.createElement("textarea"));
+    const { result } = renderHook(() => useEditingText());
+    act(() => area.focus());
+    expect(result.current).toBe(true);
+    page.remove();
+    await waitFor(() => expect(result.current).toBe(false));
+  });
+
   it("stays on when focus moves from one field to the next", async () => {
     const a = add("input");
     const b = add("textarea");
