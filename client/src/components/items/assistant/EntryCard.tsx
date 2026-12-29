@@ -18,7 +18,18 @@ export type Shown = Exclude<
   Entry,
   {
     kind:
-      "you" | "assistant" | "results" | "post" | "act" | "event" | "setting" | "screen" | "health" | "article" | "plan";
+      | "you"
+      | "assistant"
+      | "results"
+      | "post"
+      | "written"
+      | "act"
+      | "event"
+      | "setting"
+      | "screen"
+      | "health"
+      | "article"
+      | "plan";
   }
 >;
 

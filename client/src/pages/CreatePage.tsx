@@ -67,6 +67,8 @@ export default function CreatePage() {
   const sync = useDraftSync(me);
   const at = decodeURIComponent(path.split("/")[2] ?? "");
   const [open, setOpen] = useState<Open | null>(null);
+  // Beside whatever is being written: it stays as a post becomes an article.
+  const [helped, setHelped] = useState(false);
 
   // Written in, what it was turned from has done its part: let go of where nothing goes with it.
   const kept = useCallback(() => {
@@ -82,6 +84,10 @@ export default function CreatePage() {
   const isOpen = open && open.me === me && !listed && (open.at === at || open.piece.draft.id === at);
   if (!isOpen && (!at || at === "article")) {
     setOpen({ me, at, piece: begin(at ? "article" : "post") });
+    return null;
+  }
+  if (helped && listed) {
+    setHelped(false);
     return null;
   }
   // Left for the list, the next one opened from there is a new one.
@@ -121,6 +127,8 @@ export default function CreatePage() {
         start={piece.draft}
         sync={sync}
         kinds={kinds}
+        helped={helped}
+        onHelp={setHelped}
         onPick={(draft) => pick({ kind: "post", draft })}
         onKept={(id) => {
           kept();
@@ -135,6 +143,8 @@ export default function CreatePage() {
         start={piece.draft}
         sync={sync}
         kinds={kinds}
+        helped={helped}
+        onHelp={setHelped}
         onPick={(draft) => pick({ kind: "article", draft })}
         onKept={kept}
       />

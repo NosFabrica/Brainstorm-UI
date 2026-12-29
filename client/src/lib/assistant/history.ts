@@ -23,9 +23,13 @@ const TOLD_AT_MOST = 20;
 
 const sizeOf = (messages: AgentMessage[]) => messages.reduce((n, m) => n + JSON.stringify(m).length, 0);
 
-/** The id of the post a tool's answer says was drafted; null for any other answer. */
+/**
+ * The id of the post a tool's answer says was drafted; null for any other answer, and for one written
+ * into the post on the Create page (posts/onPage), which the chat holds no card of.
+ */
 export function draftedPostId(m: Extract<AgentMessage, { role: "tool" }>): string | null {
-  const id = /^draft_(post|event|poll)$/.test(m.name) ? (m.output as { id?: unknown } | null)?.id : null;
+  const { id, status } = (m.output ?? {}) as { id?: unknown; status?: unknown };
+  if (!/^draft_(post|event|poll)$/.test(m.name) || status === "written") return null;
   return typeof id === "string" ? id : null;
 }
 

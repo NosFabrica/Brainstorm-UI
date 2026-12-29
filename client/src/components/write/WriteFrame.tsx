@@ -3,10 +3,15 @@
  * it is, the drafts, and Publish. One screen tall, as Messages is, and on a phone held to what shows
  * above the keyboard, so an article's formatting stands just over it.
  */
-import type { ReactNode, RefObject } from "react";
+import { useEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, FileText, MessageSquare, type LucideIcon } from "lucide-react";
 import { Link } from "wouter";
+import { BrainLogo } from "@/components/BrainLogo";
 import { Button } from "@/components/ui/button";
+import { useAssistant } from "@/hooks/useAssistant";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useBackToClose } from "@/hooks/useBackToClose";
+import { useAssistantPage } from "@/hooks/useAssistantPage";
 import { useEditingText } from "@/hooks/useEditingText";
 import { useGoBack } from "@/hooks/useGoBack";
 import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
@@ -96,7 +101,9 @@ export function WriteFrame({
   held = true,
   status,
   mark,
-  help,
+  helped,
+  onHelp,
+  suggested = "[data-offered]",
   publish,
   onBack,
   children,
@@ -111,7 +118,11 @@ export function WriteFrame({
   held?: boolean;
   status: ReactNode;
   mark?: ReactNode;
-  help?: ReactNode;
+  /** Whether the chat is open beside it, and how it is opened and shut. */
+  helped: boolean;
+  onHelp: (open: boolean) => void;
+  /** Where on the page what the chat suggests is shown. */
+  suggested?: string;
   publish: ReactNode;
   onBack?: () => void;
   children: ReactNode;
@@ -119,6 +130,29 @@ export function WriteFrame({
   const editing = useEditingText();
   useKeyboardViewport(editing && held, page);
   const goBack = useGoBack();
+
+  // The chat's room beside what is being written.
+  const assistant = useAssistant();
+  const [panel, setPanel] = useState<HTMLElement | null>(null);
+  const room = useAssistantPage();
+  // Below this it covers the page: Back puts it away, and the page stays.
+  const covers = useIsMobile(1024);
+  useBackToClose(helped && covers, () => onHelp(false));
+  const beside = useMemo(
+    () => ({
+      element: panel,
+      open: () => onHelp(true),
+      close: () => onHelp(false),
+      show: () => {
+        // Over the page rather than beside it, it is put away to see it.
+        if (covers) onHelp(false);
+        requestAnimationFrame(() => page.current?.querySelector(suggested)?.scrollIntoView({ block: "center" }));
+      },
+    }),
+    [panel, onHelp, page, suggested, covers],
+  );
+  useEffect(() => room?.beside(beside), [room, beside]);
+  useEffect(() => () => room?.beside(null), [room]);
   return (
     <div
       ref={page}
@@ -160,11 +194,34 @@ export function WriteFrame({
           <span className="hidden md:block">
             <DraftsLink {...kinds} />
           </span>
-          {help}
+          {assistant && (
+            <Button
+              size="sm"
+              variant="outline"
+              aria-expanded={helped}
+              onClick={() => (helped ? onHelp(false) : assistant.open())}
+              className="gap-1.5"
+              data-testid="write-help"
+            >
+              <span aria-hidden className="flex">
+                <BrainLogo size={16} />
+              </span>
+              Help
+            </Button>
+          )}
           {publish}
         </div>
       </header>
-      {children}
+      <div className="flex min-h-0 flex-1">
+        {children}
+        {helped && (
+          <aside
+            ref={setPanel}
+            aria-label="Help from Brainstorm"
+            className="absolute inset-x-0 bottom-0 top-14 z-40 border-border bg-background shadow-2xl md:left-auto md:w-[26rem] md:border-l lg:static lg:z-auto lg:w-[24rem] lg:shrink-0 lg:shadow-none"
+          />
+        )}
+      </div>
     </div>
   );
 }

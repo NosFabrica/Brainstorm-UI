@@ -27,6 +27,7 @@ import type { Instruction } from "@/lib/assistant/instructions/format";
 import type { ArticleBench, ArticleMade, ArticlePlan } from "@/lib/assistant/articles/articles";
 import type { Answering } from "@/lib/assistant/posts/posts";
 import type { MakingBench } from "@/lib/assistant/making/making";
+import type { PostOnPage, PostWritten } from "@/lib/assistant/posts/onPage";
 import type { ToAsk } from "@/lib/assistant/writing/ask";
 import type { Desk } from "@/lib/assistant/writing/writing";
 import type { MadeWords } from "@/lib/making";
@@ -156,6 +157,8 @@ export interface TurnDeps<T extends { tags: string[][] }> {
    * names, are found (lib/assistant/posts). Without it, only posts of their own are drafted.
    */
   answering?: Answering;
+  /** The post they are writing on the Create page, where that is on screen (lib/assistant/posts/onPage). */
+  onPage?: PostOnPage;
   /**
    * Whether it may propose something done as the person, to people or posts, and how those are found
    * (lib/assistant/actions). Nothing is done in the turn: a proposal is handed back in its `acts`.
@@ -248,6 +251,8 @@ export interface TurnParts<T> {
   outcomes: AddOutcome<T>[];
   /** The posts drafted in the turn, in the order drafted: one drafted again is here once, as it last was. */
   posts: PostDraft[];
+  /** What it did to the post on the Create page's screen. */
+  onPage: PostWritten | null;
   /** What the turn proposed doing to people and posts, for the person to press, in the order proposed. */
   acts: Act[];
   /** The Nostr events the turn proposed, of any kind, for the person to sign, in the order proposed. */
