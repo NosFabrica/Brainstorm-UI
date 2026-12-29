@@ -1,7 +1,7 @@
 /**
- * Recording a voice note with the browser's MediaRecorder. The result is a
- * plain audio File, sent like any attachment: encrypted here, uploaded as
- * ciphertext, the key only inside the wrapped message (services/dm sendFile).
+ * Recording a voice note with the browser's MediaRecorder. The result is a plain audio File: in a
+ * message, sent like any attachment, encrypted here (services/dm sendFile); on the Create page, added
+ * to a post as any other sound is (services/postUploads).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -10,21 +10,25 @@ export const MAX_VOICE_SECONDS = 5 * 60;
 
 const PREFERRED = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus", "audio/webm"];
 
-export function voiceMimeType(): string | undefined {
+export function voiceMimeType(from = PREFERRED): string | undefined {
   if (typeof MediaRecorder === "undefined") return undefined;
-  return PREFERRED.find((t) => MediaRecorder.isTypeSupported?.(t));
+  return from.find((t) => MediaRecorder.isTypeSupported?.(t));
 }
 
-export function canRecordVoice(): boolean {
-  return typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia && !!voiceMimeType();
+export function canRecordVoice(from?: string[]): boolean {
+  return typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia && !!voiceMimeType(from);
 }
 
 const EXTENSION: Record<string, string> = { "audio/webm": "webm", "audio/mp4": "m4a", "audio/ogg": "ogg" };
 
 export type VoiceState = "idle" | "starting" | "recording";
 
-/** `onLimit`: the note reached MAX_VOICE_SECONDS — finish it (usually: stop and send). */
-export function useVoiceRecorder({ onLimit }: { onLimit?: () => void } = {}) {
+/** `onLimit`: the note reached `most` seconds — finish it (usually: stop and send). `types`: the first this browser has. */
+export function useVoiceRecorder({
+  onLimit,
+  most = MAX_VOICE_SECONDS,
+  types,
+}: { onLimit?: () => void; most?: number; types?: string[] } = {}) {
   const [state, setState] = useState<VoiceState>("idle");
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +51,7 @@ export function useVoiceRecorder({ onLimit }: { onLimit?: () => void } = {}) {
   }, []);
 
   const start = useCallback(async () => {
-    const mime = voiceMimeType();
+    const mime = voiceMimeType(types);
     if (!mime) return setError("This browser can't record audio.");
     setError(null);
     setState("starting");
@@ -85,13 +89,13 @@ export function useVoiceRecorder({ onLimit }: { onLimit?: () => void } = {}) {
     ticker.current = setInterval(() => {
       const s = Math.floor((Date.now() - began) / 1000);
       setSeconds(s);
-      if (s >= MAX_VOICE_SECONDS && ticker.current !== undefined) {
+      if (s >= most && ticker.current !== undefined) {
         clearInterval(ticker.current);
         ticker.current = undefined;
         limit.current?.();
       }
     }, 250);
-  }, []);
+  }, [most, types]);
 
   /** Stop and hand back the recording (null when there was nothing). */
   const stop = useCallback(

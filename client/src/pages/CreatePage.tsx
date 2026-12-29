@@ -1,6 +1,6 @@
 /**
  * Creating things to publish (/create): one page that opens on an empty post, and turns into an
- * article, its words kept, when asked to. Anything begun has a page of its own (/create/<id>), and all
+ * article, a photo set, a video or audio, its words kept, when asked to. Anything begun has a page of its own (/create/<id>), and all
  * of it, wherever it was begun, is listed at /create/drafts, beside what was published
  * (/create/published). What is written stays with its writer until they press Publish.
  */
@@ -22,9 +22,9 @@ import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { newArticle } from "@/lib/articles/article";
 import { dropArticle, newArticleId, syncRow, useArticleDrafts } from "@/lib/articles/drafts";
 import { pageWidth } from "@/lib/pageWidth";
-import { dropPostDraft, usePostDrafts, type PostDraft } from "@/lib/postDrafts";
+import { dropPostDraft, postHasAny, usePostDrafts, type PostDraft } from "@/lib/postDrafts";
 import { textsOf } from "@/lib/postTemplate";
-import { articleAsText, isOnlyWords, postAsStory, type Piece, type PieceKind } from "@/lib/turnInto";
+import { articleAsText, isOnlyWords, kindOf, postAsStory, type Piece, type PieceKind } from "@/lib/turnInto";
 import { cn } from "@/lib/utils";
 import { useDraftSync } from "@/services/draftSync";
 
@@ -45,16 +45,42 @@ const TABS = [
   { key: "published", label: "Published" },
 ] as const;
 
-const newPost = (text = ""): PostDraft => ({ id: newArticleId(), text, people: [], at: Date.now() });
+const newPost = (part: Partial<PostDraft> = {}): PostDraft => ({
+  id: newArticleId(),
+  text: "",
+  people: [],
+  at: Date.now(),
+  ...part,
+});
 const begin = (kind: PieceKind): Piece =>
-  kind === "post" ? { kind, draft: newPost() } : { kind, draft: newArticle(newArticleId()) };
-const wordsIn = (piece: Piece) =>
-  piece.kind === "post" ? textsOf(piece.draft).join("").trim() : articleAsText(piece.draft);
+  kind === "article"
+    ? { kind, draft: newArticle(newArticleId()) }
+    : { kind: "post", draft: newPost(kind === "post" ? {} : { as: kind }) };
+const isBlank = (piece: Piece) => !(piece.kind === "post" ? postHasAny(piece.draft) : articleAsText(piece.draft));
+/** As it is called where it is still among the drafts. */
+const CALLED: Record<PieceKind, string> = {
+  post: "post",
+  article: "article",
+  photos: "photo set",
+  video: "video",
+  audio: "audio",
+};
 
-function turned(piece: Piece): Piece {
-  return piece.kind === "post"
-    ? { kind: "article", draft: { ...newArticle(newArticleId()), body: postAsStory(piece.draft) } }
-    : { kind: "post", draft: newPost(articleAsText(piece.draft)) };
+/** The same words, begun as something else. What can't go with them stays with the first. */
+function turned(piece: Piece, to: PieceKind): Piece {
+  const { draft } = piece;
+  if (to === "article")
+    return {
+      kind: to,
+      draft: { ...newArticle(newArticleId()), title: draft.title ?? "", body: postAsStory(draft as PostDraft) },
+    };
+  const as = to === "post" ? {} : { as: to };
+  if (piece.kind === "post")
+    return { kind: "post", draft: newPost({ ...as, text: textsOf(piece.draft).join("\n\n") }) };
+  // A photo set and a video have a title of their own.
+  const title = to === "photos" || to === "video" ? piece.draft.title.trim() : "";
+  const text = articleAsText(title ? { ...piece.draft, title: "" } : piece.draft);
+  return { kind: "post", draft: newPost({ ...as, text, ...(title && { title }) }) };
 }
 
 export default function CreatePage() {
@@ -105,17 +131,24 @@ export default function CreatePage() {
   const piece = isOpen ? open.piece : found;
 
   if (piece) {
-    const pick = (now: Piece) => {
-      const from = isOpen ? open.from : undefined;
-      // Looked at and not written in: back to what it was.
-      if (from) return setOpen({ me, at, piece: from });
-      if (!wordsIn(now)) return setOpen({ me, at, piece: begin(now.kind === "post" ? "article" : "post") });
+    const pick = (to: PieceKind, now: Piece) => {
+      // Looked at and not written in: it is what it was that is turned, or gone back to.
+      const from = (isOpen && open.from) || now;
+      if (isBlank(from)) return setOpen({ me, at, piece: begin(to) });
+      if (kindOf(from) === to) return setOpen({ me, at, piece: from });
+      // One post is any of them but an article.
+      if (from.kind === "post" && to !== "article" && !from.draft.then?.length)
+        return setOpen({
+          me,
+          at,
+          piece: { kind: "post", draft: { ...from.draft, as: to === "post" ? undefined : to } },
+        });
       setOpen({
         me,
         at,
-        piece: turned(now),
-        from: now,
-        note: isOnlyWords(now) ? undefined : `Your ${now.kind} is still in your drafts, as it was.`,
+        piece: turned(from, to),
+        from,
+        note: isOnlyWords(from) ? undefined : `Your ${CALLED[kindOf(from)]} is still in your drafts, as it was.`,
       });
     };
     const kinds = { drafts: drafts.length, note: isOpen ? open.note : undefined };
@@ -129,7 +162,7 @@ export default function CreatePage() {
         kinds={kinds}
         helped={helped}
         onHelp={setHelped}
-        onPick={(draft) => pick({ kind: "post", draft })}
+        onPick={(to, draft) => pick(to, { kind: "post", draft })}
         onKept={(id) => {
           kept();
           if (at !== id) navigate(`/create/${encodeURIComponent(id)}`, { replace: true });
@@ -145,7 +178,7 @@ export default function CreatePage() {
         kinds={kinds}
         helped={helped}
         onHelp={setHelped}
-        onPick={(draft) => pick({ kind: "article", draft })}
+        onPick={(to, draft) => pick(to, { kind: "article", draft })}
         onKept={kept}
       />
     );

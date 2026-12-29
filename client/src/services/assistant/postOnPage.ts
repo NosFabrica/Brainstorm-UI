@@ -13,6 +13,7 @@ export const postOnPage = (me: string, id: string): PostOnPage => ({
       people: draft?.people ?? [],
       fixed: fixedOf(draft?.sent),
       offers: draft?.offers ?? [],
+      as: draft?.as,
     };
   },
   keep: ({ texts, ...change }) => {

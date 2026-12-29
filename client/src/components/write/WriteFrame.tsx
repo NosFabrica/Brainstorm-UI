@@ -4,10 +4,11 @@
  * above the keyboard, so an article's formatting stands just over it.
  */
 import { useEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
-import { ArrowLeft, FileText, MessageSquare, type LucideIcon } from "lucide-react";
+import { ArrowLeft, AudioLines, FileText, Image, MessageSquare, Video, type LucideIcon } from "lucide-react";
 import { Link } from "wouter";
 import { BrainLogo } from "@/components/BrainLogo";
 import { Button } from "@/components/ui/button";
+import { FEATURES } from "@/config/featureFlags";
 import { useAssistant } from "@/hooks/useAssistant";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useBackToClose } from "@/hooks/useBackToClose";
@@ -32,7 +33,37 @@ export interface Kinds {
 const KINDS: { kind: PieceKind; label: string; Icon: LucideIcon }[] = [
   { kind: "post", label: "Post", Icon: MessageSquare },
   { kind: "article", label: "Article", Icon: FileText },
+  { kind: "photos", label: "Photos", Icon: Image },
+  { kind: "video", label: "Video", Icon: Video },
+  { kind: "audio", label: "Audio", Icon: AudioLines },
 ];
+const kindsHere = () => (FEATURES.photos ? KINDS : KINDS.slice(0, 2));
+
+/** All five, on anything narrower than a wide window: a row of tabs, each as wide as the next. */
+function KindTabs({ now, pick }: Kinds) {
+  if (!pick) return null;
+  return (
+    <div role="group" aria-label="What you're making" className="mx-auto flex max-w-xl gap-0.5 px-2 pt-2 xl:hidden">
+      {kindsHere().map(({ kind, label, Icon }) => (
+        <button
+          key={kind}
+          type="button"
+          aria-pressed={kind === now}
+          onClick={() => kind !== now && pick(kind)}
+          className={cn(
+            "flex min-h-[3.25rem] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/50",
+            kind === now
+              ? "bg-brand-primary/10 text-brand-link"
+              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white",
+          )}
+        >
+          <Icon className="h-5 w-5" aria-hidden />
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function KindPicker({ now, pick }: Kinds) {
   if (!pick) return null;
@@ -42,7 +73,7 @@ function KindPicker({ now, pick }: Kinds) {
       aria-label="What you're making"
       className="flex shrink-0 rounded-full bg-slate-100 p-1 dark:bg-slate-800"
     >
-      {KINDS.map(({ kind, label, Icon }) => (
+      {kindsHere().map(({ kind, label, Icon }) => (
         <button
           key={kind}
           type="button"
@@ -73,13 +104,14 @@ const DraftsLink = ({ drafts }: Kinds) =>
     </Button>
   ) : null;
 
-/** On a phone, at the head of what scrolls: there to begin with, and out of the way of the words after. */
+/** On a narrow window, at the head of what scrolls: there to begin with, and out of the way of the words after. */
 export function KindRow(kinds: Kinds) {
   return (
     <>
+      {FEATURES.photos && <KindTabs {...kinds} />}
       {(kinds.pick || kinds.drafts > 0) && (
         <div className="flex items-center justify-between gap-2 px-3 pt-3 md:hidden">
-          <KindPicker {...kinds} />
+          {!FEATURES.photos && <KindPicker {...kinds} />}
           <span className="flex-1" />
           <DraftsLink {...kinds} />
         </div>
@@ -187,7 +219,7 @@ export function WriteFrame({
           </p>
           {mark}
         </div>
-        <div className="hidden md:block">
+        <div className={cn("hidden", FEATURES.photos ? "xl:block" : "md:block")}>
           <KindPicker {...kinds} />
         </div>
         <div className="flex shrink-0 items-center justify-end gap-2 md:flex-1">

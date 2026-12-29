@@ -190,12 +190,17 @@ export function screenActions(on: OnScreen, answered: boolean): ScreenAction[] {
               icon: SpellCheck,
               does: { says: "Fix the spelling and grammar in this post, and change nothing else" },
             },
-            {
-              label: "Make it a thread",
-              hint: "Split over a few posts",
-              icon: ListTree,
-              does: { says: "Turn this post into a thread" },
-            },
+            // Words with photos, a video or audio are one text.
+            ...(on.as
+              ? []
+              : [
+                  {
+                    label: "Make it a thread",
+                    hint: "Split over a few posts",
+                    icon: ListTree,
+                    does: { says: "Turn this post into a thread" },
+                  },
+                ]),
           ];
     case "article":
       return on.begun

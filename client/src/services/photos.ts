@@ -1,13 +1,10 @@
 /**
  * A photo for an article, on its way from the person's files to where readers load it: opened, turned
  * upright, made to fit, and drawn afresh, which leaves behind everything the camera wrote in the file
- * (where it was taken, on what, by whom). Then it goes to the server that checks it, PHOTO_SERVER, and
- * nowhere else: with none there are no photos, and one it turns down isn't tried elsewhere.
+ * (where it was taken, on what, by whom). Then it goes to the server that checks it (services/fileServer).
  */
-import { signingFailure } from "@/accounts/signing";
-import { PHOTO_SERVER } from "@/config/featureFlags";
 import { cutTo, fitWithin, photoTag, type Shape, type Size } from "@/lib/articles/photos";
-import { sha256Hex, uploadAuth } from "@/services/blossom";
+import { leaveToSend, sendFile } from "@/services/fileServer";
 
 /** The longest side of a photo in a story: sharp across the page on a good screen. */
 const STORY_MOST = 2048;
@@ -117,36 +114,9 @@ export async function toLookAt(url: string): Promise<string> {
   }
 }
 
-const NOT_WORKING = "The photo server isn't working right now. Try again shortly.";
-
+/** Sends one to the server that checks it. Throws, in words for the writer. */
 export async function sendPhoto({ blob, size }: MadePhoto): Promise<SentPhoto> {
-  const server = PHOTO_SERVER;
-  if (!server) throw new Error("You can't add photos yet.");
-  const hash = await sha256Hex(blob);
-  let auth: string;
-  try {
-    auth = await uploadAuth(hash, "Upload a photo", [server]);
-  } catch (e) {
-    throw new Error(signingFailure(e).error || "The photo wasn't added.");
-  }
-  let response: Response;
-  try {
-    response = await fetch(`${server}/upload`, {
-      method: "PUT",
-      headers: { Authorization: auth, "Content-Type": blob.type },
-      body: blob,
-    });
-  } catch {
-    throw new Error("Couldn't reach the photo server. Try again.");
-  }
-  if (response.status === 413) throw new Error("That photo is too large for the photo server.");
-  if (response.status >= 500) throw new Error(NOT_WORKING);
-  if (!response.ok) {
-    // Blossom says why in a header (BUD-01).
-    const why = response.headers.get("X-Reason")?.trim().slice(0, 200);
-    throw new Error(`This photo wasn't accepted${why ? `: ${why}` : "."}`);
-  }
-  const { url } = ((await response.json().catch(() => null)) ?? {}) as { url?: unknown };
-  if (typeof url !== "string" || !/^https:\/\/\S+$/.test(url)) throw new Error(NOT_WORKING);
-  return { url, tag: photoTag({ url, type: blob.type, size, hash }) };
+  const { leave, hashes } = await leaveToSend([blob], "Upload a photo");
+  const url = await sendFile(blob, { leave, what: "photo" });
+  return { url, tag: photoTag({ url, type: blob.type, size, hash: hashes[0] }) };
 }

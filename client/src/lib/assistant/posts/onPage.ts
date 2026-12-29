@@ -4,6 +4,7 @@
  * beside them (`change_post`, lib/postOffers). Its writer uses one, or keeps their own.
  */
 import type { ToolSpec, TurnContext } from "@/lib/assistant/types";
+import type { WithFiles } from "@/lib/assistant/screen/screen";
 import { offered, type PostOffer } from "@/lib/postOffers";
 import { THREAD_MOST, type PostPerson } from "@/lib/postTemplate";
 
@@ -16,6 +17,8 @@ export interface PageWords {
   /** How many of them are past changing: published, or signed already. */
   fixed: number;
   offers: PostOffer[];
+  /** It is made with files, and these are the words with them: one text. */
+  as?: WithFiles;
 }
 
 export interface PostOnPage {
@@ -23,7 +26,7 @@ export interface PostOnPage {
   /** As it stands now: its writer may be at it. */
   now: () => PageWords;
   /** Keeps it so. False where the browser wouldn't. */
-  keep: (words: Partial<Omit<PageWords, "fixed">>) => boolean;
+  keep: (words: Partial<Omit<PageWords, "fixed" | "as">>) => boolean;
 }
 
 /** What a turn did to it. */
@@ -43,6 +46,7 @@ const said = (value: unknown) => (typeof value === "string" ? value.trim() : "")
 const lines = (value: unknown) => (Array.isArray(value) ? value.map(said).filter(Boolean) : []);
 const problem = (message: string) => ({ status: "problems", message: `Nothing was suggested: ${message}` });
 const FULL = "this browser is out of room to keep it. Say so.";
+const ONE = "what goes with their files is one post, never a thread. Say it in one.";
 const GONE = "the post that was on their screen is gone: published, discarded or emptied since. Say so.";
 const MOVED = "they have changed it since. Go by how it stands now, on their screen above.";
 
@@ -83,13 +87,15 @@ const changeTool = (threads: boolean): ToolSpec => ({
 export function openPage(
   page: PostOnPage,
   turn: TurnContext,
-  threads: boolean,
+  threadsAllowed: boolean,
   naming: (
     texts: string[],
     before: PostPerson[],
     given?: unknown,
   ) => Promise<{ people: PostPerson[]; told?: Record<string, string> }>,
 ) {
+  const { as } = page.now();
+  const threads = threadsAllowed && !as;
   let written: PostWritten | null = null;
   const hasWords = () => page.now().texts.some((text) => text.trim());
   /** As the model was last told it, which is what it speaks of. */
@@ -112,6 +118,7 @@ export function openPage(
 
   /** Into the empty one. */
   const write = async (texts: string[], given: unknown) => {
+    if (as && texts.length > 1) return problem(ONE);
     const { people, told: who } = await naming(texts, page.now().people, given);
     // Its writer may have begun it while the names were looked up.
     if (hasWords()) return suggest(texts, given);
@@ -140,6 +147,7 @@ export function openPage(
 
   /** The whole of it, said another way. */
   const suggest = async (texts: string[], given: unknown) => {
+    if (as && texts.length > 1) return problem(ONE);
     if (page.now().texts.length === 1 && texts.length === 1) return offer({ post: 0, ways: [texts] }, given);
     if (page.now().texts.length !== told.length) return problem(MOVED);
     return offer({ ways: [texts] }, given);
@@ -197,12 +205,14 @@ export function openPage(
       told = page.now().texts;
       if (!hasWords())
         return [
-          "On their screen: a new post of theirs on the Create page, with nothing written yet. A draft goes into it.",
+          as
+            ? `On their screen: the ${as} they are publishing on the Create page, which you can't see or hear, with no words yet. A draft goes in as the words with it.`
+            : "On their screen: a new post of theirs on the Create page, with nothing written yet. A draft goes into it.",
         ];
       const { texts, fixed } = page.now();
       const each = texts.map((text) => (text.length > TOLD_MOST ? `${text.slice(0, TOLD_MOST)}…` : text));
       return [
-        `On their screen: the ${texts.length > 1 ? "thread" : "post"} they are writing on the Create page, id ${page.id}, as it stands now: ${JSON.stringify(texts.length > 1 ? each : each[0])}.${fixed ? ` The first ${fixed} can't be changed: published already.` : ""}`,
+        `On their screen: the ${as ? `words with the ${as} they are publishing, which you can't see or hear,` : `${texts.length > 1 ? "thread" : "post"} they are writing`} on the Create page, id ${page.id}, as it stands now: ${JSON.stringify(texts.length > 1 ? each : each[0])}.${fixed ? ` The first ${fixed} can't be changed: published already.` : ""}`,
       ];
     },
     ending: () =>

@@ -31,9 +31,9 @@ export function onStagingHost(host = typeof window !== "undefined" ? window.loca
 }
 
 /**
- * Where an article's photos go: a Blossom server that checks each one for illegal images before
- * anyone can see it. Null until a deployment names one (VITE_PHOTO_SERVER), and then there are no
- * photos: an address is the only switch, so they can't be on with nowhere that checks them.
+ * Where the photos, videos and audio people add go: a Blossom server that checks each one for
+ * illegal images before anyone can see it. Null until a deployment names one (VITE_PHOTO_SERVER),
+ * and then there are none: an address is the only switch, so they can't be on with nowhere that checks them.
  */
 export function photoServerOf(said: string | undefined): string | null {
   const server = normalizeServer(said ?? "");
@@ -104,7 +104,7 @@ export const FEATURES = {
   reposts: onStagingHost(),
   /** Creating things to publish: the page at /create, for posts and articles, and the chat's drafts of articles. Waits for the same policy. */
   articles: onStagingHost(),
-  /** Photos in an article, and its cover (PHOTO_SERVER). */
+  /** Photos in an article, and photos, video and audio on the Create page (PHOTO_SERVER). */
   photos: onStagingHost() && !!PHOTO_SERVER,
   /** The bell and the Notifications page: who replied to, commented on, quoted, named or reposted the reader. */
   notices: onStagingHost(),
