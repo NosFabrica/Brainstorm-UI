@@ -69,8 +69,8 @@ export const NSEC_APP_RELAY = "wss://relay.nsec.app";
 export const FALLBACK_NIP46_RELAY = "wss://relay.primal.net";
 
 /**
- * What the `nostrconnect://` URI names: this deployment's own relay, and nothing
- * else. It is the one we know is up, it carries no write policy and doesn't
+ * What the `nostrconnect://` URI names: this deployment's own relay
+ * (`VITE_NIP46_RELAY_URL`, else the NIP-85 relay), and nothing else. It is the one we know is up, it carries no write policy and doesn't
  * store ephemeral events, and naming only it keeps a signer's traffic — which
  * relay operators can see as "this client pubkey is talking to this signer
  * pubkey, now" even though the payloads are encrypted — off third parties.
@@ -96,7 +96,8 @@ export const FALLBACK_NIP46_RELAY = "wss://relay.primal.net";
  * route needs nothing from this list.
  */
 export function advertisedRelays(): string[] {
-  const configured = env.VITE_NIP85_RELAY_URL.trim().replace(/\/+$/, "");
+  // The pairing relay of its own when one is set, else the NIP-85 relay, as before there was one.
+  const configured = (env.VITE_NIP46_RELAY_URL || env.VITE_NIP85_RELAY_URL).trim().replace(/\/+$/, "");
   // A deployment that configures `http://…` gets it back unchanged from
   // `RelayPool.relay()` — that only runs `normalizeURL`, never
   // `ensureWebSocketURL` — and `new WebSocket()` then throws on the scheme,

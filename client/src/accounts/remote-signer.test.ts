@@ -80,9 +80,9 @@ describe("relays", () => {
   });
 
   /** `advertisedRelays` reads `env`, which is captured at module load. */
-  async function withConfiguredRelay(value: string) {
+  async function withConfiguredRelay(value: string, nip46 = "") {
     vi.resetModules();
-    vi.doMock("@/lib/runtimeEnv", () => ({ env: { VITE_NIP85_RELAY_URL: value } }));
+    vi.doMock("@/lib/runtimeEnv", () => ({ env: { VITE_NIP85_RELAY_URL: value, VITE_NIP46_RELAY_URL: nip46 } }));
     try {
       return (await import("./remote-signer")).advertisedRelays();
     } finally {
@@ -99,6 +99,16 @@ describe("relays", () => {
 
   it("leaves a well-formed value alone", async () => {
     expect(await withConfiguredRelay("wss://nip85.nosfabrica.com")).toEqual(["wss://nip85.nosfabrica.com/"]);
+  });
+
+  it("pairs on the relay set for it, not the NIP-85 relay", async () => {
+    expect(await withConfiguredRelay("wss://scores.example", "wss://signers.example")).toEqual([
+      "wss://signers.example/",
+    ]);
+  });
+
+  it("falls back to the default when the relay set for pairing is unparseable", async () => {
+    expect(await withConfiguredRelay("wss://scores.example", "not a url")).toEqual([FALLBACK_NIP46_RELAY]);
   });
 
   it("falls back rather than advertising something unparseable", async () => {

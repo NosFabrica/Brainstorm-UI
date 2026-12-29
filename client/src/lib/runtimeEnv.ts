@@ -1,6 +1,7 @@
 type EnvKey =
   | "VITE_API_URL"
   | "VITE_NIP85_RELAY_URL"
+  | "VITE_NIP46_RELAY_URL"
   | "VITE_SEARCH_RELAY_URL"
   | "VITE_TAG_RELAY_URLS"
   | "VITE_FEATURE_AGENT_SUITE"
@@ -30,6 +31,8 @@ function read(key: EnvKey): string | undefined {
 export const env = {
   VITE_API_URL: read("VITE_API_URL") ?? "",
   VITE_NIP85_RELAY_URL: read("VITE_NIP85_RELAY_URL") ?? "",
+  // Where a remote signer is paired. Unset → the NIP-85 relay.
+  VITE_NIP46_RELAY_URL: read("VITE_NIP46_RELAY_URL") ?? "",
   // The SearchOverTrust relay (NIP-50 extended) behind the whole search page.
   VITE_SEARCH_RELAY_URL: read("VITE_SEARCH_RELAY_URL") ?? "",
   // Comma-separated. Unset → the tag hub from config/tagging.config.json.
