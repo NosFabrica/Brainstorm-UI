@@ -6,15 +6,16 @@ import {
   Search,
   Home,
   Users,
-  Copy,
-  UserCircle,
   UserPlus,
   HelpCircle,
   LifeBuoy,
   Settings as SettingsIcon,
   Shield,
   LogOut,
+  ArrowLeft,
+  ArrowLeftRight,
   ChevronRight,
+  Info,
   Tag as TagIcon,
   CalendarClock,
   Gauge,
@@ -34,8 +35,6 @@ import { profileShortLink, useShortLink } from "@/hooks/useShortLink";
 import { useSubscription } from "@/hooks/useSubscription";
 import { useBillingPlans } from "@/hooks/useBillingPlans";
 import { AccountSwitcher } from "@/components/AccountSwitcherPane";
-import { copyToClipboard } from "@/lib/clipboard";
-import { useToast } from "@/hooks/use-toast";
 import { useFinishSetup } from "@/hooks/useFinishSetup";
 import { removeAccountFromDevice } from "@/accounts/login-flow";
 import { HeldPurchasesWarning } from "@/components/HeldPurchasesWarning";
@@ -71,16 +70,28 @@ function addAccountPath(): string {
   return here && !here.startsWith("/login") ? `/login?add=1&next=${encodeURIComponent(here)}` : "/login?add=1";
 }
 
-export const NAV_TILES: {
-  key: AppKey;
+interface Tile {
+  key?: AppKey;
   label: string;
   path: string;
   icon: React.ComponentType<{ className?: string }>;
-}[] = [
-  { key: "home", label: "Search", path: "/", icon: Search },
-  { key: "dashboard", label: "Dashboard", path: "/dashboard", icon: Home },
-  { key: "network", label: "Network", path: "/network", icon: Users },
-  { key: "messages", label: "Messages", path: "/messages", icon: MessageCircle },
+  testId: string;
+}
+
+/** The app's main places, as the phone's bottom bar has them. */
+const PLACES: Tile[] = [
+  { key: "home", label: "Search", path: "/", icon: Search, testId: "account-nav-home" },
+  { key: "dashboard", label: "Dashboard", path: "/dashboard", icon: Home, testId: "account-nav-dashboard" },
+  { key: "network", label: "Network", path: "/network", icon: Users, testId: "account-nav-network" },
+  { key: "messages", label: "Messages", path: "/messages", icon: MessageCircle, testId: "account-nav-messages" },
+];
+
+/** What is theirs, and where they make more of it. */
+const YOURS: Tile[] = [
+  ...(FEATURES.articles ? [{ label: "Create", path: "/create", icon: PenLine, testId: "dropdown-create" }] : []),
+  { label: "Observer", path: "/front-page", icon: Newspaper, testId: "dropdown-front-page" },
+  ...(FEATURES.saves ? [{ label: "Saved", path: "/saved", icon: Bookmark, testId: "dropdown-saved" }] : []),
+  { label: "Tags", path: "/tags/mine", icon: TagIcon, testId: "dropdown-my-tags" },
 ];
 
 /**
@@ -222,7 +233,7 @@ export function useAccountMenu(user: AccountDisplay, onLogout: () => void, close
 interface AccountMenuBodyProps {
   user: AccountDisplay;
   isAdmin: boolean;
-  /** The four destination tiles. The phone's sheet leaves them out: its bottom bar has them. */
+  /** The app's main places. The phone's sheet leaves them out: its bottom bar has them. */
   tiles?: boolean;
   active?: AppKey;
   onNavigate: (path: string) => void;
@@ -234,14 +245,14 @@ interface AccountMenuBodyProps {
 }
 
 /**
- * The visible account-menu content — identity, primary-destination tiles,
- * grouped links, appearance, admin, and sign out. Presentation only; the host
- * (popover on desktop, bottom sheet on mobile) supplies the surface.
+ * The visible account-menu content. Presentation only; the host (popover on desktop, bottom sheet
+ * on mobile) supplies the surface.
  *
- * The identity card is also the way into the account switcher, which replaces
- * everything here rather than appearing beneath it: both hosts are already at
- * their height budget, and a list under the card would grow with the number of
- * Accounts a device holds.
+ * It is kept to one screen of a small phone: a new feature earns an icon, or is reached from a page
+ * that is here already, before it gets a row. What is seldom needed is behind "Help & more".
+ *
+ * That and the account switcher replace everything here rather than appearing beneath it: a list
+ * under the menu would grow with the number of Accounts a device holds.
  */
 export function AccountMenuBody({
   user,
@@ -254,11 +265,12 @@ export function AccountMenuBody({
   onRequestRemove,
   close,
 }: AccountMenuBodyProps) {
-  const { toast } = useToast();
   // Pitch only to someone we KNOW is free: a read that's out or failed isn't "no plan".
   const { isFree } = useSubscription();
   const { billingAvailable, solePurchasableName } = useBillingPlans();
-  const [pane, setPane] = useState<"menu" | "switcher">("menu");
+  const [pane, setPane] = useState<"menu" | "switcher" | "more">("menu");
+  // Back from "Help & more", the keyboard is where it was.
+  const [helped, setHelped] = useState(false);
   // Unread support replies light the Support row's dot. Cheap: the query is
   // shared with /support and only fires while the menu is open.
   const supportQuery = useQuery({
@@ -298,199 +310,108 @@ export function AccountMenuBody({
     );
   }
 
+  if (pane === "more") {
+    return (
+      <div className="relative p-1.5">
+        <button
+          type="button"
+          autoFocus
+          onClick={() => setPane("menu")}
+          className="mb-1 flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm font-semibold text-slate-900 outline-none transition-colors hover:bg-white/70 focus-visible:ring-2 focus-visible:ring-brand-accent/40 dark:text-slate-100 dark:hover:bg-white/[0.08]"
+          data-testid="dropdown-help-back"
+        >
+          <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden /> <span className="sr-only">Back from</span> Help & more
+        </button>
+        <MenuRow
+          icon={HelpCircle}
+          label="Help & FAQ"
+          to="/faq"
+          onClick={() => onNavigate("/faq")}
+          testId="dropdown-faq"
+        />
+        <MenuRow
+          icon={LifeBuoy}
+          label="Support"
+          to="/support"
+          onClick={() => onNavigate("/support")}
+          testId="dropdown-support"
+          dot={supportUnread > 0}
+        />
+        <MenuRow icon={UserPlus} label="Invite friends" onClick={onInvite} testId="dropdown-invite" />
+        <InstallAppRow close={close} />
+      </div>
+    );
+  }
+
   return (
     <div className="relative">
-      {/* Identity card — and the switcher's trigger */}
-      <div className="px-3 pb-3 pt-4">
-        <button
-          type="button"
-          onClick={() => setPane("switcher")}
-          className="-mx-1 flex w-full items-center gap-3 rounded-xl px-1 py-1 text-left outline-none transition-colors hover:bg-white/60 focus-visible:ring-2 focus-visible:ring-brand-accent/40 dark:hover:bg-white/[0.08]"
-          data-testid="button-switch-account"
-        >
-          <span className="block shrink-0 rounded-full bg-gradient-to-tr from-brand-deep via-brand-accent to-brand-deep p-[2px]">
-            <Avatar className="h-11 w-11">
-              <AvatarImage src={user.picture} alt={user.displayName || "User"} className="object-cover" />
-              <AvatarFallback className="bg-white font-bold text-[#0A0E18]">
-                {user.displayName?.charAt(0)?.toUpperCase() || "U"}
-              </AvatarFallback>
-            </Avatar>
-          </span>
-          <span className="min-w-0 flex-1">
-            <span
-              className="block truncate text-sm font-semibold text-slate-900 dark:text-slate-100"
-              data-testid="text-menu-name"
-            >
-              {user.displayName || "Anonymous"}
-            </span>
-            <Nip05Handle
-              nip05={rawNip05}
-              pubkey={user.pubkey}
-              className="mt-0.5 flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300"
-              iconClassName="h-3.5 w-3.5 shrink-0 text-brand-primary dark:text-brand-link"
-              testId="text-menu-nip05"
-            />
-            <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">Switch account</span>
-          </span>
-          <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
-        </button>
-        {/* Outside the trigger: a button inside a button is not a thing, and the
-            npub is the one part of this card that isn't about switching. */}
-        <button
-          type="button"
-          className="ml-[3.75rem] mt-1 flex items-center gap-1 text-xs text-slate-500 transition-colors hover:text-brand-deep dark:text-slate-400 dark:hover:text-brand-link"
-          onClick={() => {
-            void copyToClipboard(user.npub).then((ok) =>
-              toast(
-                ok
-                  ? { title: "Copied!", description: "npub copied to clipboard" }
-                  : { title: "Couldn't copy", description: "Copy the npub by hand.", variant: "destructive" },
-              ),
-            );
-          }}
-          data-testid="button-copy-npub"
-        >
-          <span className="font-mono" data-testid="text-menu-npub">
-            {user.npub.slice(0, 14)}…
-          </span>
-          <Copy className="h-3 w-3 shrink-0" />
-        </button>
-        <button
-          type="button"
-          data-to={`/p/${user.npub}`}
-          onClick={() => onNavigate(`/p/${user.npub}`)}
-          className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-full border border-slate-300/70 bg-white/50 px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:border-brand-accent/40 hover:bg-white/80 dark:border-white/15 dark:bg-white/[0.06] dark:text-slate-100 dark:hover:bg-white/[0.12]"
-          data-testid="dropdown-view-profile"
-        >
-          <UserCircle className="h-4 w-4" /> View profile
-        </button>
-      </div>
-
-      {/* Trust perspective — a LENS, not a preference.
-
-          It first shipped down beside Appearance, and that was the wrong shelf:
-          a theme changes how the app looks, this changes what every number on
-          screen MEANS. Sitting them together as two segmented rows told people
-          they were the same kind of choice. It belongs with identity — "whose
-          eyes am I looking through" — and above the destination tiles, because
-          you pick the lens and then everything you navigate to obeys it.
-
-          Presented exactly like the homepage pill, down to the "What is this?"
-          link and the absence of a label. The team's actual confusion was not
-          knowing whether the two controls were the same switch; identical
-          treatment answers that on sight, and they ARE the same component over
-          the same store, so they cannot disagree.
-
-          Same placement on desktop and mobile. A bottom sheet rewards putting
-          frequent actions low, but this is set-and-forget — discoverability
-          beats reach, and one order means nothing to keep in sync. */}
-      {canPersonalize && (
-        <div className="px-3 pb-3" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-          <PovToggle canPersonalize avatarUrl={user.picture} className="w-full justify-center" />
+      <div className="space-y-3 px-3 pb-3 pt-3">
+        {/* Who you are, and beside it who else you could be. */}
+        <div className="flex items-center gap-1">
           <button
             type="button"
-            data-to="/personalization"
-            onClick={() => onNavigate("/personalization")}
-            className="mt-1.5 block w-full rounded text-center text-[11px] text-brand-link transition-colors hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40"
-            data-testid="menu-pov-learn-more"
+            data-to={`/p/${user.npub}`}
+            onClick={() => onNavigate(`/p/${user.npub}`)}
+            className="-ml-1 flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1 text-left outline-none transition-colors hover:bg-white/60 focus-visible:ring-2 focus-visible:ring-brand-accent/40 dark:hover:bg-white/[0.08]"
+            data-testid="dropdown-view-profile"
           >
-            What is this?
-          </button>
-        </div>
-      )}
-
-      {/* "Your tags" — a page ABOUT you, so it sits with identity rather than
-          down in the Invite / Help / Settings utilities group where it started.
-
-          It arrived as one half of a Profile | Your tags pair, and upstream
-          dropped the other half because the identity card had become the link to
-          your public profile. Here that card is the account switcher's trigger
-          instead — multi-account needs a way in, and it is the obvious one — so
-          "View profile" stays above and this sits beside it. */}
-      <div className="px-3 pb-3">
-        <button
-          type="button"
-          data-to="/tags/mine"
-          onClick={() => onNavigate("/tags/mine")}
-          className="flex w-full items-center justify-center gap-1.5 rounded-full border border-slate-300/70 bg-white/50 px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:border-brand-accent/40 hover:bg-white/80 dark:border-white/15 dark:bg-white/[0.06] dark:text-slate-100 dark:hover:bg-white/[0.12]"
-          data-testid="dropdown-my-tags"
-        >
-          <TagIcon className="h-4 w-4 shrink-0" /> Your tags
-        </button>
-      </div>
-
-      {/* Primary destinations as tiles */}
-      {tiles && (
-        <div className="grid grid-cols-4 gap-2 px-3 pb-3">
-          {NAV_TILES.map((t) => {
-            const Icon = t.icon;
-            const isActive = active === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                data-to={t.path}
-                onClick={() => onNavigate(t.path)}
-                className={
-                  "flex flex-col items-center justify-center gap-1.5 rounded-xl border px-2 py-3 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent/50 " +
-                  (isActive
-                    ? "border-brand-accent/40 bg-brand-primary/[0.10] ring-1 ring-inset ring-brand-primary/25 dark:bg-brand-primary/25"
-                    : "border-white/60 bg-white/[0.55] hover:bg-white/80 dark:border-white/10 dark:bg-white/[0.06] dark:hover:bg-white/[0.12]")
-                }
-                data-testid={`account-nav-${t.key}`}
+            <span className="block shrink-0 rounded-full bg-gradient-to-tr from-brand-deep via-brand-accent to-brand-deep p-[2px]">
+              <Avatar className="h-11 w-11">
+                <AvatarImage src={user.picture} alt="" className="object-cover" />
+                <AvatarFallback className="bg-white font-bold text-[#0A0E18]">
+                  {user.displayName?.charAt(0)?.toUpperCase() || "U"}
+                </AvatarFallback>
+              </Avatar>
+            </span>
+            <span className="min-w-0 flex-1">
+              <span
+                className="block truncate text-sm font-semibold text-slate-900 dark:text-slate-100"
+                data-testid="text-menu-name"
               >
-                <Icon
-                  className={
-                    "h-5 w-5 " +
-                    (isActive ? "text-brand-primary dark:text-brand-link" : "text-slate-500 dark:text-slate-300")
-                  }
-                />
-                <span
-                  className={
-                    "text-[11px] font-medium leading-none " +
-                    (isActive ? "text-brand-deep dark:text-brand-link" : "text-slate-600 dark:text-slate-200")
-                  }
-                >
-                  {t.label}
-                </span>
-              </button>
-            );
-          })}
+                {user.displayName || "Anonymous"}
+              </span>
+              <Nip05Handle
+                nip05={rawNip05}
+                pubkey={user.pubkey}
+                className="mt-0.5 flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300"
+                iconClassName="h-3.5 w-3.5 shrink-0 text-brand-primary dark:text-brand-link"
+                testId="text-menu-nip05"
+              />
+              <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">View profile</span>
+            </span>
+          </button>
+          <IconButton
+            icon={ArrowLeftRight}
+            label="Switch account"
+            onClick={() => setPane("switcher")}
+            testId="button-switch-account"
+          />
         </div>
-      )}
+
+        {/* Whose eyes the numbers are seen through: a lens over everything below, not a preference,
+            so it sits with who you are. The homepage's own switch, over the same store. */}
+        {canPersonalize && (
+          <div className="flex items-center gap-1">
+            <PovToggle canPersonalize avatarUrl={user.picture} className="min-w-0 flex-1 justify-center" />
+            <IconButton
+              icon={Info}
+              label="What is this?"
+              to="/personalization"
+              onClick={() => onNavigate("/personalization")}
+              testId="menu-pov-learn-more"
+            />
+          </div>
+        )}
+
+        {tiles && <Tiles of={PLACES} active={active} onNavigate={onNavigate} />}
+        <Tiles of={YOURS} onNavigate={onNavigate} />
+      </div>
 
       <MenuDivider />
 
-      {/* Ordered by whose interest each row serves, theirs first. A menu that
-          opens with our asks (invite, upgrade) reads as serving us — fatal in a
-          trust product. So: the user's own state first, then the one offer,
-          then growth, then utilities.
-
-          0. The Observer — today's paper, written from the user's own web of
-             trust by their own AI. Theirs before anything else, and above
-             Insights so the Insights → Get Priority pair below stays adjacent.
-          1. Insights — the thing you CHECK, and the most-opened row here. Also
-             the only always-on door to the account page: the dashboard link is
-             11px and gated behind NIP-85 activation.
-          2. Get Priority — directly under Insights on purpose: Insights shows
-             the fact (your schedule, your staleness), this row is the response.
-             Fact-then-offer, the same adjacency the whole branch uses. Hidden
-             for payers — no "Billing" twin either; payers read their plan on
-             Insights and change it in Settings → Billing.
-          3. Invite friends — the growth loop, and stronger AFTER someone has
-             engaged with their own standing than as a cold opener.
-          4. Account setup, Settings, then Help — utilities live at the bottom
-             by convention, ordered by frequency. Account setup sits with
-             Settings: both are about the account itself, and it's the way back
-             to /setup once the header pill has gone — until nothing remains. */}
+      {/* Theirs first, then the one offer beside what it answers: Insights shows how often their
+          scores are worked out, and Get Priority is how to have it more often. Hidden for payers. */}
       <div className="p-1.5">
-        <MenuRow
-          icon={Newspaper}
-          label="The Observer"
-          to="/front-page"
-          onClick={() => onNavigate("/front-page")}
-          testId="dropdown-front-page"
-        />
         {FEATURES.chatScreens && screens.length > 0 && (
           <MenuRow
             icon={LayoutDashboard}
@@ -498,24 +419,6 @@ export function AccountMenuBody({
             to="/screens"
             onClick={() => onNavigate("/screens")}
             testId="dropdown-screens"
-          />
-        )}
-        {FEATURES.saves && (
-          <MenuRow
-            icon={Bookmark}
-            label="Saved"
-            to="/saved"
-            onClick={() => onNavigate("/saved")}
-            testId="dropdown-saved"
-          />
-        )}
-        {FEATURES.articles && (
-          <MenuRow
-            icon={PenLine}
-            label="Create"
-            to="/create"
-            onClick={() => onNavigate("/create")}
-            testId="dropdown-create"
           />
         )}
         <MenuRow
@@ -541,7 +444,6 @@ export function AccountMenuBody({
             testId="dropdown-get-priority"
           />
         )}
-        <MenuRow icon={UserPlus} label="Invite friends" onClick={onInvite} testId="dropdown-invite" />
         <AccountSetupRow onNavigate={onNavigate} />
         <MenuRow
           icon={SettingsIcon}
@@ -550,21 +452,17 @@ export function AccountMenuBody({
           onClick={() => onNavigate("/settings")}
           testId="dropdown-settings"
         />
-        <InstallAppRow close={close} />
         <MenuRow
           icon={HelpCircle}
-          label="Help & FAQ"
-          to="/faq"
-          onClick={() => onNavigate("/faq")}
-          testId="dropdown-faq"
-        />
-        <MenuRow
-          icon={LifeBuoy}
-          label="Support"
-          to="/support"
-          onClick={() => onNavigate("/support")}
-          testId="dropdown-support"
+          label="Help & more"
+          onClick={() => {
+            setHelped(true);
+            setPane("more");
+          }}
+          autoFocus={helped}
+          testId="dropdown-help"
           dot={supportUnread > 0}
+          opens
         />
       </div>
 
@@ -603,26 +501,83 @@ function MenuDivider() {
   return <div className="mx-3 border-t border-slate-900/[0.16] dark:border-white/[0.16]" />;
 }
 
+/** A round button with a picture and no words, for what sits at the end of a line. */
+function IconButton({
+  icon: Icon,
+  label,
+  to,
+  onClick,
+  testId,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  to?: string;
+  onClick: () => void;
+  testId: string;
+}) {
+  return (
+    <button
+      type="button"
+      data-to={to}
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-500 outline-none transition-colors hover:bg-white/70 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-brand-accent/40 dark:text-slate-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
+      data-testid={testId}
+    >
+      <Icon className="h-4 w-4" />
+    </button>
+  );
+}
+
+function Tiles({ of, active, onNavigate }: { of: Tile[]; active?: AppKey; onNavigate: (path: string) => void }) {
+  return (
+    <div className="grid auto-cols-fr grid-flow-col gap-2">
+      {of.map(({ key, label, path, icon: Icon, testId }) => {
+        const isActive = !!key && active === key;
+        return (
+          <button
+            key={path}
+            type="button"
+            data-to={path}
+            onClick={() => onNavigate(path)}
+            aria-current={isActive ? "page" : undefined}
+            className={
+              "flex flex-col items-center justify-center gap-1.5 rounded-xl border px-1 py-3 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent/50 " +
+              (isActive
+                ? "border-brand-accent/40 bg-brand-primary/[0.10] ring-1 ring-inset ring-brand-primary/25 dark:bg-brand-primary/25"
+                : "border-white/60 bg-white/[0.55] hover:bg-white/80 dark:border-white/10 dark:bg-white/[0.06] dark:hover:bg-white/[0.12]")
+            }
+            data-testid={testId}
+          >
+            <Icon
+              className={
+                "h-5 w-5 " +
+                (isActive ? "text-brand-primary dark:text-brand-link" : "text-slate-500 dark:text-slate-300")
+              }
+            />
+            <span
+              className={
+                "text-[11px] font-medium leading-none " +
+                (isActive ? "text-brand-deep dark:text-brand-link" : "text-slate-600 dark:text-slate-200")
+              }
+            >
+              {label}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
- * /setup, always. While required steps are left it counts them in the header
- * pill's amber; once they're done it is the one place optional steps (messages)
- * are counted — muted, and only here, never as a dot on the avatar.
+ * The way to /setup while a step they need is left, counted in the header pill's amber. A to-do,
+ * not a fixture: then it goes, and what is optional waits in Settings (SetupLeftCard).
  */
 function AccountSetupRow({ onNavigate }: { onNavigate: (path: string) => void }) {
-  const { remaining, optionalRemaining } = useFinishSetup();
-  // A to-do, not a fixture: once nothing remains, required or optional, the row
-  // goes, as the header pill, the dashboard card and the count do. /setup stays.
-  if (remaining <= 0 && optionalRemaining <= 0) return null;
-  const count =
-    remaining > 0 ? (
-      <Chip tone="amber" size="sm" className="tabular-nums" data-testid="dropdown-account-setup-count">
-        {remaining} {remaining === 1 ? "step" : "steps"} left
-      </Chip>
-    ) : optionalRemaining > 0 ? (
-      <Chip tone="slate" size="sm" className="tabular-nums" data-testid="dropdown-account-setup-count">
-        {optionalRemaining} optional {optionalRemaining === 1 ? "step" : "steps"}
-      </Chip>
-    ) : null;
+  const { remaining } = useFinishSetup();
+  if (remaining <= 0) return null;
   return (
     <MenuRow
       icon={ListChecks}
@@ -630,7 +585,11 @@ function AccountSetupRow({ onNavigate }: { onNavigate: (path: string) => void })
       to="/setup"
       onClick={() => onNavigate("/setup")}
       testId="dropdown-account-setup"
-      badge={count}
+      badge={
+        <Chip tone="amber" size="sm" className="tabular-nums" data-testid="dropdown-account-setup-count">
+          {remaining} {remaining === 1 ? "step" : "steps"} left
+        </Chip>
+      }
     />
   );
 }
@@ -661,6 +620,8 @@ function MenuRow({
   testId,
   dot = false,
   badge,
+  opens = false,
+  autoFocus,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   label: string;
@@ -673,6 +634,9 @@ function MenuRow({
   dot?: boolean;
   /** A small count at the row's end — e.g. setup steps left. */
   badge?: ReactNode;
+  /** It opens more of the menu, rather than going anywhere. */
+  opens?: boolean;
+  autoFocus?: boolean;
 }) {
   const toneCls =
     tone === "danger"
@@ -683,8 +647,9 @@ function MenuRow({
       type="button"
       data-to={to}
       onClick={onClick}
+      autoFocus={autoFocus}
       className={
-        "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent/40 " +
+        "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent/40 sm:py-2 " +
         toneCls
       }
       data-testid={testId}
@@ -695,9 +660,13 @@ function MenuRow({
       {dot && (
         <span
           className="ml-auto h-2 w-2 shrink-0 rounded-full bg-brand-accent"
+          role="img"
           aria-label="New activity"
           data-testid={testId ? `${testId}-dot` : undefined}
         />
+      )}
+      {opens && (
+        <ChevronRight className={"h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500 " + (dot ? "" : "ml-auto")} />
       )}
     </button>
   );

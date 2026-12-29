@@ -365,7 +365,7 @@ screen size. `scripts/pwa-assets.mjs` draws all the raster art from `favicon.svg
   (`HeaderBar`; there is no browser toolbar), persistent storage asked for at
   sign-in (`lib/persistentStorage`), the main screens precached, and on iOS a note
   on `/login` that the app's sign-in is separate from Safari's.
-- **Install offer**: "Install the app" in the account menu, opening Chrome's
+- **Install offer**: "Install the app" in the account menu, under "Help & more", opening Chrome's
   prompt (`lib/installPrompt`) or the Share-sheet steps on iOS (`InstallApp`).
 - **Status bar**: `theme-color` follows the page's background (`lib/themeColor`).
 - **Fonts** are bundled (`@fontsource`), not fetched from Google, so an offline

@@ -140,22 +140,26 @@ export function AccountMenu({ user, onLogout, active }: AccountMenuProps) {
         <PopoverContent
           align="end"
           sideOffset={10}
+          collisionPadding={8}
           className="relative w-[360px] overflow-hidden rounded-2xl border border-brand-accent/25 bg-white/[0.82] p-0 shadow-[0_16px_50px_rgba(20,18,45,0.22)] backdrop-blur-xl backdrop-saturate-150 dark:border-white/10 dark:bg-slate-950/[0.85] dark:shadow-[0_16px_50px_rgba(0,0,0,0.55)]"
           data-testid="menu-user"
         >
           {/* Soft brand-tint wash over the frosted surface (deep → cyan). */}
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-brand-deep/[0.05] to-brand-accent/[0.07]" />
           {mod ? (
-            <mod.AccountMenuBody
-              user={user}
-              isAdmin={isAdmin}
-              active={active}
-              onNavigate={(path) => handlers.current?.onNavigate(path)}
-              onInvite={() => handlers.current?.onInvite()}
-              onRequestLogout={() => handlers.current?.onRequestLogout()}
-              onRequestRemove={(account, isActive) => handlers.current?.onRequestRemove(account, isActive)}
-              close={close}
-            />
+            // On a phone held sideways it is taller than what is left under the header: it scrolls.
+            <div className="relative max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain">
+              <mod.AccountMenuBody
+                user={user}
+                isAdmin={isAdmin}
+                active={active}
+                onNavigate={(path) => handlers.current?.onNavigate(path)}
+                onInvite={() => handlers.current?.onInvite()}
+                onRequestLogout={() => handlers.current?.onRequestLogout()}
+                onRequestRemove={(account, isActive) => handlers.current?.onRequestRemove(account, isActive)}
+                close={close}
+              />
+            </div>
           ) : (
             <p
               className="relative flex items-center justify-center gap-2 px-3 py-10 text-sm text-slate-500 dark:text-slate-400"

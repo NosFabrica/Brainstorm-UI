@@ -48,6 +48,10 @@ vi.mock("@/hooks/useSubscription", () => ({
     refetch: () => {},
   }),
 }));
+// An unread reply from Support lights a dot.
+const support = vi.hoisted(() => ({ unread: 0 }));
+vi.mock("@/services/support", () => ({ SUPPORT_QUERY_KEY: ["support"], fetchSupport: async () => ({ tickets: [] }) }));
+vi.mock("@/lib/supportSeen", () => ({ unreadCount: () => support.unread }));
 // The Account setup row's counts — the one part of the menu that reads the setup model.
 const setup = vi.hoisted(() => ({ remaining: 0, optionalRemaining: 0 }));
 vi.mock("@/hooks/useFinishSetup", () => ({ useFinishSetup: () => setup }));
@@ -66,17 +70,19 @@ function Panel({
   onLogout = () => {},
   close = () => {},
   tiles,
+  isAdmin = false,
 }: {
   onLogout?: () => void;
   close?: () => void;
   tiles?: boolean;
+  isAdmin?: boolean;
 }) {
   const menu = useAccountMenu(USER, onLogout, close);
   return (
     <>
       <AccountMenuBody
         user={USER}
-        isAdmin={false}
+        isAdmin={isAdmin}
         tiles={tiles}
         onNavigate={menu.onNavigate}
         onInvite={menu.onInvite}
@@ -97,10 +103,19 @@ beforeEach(() => {
   removeAccountFromDevice.mockReturnValue(false);
   setup.remaining = 0;
   setup.optionalRemaining = 0;
+  support.unread = 0;
 });
 
 describe("the identity card", () => {
-  it("is the way into the switcher, and swaps the panel rather than growing it", () => {
+  it("opens your profile", () => {
+    renderWithProviders(<Panel />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Alice.*View profile/ }));
+
+    expect(navigate).toHaveBeenCalledWith("/p/npub1alice8p3q");
+  });
+
+  it("has the switcher beside it, which swaps the panel rather than growing it", () => {
     renderWithProviders(<Panel />);
 
     fireEvent.click(screen.getByTestId("button-switch-account"));
@@ -127,12 +142,6 @@ describe("the identity card", () => {
     fireEvent.click(screen.getByTestId("button-switch-account"));
 
     expect(screen.getByTestId("switcher-active-alice-key")).toBeInTheDocument();
-  });
-
-  it("still copies the npub, which is not what the card is now for", async () => {
-    renderWithProviders(<Panel />);
-
-    expect(screen.getByTestId("button-copy-npub")).toBeInTheDocument();
   });
 });
 
@@ -254,8 +263,7 @@ describe("the plan row", () => {
   });
 });
 
-// The way back to /setup once the header pill has gone, and the one place the
-// optional steps are counted — quietly, inside the menu, never on the avatar.
+// A to-do, not a fixture: here while a step they need is left. The optional ones wait in Settings.
 describe("the Account setup row", () => {
   it("counts the required steps left, as the header pill does", () => {
     setup.remaining = 2;
@@ -265,25 +273,54 @@ describe("the Account setup row", () => {
     expect(screen.getByTestId("dropdown-account-setup-count")).toHaveTextContent("2 steps left");
   });
 
-  it("counts the optional steps once the required ones are done", () => {
+  it("goes once those are done, optional ones or not", () => {
     setup.optionalRemaining = 1;
     renderWithProviders(<Panel />);
-
-    expect(screen.getByTestId("dropdown-account-setup-count")).toHaveTextContent("1 optional step");
-  });
-
-  // The row is a to-do, not a fixture: once nothing remains, required or optional,
-  // it goes — as the header pill, the dashboard card and the count already do.
-  // The checklist stays at /setup for anyone who wants it.
-  it("goes once everything is done, optional included", () => {
-    renderWithProviders(<Panel close={vi.fn()} />);
     expect(screen.queryByTestId("dropdown-account-setup")).toBeNull();
   });
+});
 
-  it("stays, uncounted on the avatar, while an optional step remains", () => {
-    setup.optionalRemaining = 1;
-    renderWithProviders(<Panel close={vi.fn()} />);
-    expect(screen.getByTestId("dropdown-account-setup")).toBeInTheDocument();
+describe("Help & more", () => {
+  it("holds what is seldom needed, and comes back", () => {
+    renderWithProviders(<Panel />);
+    expect(screen.queryByText("Help & FAQ")).toBeNull();
+    expect(screen.queryByText("Invite friends")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Help & more" }));
+    expect(screen.queryByTestId("dropdown-logout")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back from Help & more" }));
+    expect(screen.getByTestId("dropdown-logout")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Help & more" }));
+    fireEvent.click(screen.getByRole("button", { name: "Help & FAQ" }));
+    expect(navigate).toHaveBeenCalledWith("/faq");
+  });
+
+  it("keeps the keyboard's place, there and back", () => {
+    renderWithProviders(<Panel />);
+    fireEvent.click(screen.getByRole("button", { name: "Help & more" }));
+    expect(screen.getByRole("button", { name: "Back from Help & more" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Back from Help & more" }));
+    expect(screen.getByRole("button", { name: "Help & more" })).toHaveFocus();
+  });
+
+  it("says from outside that Support replied", () => {
+    support.unread = 1;
+    renderWithProviders(<Panel />);
+    fireEvent.click(screen.getByRole("button", { name: /Help & more.*New activity/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Support.*New activity/ }));
+    expect(navigate).toHaveBeenCalledWith("/support");
+  });
+});
+
+describe("the Admin button", () => {
+  it("is for admins", () => {
+    const { unmount } = renderWithProviders(<Panel />);
+    expect(screen.queryByRole("button", { name: "Admin Dashboard" })).toBeNull();
+    unmount();
+    renderWithProviders(<Panel isAdmin />);
+    fireEvent.click(screen.getByRole("button", { name: "Admin Dashboard" }));
+    expect(navigate).toHaveBeenCalledWith("/admin");
   });
 });
 
@@ -307,6 +344,16 @@ describe("AccountMenuBody — the destination tiles", () => {
     unmount();
     renderWithProviders(<Panel close={vi.fn()} tiles={false} />);
     expect(screen.queryByTestId("account-nav-dashboard")).toBeNull();
-    expect(screen.getByTestId("dropdown-insights")).toBeInTheDocument();
+    // What the bar doesn't have stays.
+    for (const [name, to] of [
+      ["Create", "/create"],
+      ["Observer", "/front-page"],
+      ["Saved", "/saved"],
+      ["Tags", "/tags/mine"],
+      ["Insights", "/insights"],
+    ]) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(navigate).toHaveBeenLastCalledWith(to);
+    }
   });
 });
