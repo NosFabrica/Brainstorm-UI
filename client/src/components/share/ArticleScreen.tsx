@@ -53,6 +53,7 @@ import { AnswerMenuItems } from "@/components/share/answer/AnswerMenuItems";
 import { answerWays } from "@/lib/answerWays";
 import { TechnicalStrip } from "@/components/share/TechnicalStrip";
 import { EditArticle } from "@/components/write/EditArticle";
+import { isMarkdown } from "@/lib/articles/looksMarkdown";
 import { writtenHere } from "@/lib/articles/template";
 import { ShareButton } from "@/components/share/ShareButton";
 import { MoreFromAuthor } from "@/components/share/MoreFromAuthor";
@@ -376,18 +377,6 @@ export const ArticleBody = memo(function ArticleBody({
     />
   );
 });
-
-/** Written in markdown, not plain text: enough of its syntax to count. */
-export function isMarkdown(text: string): boolean {
-  const lines = text.split("\n");
-  let n = lines.filter(
-    (l) => /^\s{0,3}(?:#{1,6} |[-*+] |\d+\. |> |```|\|.*\|)/.test(l) || /^\s*(?:={3,}|-{3,})\s*$/.test(l),
-  ).length;
-  n += (text.match(/\[[^\]\n]+\]\([^)\s]+\)|\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`/g) ?? []).length;
-  // Markdown's quieter marks: "\" line breaks, \_ escapes, <https://…> links.
-  n += (text.match(/\\\n|\\[_*`#[\]()!]|<https?:\/\/[^>\s]+>/g) ?? []).length;
-  return n >= 2;
-}
 
 export type AddressPointer = { kind: number; pubkey: string; identifier: string; relays?: string[] };
 

@@ -168,6 +168,7 @@ import { answerWays } from "@/lib/answerWays";
 import { openAnswer } from "@/lib/answerBox";
 import { firstWords, useAnswerDrafts, type AnswerDraft } from "@/lib/answerDrafts";
 import { usePostDrafts } from "@/lib/postDrafts";
+import { toCreate } from "./posts/chatDrafts";
 import { FEATURES } from "@/config/featureFlags";
 import { CHECK_ACCOUNT } from "@/lib/assistant/health/health";
 import { INSTRUCTIONS, slashMenu } from "@/lib/assistant/instructions/registry";
@@ -744,6 +745,7 @@ function Conversation({
   const [tray, setTray] = useState(false);
   useEffect(() => {
     if (!say) return;
+    if (say.draft) return openDraft(say.draft.chat, say.draft.key);
     if (say.about) {
       // Asked about, and not attached: what was being typed stays as it is.
       setAskedAbout(say.about);
@@ -766,6 +768,7 @@ function Conversation({
     setBrowsing(false);
     cursorToBox.current = true;
     saying.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each time it is opened with something to say
   }, [say]);
   // Opened beside a page's work, the cursor is in the message box; not on a phone, whose keyboard would cover it all.
   const besideNow = !!beside && !!slot;
@@ -2219,6 +2222,12 @@ function Conversation({
     setTray(false);
     navigate(`/create/${encodeURIComponent(id)}`);
   };
+  /** A post drafted here, taken there to go on with. */
+  const moveToCreate = (key: string) => {
+    const id = toCreate(me, chatId, key);
+    if (id) openCreated(id);
+    else setError("This browser is out of room to keep it on the Create page. It's still here.");
+  };
   /** The draft left last, for the opening screen: under its post, in a conversation, or an article. */
   const leftDraft = ((): LeftDraft | null => {
     const [answer] = answers;
@@ -2555,6 +2564,8 @@ function Conversation({
                 thread={threads[entry.key]}
                 deleted={deleted.includes(entry.key)}
                 publishing={publishing}
+                created={entry.created}
+                onCreate={FEATURES.articles ? () => moveToCreate(entry.key) : undefined}
                 onPublish={() => {
                   const post = posts.find((p) => p.key === entry.key);
                   if (post) void publishPost(post);

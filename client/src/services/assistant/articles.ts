@@ -5,7 +5,7 @@
 import { hasWords, newArticle, type ArticleDraft } from "@/lib/articles/article";
 import { articleDraft, articleDrafts, keepArticle, newArticleId } from "@/lib/articles/drafts";
 import type { ArticleBench } from "@/lib/assistant/articles/articles";
-import { syncSoon } from "@/services/articleSync";
+import { syncSoon } from "@/services/draftSync";
 
 /** Kept, and on its way to the writer's other devices, whether or not the writing page is open. */
 function keep(me: string, draft: ArticleDraft): boolean {

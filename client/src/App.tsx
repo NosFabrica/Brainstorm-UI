@@ -262,6 +262,9 @@ function Router() {
             )}
             {FEATURES.articles && <Route path="/create">{() => <RequireAuth component={CreatePage} />}</Route>}
             {FEATURES.articles && <Route path="/create/drafts">{() => <RequireAuth component={CreatePage} />}</Route>}
+            {FEATURES.articles && (
+              <Route path="/create/published">{() => <RequireAuth component={CreatePage} />}</Route>
+            )}
             {FEATURES.articles && <Route path="/create/:id">{() => <RequireAuth component={CreatePage} />}</Route>}
             {FEATURES.articles && <Route path="/write" component={WriteRedirect} />}
             {FEATURES.articles && <Route path="/write/:id" component={WriteRedirect} />}

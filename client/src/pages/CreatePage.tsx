@@ -1,29 +1,32 @@
 /**
  * Creating things to publish (/create): one page that opens on an empty post, and turns into an
  * article, its words kept, when asked to. Anything begun has a page of its own (/create/<id>), and all
- * of it is listed at /create/drafts. What is written stays with its writer until they press Publish.
+ * of it, wherever it was begun, is listed at /create/drafts, beside what was published
+ * (/create/published). What is written stays with its writer until they press Publish.
  */
 import { useCallback, useState } from "react";
-import { FileText, MessageSquare, PenLine, Plus, Trash2 } from "lucide-react";
+import { PenLine, Plus } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { logout } from "@/accounts/login-flow";
 import { AppHeader } from "@/components/AppHeader";
-import { BusyConfirmDialog } from "@/components/BusyConfirmDialog";
+import { TabRow } from "@/components/settings/TabRow";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { useAllDrafts } from "@/components/write/allDrafts";
+import { DraftRows } from "@/components/write/DraftRows";
+import { PublishedRows } from "@/components/write/PublishedRows";
 import { SyncBar } from "@/components/write/SyncMark";
 import { WriteArticle } from "@/components/write/WriteArticle";
 import { WritePost } from "@/components/write/WritePost";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
-import { newArticle, wordCount } from "@/lib/articles/article";
+import { newArticle } from "@/lib/articles/article";
 import { dropArticle, newArticleId, syncRow, useArticleDrafts } from "@/lib/articles/drafts";
 import { pageWidth } from "@/lib/pageWidth";
 import { dropPostDraft, usePostDrafts, type PostDraft } from "@/lib/postDrafts";
 import { textsOf } from "@/lib/postTemplate";
 import { articleAsText, isOnlyWords, postAsStory, type Piece, type PieceKind } from "@/lib/turnInto";
 import { cn } from "@/lib/utils";
-import { useArticleSync } from "@/services/articleSync";
+import { useDraftSync } from "@/services/draftSync";
 
 /** What is open to be written, and where it was opened. */
 interface Open {
@@ -35,6 +38,12 @@ interface Open {
   from?: Piece;
   note?: string;
 }
+
+/** The addresses that list what there is, rather than open one of them. */
+const TABS = [
+  { key: "drafts", label: "Drafts" },
+  { key: "published", label: "Published" },
+] as const;
 
 const newPost = (text = ""): PostDraft => ({ id: newArticleId(), text, people: [], at: Date.now() });
 const begin = (kind: PieceKind): Piece =>
@@ -54,7 +63,8 @@ export default function CreatePage() {
   const me = user?.pubkey;
   const posts = usePostDrafts(me);
   const articles = useArticleDrafts(me);
-  const sync = useArticleSync(me);
+  const drafts = useAllDrafts(me);
+  const sync = useDraftSync(me);
   const at = decodeURIComponent(path.split("/")[2] ?? "");
   const [open, setOpen] = useState<Open | null>(null);
 
@@ -67,18 +77,15 @@ export default function CreatePage() {
   }, [open, me]);
 
   if (!user || !me) return null;
-  const drafts: Piece[] = [
-    ...posts.map((draft) => ({ kind: "post" as const, draft })),
-    ...articles.filter((d) => !d.untouched).map((draft) => ({ kind: "article" as const, draft })),
-  ].sort((a, b) => b.draft.at - a.draft.at);
+  const listed = at === "drafts" || at === "published";
 
-  const isOpen = open && open.me === me && at !== "drafts" && (open.at === at || open.piece.draft.id === at);
+  const isOpen = open && open.me === me && !listed && (open.at === at || open.piece.draft.id === at);
   if (!isOpen && (!at || at === "article")) {
     setOpen({ me, at, piece: begin(at ? "article" : "post") });
     return null;
   }
   // Left for the list, the next one opened from there is a new one.
-  if (open && at === "drafts") {
+  if (open && listed) {
     setOpen(null);
     return null;
   }
@@ -112,6 +119,7 @@ export default function CreatePage() {
         key={key}
         me={user}
         start={piece.draft}
+        sync={sync}
         kinds={kinds}
         onPick={(draft) => pick({ kind: "post", draft })}
         onKept={(id) => {
@@ -133,123 +141,58 @@ export default function CreatePage() {
     );
   }
 
+  const published = at === "published";
   // On a device that never met the others' drafts, they may be on their way.
   const looking = sync.state === "syncing" && !drafts.length && !syncRow(me).met;
   return (
     <div className="flex min-h-page flex-col bg-white dark:bg-slate-950">
       <AppHeader user={user} onLogout={() => logout()} />
-      <main className={cn(pageWidth("standard"), "flex-1 py-6 sm:py-8")}>
-        <div className="mb-5 flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Your drafts</h1>
+      <main className={cn(pageWidth("standard"), "flex-1 pb-28 pt-6 sm:pt-8 lg:pb-8")}>
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+            {published ? "Published" : "Your drafts"}
+          </h1>
           <Button asChild>
             <Link href="/create">
               <Plus className="mr-1.5 h-4 w-4" aria-hidden /> Create
             </Link>
           </Button>
         </div>
-        {at !== "drafts" && !looking && (
+        <div className="mb-5">
+          <TabRow
+            tabs={TABS}
+            active={published ? "published" : "drafts"}
+            onPick={(tab) => navigate(`/create/${tab}`)}
+            label="What you've written"
+            tabTestId="create-tab-"
+          />
+        </div>
+        {!listed && !looking && (
           <p role="status" className="mb-4 text-sm text-slate-600 dark:text-slate-300">
             That draft isn't in this browser.
           </p>
         )}
-        {(!drafts.length || drafts.some((d) => d.kind === "article")) && <SyncBar me={me} sync={sync} />}
-        {looking ? (
-          <p role="status" className="py-10 text-center text-sm text-slate-600 dark:text-slate-300">
-            Looking for your drafts on your other devices…
-          </p>
-        ) : drafts.length ? (
-          <DraftList me={me} drafts={drafts} />
+        {published ? (
+          <PublishedRows me={me} />
         ) : (
-          <EmptyState
-            icon={PenLine}
-            title="Nothing begun"
-            description="What you write is kept here until you publish it."
-          />
+          <>
+            {(!drafts.length || drafts.some((d) => d.from === "create")) && <SyncBar me={me} sync={sync} />}
+            {looking ? (
+              <p role="status" className="py-10 text-center text-sm text-slate-600 dark:text-slate-300">
+                Looking for your drafts on your other devices…
+              </p>
+            ) : drafts.length ? (
+              <DraftRows me={me} drafts={drafts} />
+            ) : (
+              <EmptyState
+                icon={PenLine}
+                title="Nothing begun"
+                description="What you write is kept here until you publish it."
+              />
+            )}
+          </>
         )}
       </main>
     </div>
-  );
-}
-
-const nameOf = ({ kind, draft }: Piece): string =>
-  kind === "article"
-    ? draft.title.trim() || "Untitled"
-    : (textsOf(draft)
-        .find((text) => text.trim())
-        ?.trim()
-        .split("\n")[0] ?? "Untitled");
-
-function whatIs({ kind, draft }: Piece): string {
-  if (kind === "post") return draft.then?.length ? `Thread of ${draft.then.length + 1}` : "Post";
-  const what = draft.copy ? "From your other device" : draft.published ? "Changes to a published article" : "Article";
-  return `${what} · ${wordCount(draft.body)} words`;
-}
-
-function DraftList({ me, drafts }: { me: string; drafts: Piece[] }) {
-  const [going, setGoing] = useState<Piece | null>(null);
-  const lost = (piece: Piece): string => {
-    if (piece.kind === "post" && piece.draft.sent?.out.length)
-      return "What is published stays published. The rest can't be brought back.";
-    if (piece.kind === "article" && piece.draft.published)
-      return "Your changes go. The published article stays as it is.";
-    if (piece.kind === "article" && syncRow(me).drafts[piece.draft.id])
-      return "It goes from all your devices, and can't be brought back.";
-    return "It is only in this browser, so it can't be brought back.";
-  };
-  return (
-    <>
-      <ul className="space-y-3">
-        {drafts.map((piece) => {
-          const Icon = piece.kind === "post" ? MessageSquare : FileText;
-          return (
-            <li key={piece.draft.id}>
-              <Card className="flex items-center gap-2 p-2 pl-4">
-                <Link
-                  href={`/create/${encodeURIComponent(piece.draft.id)}`}
-                  className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/50"
-                >
-                  <Icon className="h-5 w-5 shrink-0 text-slate-400" aria-hidden />
-                  <span className="min-w-0">
-                    <span className="block truncate font-semibold text-slate-900 dark:text-slate-100">
-                      {nameOf(piece)}
-                    </span>
-                    <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-                      {whatIs(piece)} ·{" "}
-                      {new Date(piece.draft.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-                    </span>
-                  </span>
-                </Link>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Discard ${nameOf(piece)}`}
-                  onClick={() => setGoing(piece)}
-                >
-                  <Trash2 className="h-4 w-4" aria-hidden />
-                </Button>
-              </Card>
-            </li>
-          );
-        })}
-      </ul>
-      {drafts.some((d) => d.kind === "post") && (
-        <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">
-          {drafts.some((d) => d.kind === "article") && "Only articles go to your other devices. "}
-          Posts stay in this browser until you publish them.
-        </p>
-      )}
-      <BusyConfirmDialog
-        open={!!going}
-        onOpenChange={(is) => !is && setGoing(null)}
-        title={`Discard "${going ? nameOf(going) : ""}"?`}
-        description={going ? lost(going) : ""}
-        confirmLabel="Discard"
-        destructive
-        onConfirm={async () => {
-          if (going) (going.kind === "post" ? dropPostDraft : dropArticle)(me, going.draft.id);
-          setGoing(null);
-        }}
-      />
-    </>
   );
 }

@@ -1,14 +1,11 @@
 /**
- * Whether what is being written is on the writer's other devices (services/articleSync), and what to do
+ * Whether what is being written is on the writer's other devices (services/draftSync), and what to do
  * where it isn't: a mark beside "Saved" on the writing page, and the same words over the list of drafts.
  */
 import { CloudOff, CloudUpload, MonitorSmartphone, RefreshCw, TriangleAlert, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import type { ArticleDraft } from "@/lib/articles/article";
-import { syncRow } from "@/lib/articles/drafts";
-import { wordsOf } from "@/lib/articles/sync";
-import { asksOutside, syncArticles, type ArticleSync } from "@/services/articleSync";
+import { asksOutside, syncDrafts, type DraftSync } from "@/services/draftSync";
 
 type Shown = "off" | "unable" | "syncing" | "synced" | "behind" | "waiting" | "long";
 
@@ -61,7 +58,7 @@ function SyncNote({ me, shown }: { me: string; shown: Shown }) {
       <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{TITLES[shown]}</p>
       <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{wordsFor(shown)}</p>
       {press && (
-        <Button size="sm" className="mt-3" onClick={() => void syncArticles(me, { asked: true })}>
+        <Button size="sm" className="mt-3" onClick={() => void syncDrafts(me, { asked: true })}>
           {press}
         </Button>
       )}
@@ -69,10 +66,20 @@ function SyncNote({ me, shown }: { me: string; shown: Shown }) {
   );
 }
 
-/** For the article on screen, as it was last kept. */
-export function SyncMark({ me, draft, sync }: { me: string; draft: ArticleDraft; sync: ArticleSync }) {
-  const there = syncRow(me).drafts[draft.id]?.words === wordsOf(draft);
-  const shown: Shown = sync.long.includes(draft.id)
+/** For the draft on screen, as it was last kept. */
+export function SyncMark({
+  me,
+  id,
+  there,
+  sync,
+}: {
+  me: string;
+  id: string;
+  /** The shared copy says what it does. */
+  there: boolean;
+  sync: DraftSync;
+}) {
+  const shown: Shown = sync.long.includes(id)
     ? "long"
     : sync.state !== "synced"
       ? sync.state
@@ -101,7 +108,7 @@ export function SyncMark({ me, draft, sync }: { me: string; draft: ArticleDraft;
 }
 
 /** Over the list of drafts, where there is something to do about it. */
-export function SyncBar({ me, sync }: { me: string; sync: ArticleSync }) {
+export function SyncBar({ me, sync }: { me: string; sync: DraftSync }) {
   if (sync.state !== "off" && sync.state !== "waiting") return null;
   return (
     <div className="mb-4 rounded-xl border border-border bg-muted/40 p-4" data-testid="drafts-sync">

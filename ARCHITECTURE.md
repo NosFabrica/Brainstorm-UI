@@ -325,16 +325,20 @@ screen size. `scripts/pwa-assets.mjs` draws all the raster art from `favicon.svg
   published. It opens on an empty post (`components/write/WritePost`), which can go on into a thread and is
   published in one press; asked to, it turns into an article with its words kept (`lib/turnInto`). What the
   other kind can't hold (a title, formatting, photos, the people named) is never let go of: the first stays
-  among the drafts, listed at `/create/drafts`. Posts begun here are kept in the browser only
-  (`lib/postDrafts`). `/write`, where articles were written before, redirects.
+  among the drafts, listed at `/create/drafts`. That list is every draft the person has: the posts
+  (`lib/postDrafts`) and articles begun here, the answers begun under posts, and what waits in the chat.
+  The chat hands those over (`useAssistant().watchDrafts`), since a page can't read its store; a post
+  drafted there moves here with "Open in Create". Beside it, `/create/published` lists their own posts and
+  articles from the EventStore. `/write`, where articles were written before, redirects.
 - **Articles** (on the same page): long-form content (kind 30023)
   written in place, set as the reader sets it. The editor is ProseMirror and loads with the page
   (`components/write`); what it holds, keeps and publishes is Markdown (`lib/articles`), and what it
   can't write (a table, HTML) it gives back letter for letter. Drafts are kept in the browser, per
-  account, and outlast signing out. Each also goes to the writer's own relays, encrypted to their key
-  (kind 31234, NIP-37; `services/articleSync`), for their other devices: by itself with a key held
+  account, and outlast signing out. Each, and each post begun here, also goes to the writer's own relays, encrypted to their key
+  (kind 31234, NIP-37; `services/draftSync`), for their other devices: by itself with a key held
   here, and with an outside signer only once they press for it. Written further on two devices, both
-  versions are kept (`lib/articles/sync`). A suggested change is kept beside the draft and drawn over the
+  versions are kept (`lib/draftMeet`). A thread that stopped partway stays on the device publishing it, so
+  it can't go out twice. A suggested change is kept beside the draft and drawn over the
   story: it becomes the words only when the writer keeps it. The chat plans and drafts one
   (`lib/assistant/articles`) and sits beside it on its page (`useAssistantPage` `beside`); the two
   meet only in the kept draft, so what is typed meanwhile is never written over.

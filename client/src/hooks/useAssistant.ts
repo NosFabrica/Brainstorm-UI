@@ -21,6 +21,31 @@ export interface AssistantOpening {
   text: string;
   on?: AttachedPost;
   about?: OnScreen;
+  draft?: DraftInChat;
+}
+
+/** A draft that waits in one of its conversations. */
+export interface DraftInChat {
+  chat: string;
+  key: string;
+}
+
+/** One as it is listed beside the person's other drafts. */
+export interface ChatDraft extends DraftInChat {
+  /** When its conversation was last written, in milliseconds. */
+  at: number;
+  /** The first words of it. */
+  words: string;
+  is: "post" | "reply" | "comment" | "quote" | "event" | "poll" | "item";
+  /** How many posts go after the first, in a thread. */
+  then?: number;
+  /** Who it is said to, or shares. */
+  author?: string;
+  /** Some of it is out: a thread that stopped partway. */
+  out?: boolean;
+  discard: () => void;
+  /** Moves it to the Create page, where that can hold it, and says its id there. Null where it stays. */
+  toCreate?: () => string | null;
 }
 
 export interface Assistant {
@@ -28,14 +53,17 @@ export interface Assistant {
    * Opens it. With `say`, that is put in the message box for the person to send or change: where
    * something wasn't found, what to add is already written. With a post to answer or quote, that
    * is attached to it, with the words written for it so far, where there are any. With something
-   * to ask `about`, that is what it takes to be looked at, in place of the page.
+   * to ask `about`, that is what it takes to be looked at, in place of the page. With a `draft`,
+   * at its card, in the conversation it waits in.
    */
-  open: (say?: string | { on: AttachedPost; text?: string } | { about: OnScreen }) => void;
+  open: (say?: string | { on: AttachedPost; text?: string } | { about: OnScreen } | { draft: DraftInChat }) => void;
   /**
    * Asks the person's AI model for help with the words of an answer (lib/assistant/help), or for
    * words saying what a photo shows, without opening anything. Rejects where it fails, or is stopped.
    */
   help: (ask: HelpAsk | PhotoAsk, signal: AbortSignal) => Promise<HelpAnswer>;
+  /** Tells what waits to be published in its conversations, now and as that changes. Returns how to stop. */
+  watchDrafts: (hear: (drafts: ChatDraft[]) => void) => () => void;
   /** The list whose page is on screen, said by that page for as long as it is. */
   setPageList: (header: HeaderEvent | null) => void;
   /** What the page on screen shows, said by that page for as long as it does (`useOnScreen`). */

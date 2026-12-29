@@ -24,14 +24,16 @@ const theirs = (kind: number, content: string, tags: string[][] = []): NostrEven
   tags,
   sig: "s",
 });
-const does = { publish: vi.fn(), discard: vi.fn(), remove: vi.fn(), open: vi.fn() };
+const does = { publish: vi.fn(), discard: vi.fn(), remove: vi.fn(), open: vi.fn(), create: vi.fn() };
 
 function Card({
   post,
   published,
   thread,
   deleted,
+  created,
 }: {
+  created?: string;
   post?: HeldPost;
   published?: NostrEvent;
   thread?: NostrEvent[];
@@ -46,6 +48,8 @@ function Card({
       thread={thread}
       deleted={!!deleted}
       publishing={null}
+      created={created}
+      onCreate={does.create}
       onPublish={() => does.publish(now)}
       onDiscard={does.discard}
       onChange={(change) => setNow((was) => was && { ...was, ...change })}
@@ -60,6 +64,23 @@ const show = (props: Parameters<typeof Card>[0]) => {
 };
 
 beforeEach(() => vi.clearAllMocks());
+
+describe("a drafted post on the Create page", () => {
+  it("is taken there with a press, where it is a post of its own", async () => {
+    const user = show({ post: { key: "p", text: "gm" } });
+    await user.click(screen.getByRole("button", { name: "Open in Create" }));
+    expect(does.create).toHaveBeenCalled();
+    cleanup();
+    show({ post: { key: "p", text: "gm", answers: { event: theirs(1, "hi"), author: "Ana" } } });
+    expect(screen.queryByRole("button", { name: "Open in Create" })).toBeNull();
+  });
+
+  it("says where it went, and leads there", () => {
+    show({ created: "one" });
+    expect(screen.getByTestId("assistant-post-moved")).toHaveTextContent("Moved to Create");
+    expect(screen.getByRole("link", { name: /Go on with it/ })).toHaveAttribute("href", "/create/one");
+  });
+});
 
 describe("a drafted post's card", () => {
   it("says it's a post, not published yet, and that it is public", () => {

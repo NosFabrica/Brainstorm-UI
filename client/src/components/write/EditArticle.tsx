@@ -5,8 +5,8 @@ import type { NostrEvent } from "nostr-tools";
 import { FEATURES } from "@/config/featureFlags";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { toast } from "@/hooks/use-toast";
-import { articleDrafts, dropArticle, keepArticle, newArticleId } from "@/lib/articles/drafts";
-import { ARTICLE_KIND, draftOf } from "@/lib/articles/template";
+import { beginEditing } from "@/lib/articles/beginEditing";
+import { ARTICLE_KIND } from "@/lib/articles/template";
 
 export function EditArticle({
   event,
@@ -20,15 +20,9 @@ export function EditArticle({
   const [, navigate] = useLocation();
   if (!FEATURES.articles || event.kind !== ARTICLE_KIND || event.pubkey !== me) return null;
   const edit = () => {
-    const fresh = draftOf(event, newArticleId(), { plain });
-    // Opened before and left as it was is not begun: the article may have changed since.
-    articleDrafts(me)
-      .filter((d) => d.untouched)
-      .forEach((d) => dropArticle(me, d.id));
-    const begun = articleDrafts(me).find((d) => d.published?.d === fresh.published?.d);
-    if (!begun && !keepArticle(me, { ...fresh, untouched: true }))
-      return void toast({ title: "This browser is out of room to keep your changes.", variant: "destructive" });
-    navigate(`/create/${(begun ?? fresh).id}`);
+    const id = beginEditing(me, event, plain);
+    if (id) navigate(`/create/${id}`);
+    else toast({ title: "This browser is out of room to keep your changes.", variant: "destructive" });
   };
   return (
     <button
