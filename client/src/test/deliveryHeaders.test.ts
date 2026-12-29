@@ -149,6 +149,38 @@ describe("nginx /openlibrary/search.json", () => {
   });
 });
 
+describe("nginx /wikidata/", () => {
+  const body = () => locationBody("^~ /wikidata/");
+
+  it("proxies four questions to Wikidata, and nothing else", () => {
+    expect(body()).toContain('if ($uri !~ "^/wikidata/(?:search|things|names|picture)$") { return 404; }');
+    expect(body()).toContain("set $wikidata_upstream www.wikidata.org;");
+    expect(body().indexOf("set $wikidata_upstream")).toBeLessThan(body().indexOf("rewrite "));
+    expect(body()).toContain("limit_except GET { deny all; }");
+    expect(body()).toContain('proxy_set_header Cookie "";');
+  });
+
+  it("fixes what is asked: a caller gives words, ids or a file's name, and no other part of the question", () => {
+    const asked = [...body().matchAll(/rewrite \^\/wikidata\/(\w+)\$ \/w\/api\.php\?(\S+)\? break;/g)];
+    expect(asked.map(([, which]) => which)).toEqual(["search", "things", "names", "picture"]);
+    for (const [, , query] of asked) {
+      expect(query).toContain("format=json&formatversion=2");
+      expect(query.match(/\$\w+/g)).toHaveLength(1);
+    }
+    expect(body()).toContain('proxy_cache_key "wikidata$uri$is_args$args";');
+    expect(body()).not.toContain("$request_uri");
+  });
+
+  it("is held under Wikimedia's 200 requests a minute for a caller that says who it is, and keeps an answer for a day", () => {
+    const [, aSecond] = /limit_req_zone \$server_name zone=wikidata:\S+ rate=(\d+)r\/s;/.exec(nginxConf)!;
+    expect(Number(aSecond) * 60).toBeLessThan(200);
+    // Saying who it is takes a page or an address in the name; without one the limit is 10.
+    expect(body()).toMatch(/User-Agent "BrainstormBot\/1\.0 \(\+https:\S+\)"/);
+    expect(body()).toMatch(/limit_req zone=wikidata burst=\d+;/);
+    expect(body()).toMatch(/proxy_cache_valid 200 1d;/);
+  });
+});
+
 describe("nginx /applepodcasts/", () => {
   const body = () => locationBody("^~ /applepodcasts/");
 

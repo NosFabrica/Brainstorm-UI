@@ -425,8 +425,9 @@ Real-device checks before shipping a change here: `docs/agents/pwa-checklist.md`
   held to one request a second, which is that service's limit for an application.
   `/openlibrary/search.json` is Open Library's search, for the assistant's Books, held
   the same way. `/applepodcasts/search` and `/applepodcasts/lookup` are Apple's podcast
-  directory, for the assistant's Podcasts, held to about 20 requests a minute. The APK
-  has no such proxy.
+  directory, for the assistant's Podcasts, held to about 20 requests a minute.
+  `/wikidata/*` is four questions of Wikidata, for the assistant's News Outlets, held under
+  Wikimedia's 200 requests a minute. The APK has no such proxy.
 
 ## Accounts at rest
 

@@ -2198,7 +2198,8 @@ function Conversation({
       className={`${quiet} ${className}`}
       data-testid="assistant-chats"
     >
-      <History className="h-3.5 w-3.5" /> Chats
+      <History className="h-3.5 w-3.5" aria-hidden />
+      <span className="narrow:sr-only">Chats</span>
     </button>
   );
   /** The drafts that wait, in every conversation: there while there are any. */
@@ -2215,7 +2216,8 @@ function Conversation({
       className={quiet}
       data-testid="assistant-drafts-open"
     >
-      <FilePen className="h-3.5 w-3.5" aria-hidden /> Drafts {unpublished}
+      <FilePen className="h-3.5 w-3.5" aria-hidden />
+      <span className="narrow:hidden">Drafts</span> {unpublished}
     </button>
   );
   const openDraft = (chat: string, key: string) => {
@@ -4059,8 +4061,9 @@ function DraftCard({
           </div>
         </>
       )}
-      {/* One row at the drawer's width: the list is named at the top of the card, and to a screen reader here. */}
-      <div className="flex items-center gap-2">
+      {/* One row at the drawer's width: the list is named at the top of the card, and to a screen reader here.
+          On the narrowest phones the last of it takes a line of its own, inside the card. */}
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
           onClick={onPublish}

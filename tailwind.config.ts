@@ -21,6 +21,8 @@ export default {
       // so tablets and desktops are untouched.
       screens: {
         short: { raw: "(max-height: 560px)" },
+        // The narrowest phones, where a row that fits 360px across does not.
+        narrow: { raw: "(max-width: 359px)" },
       },
       // A full-height page: the visible viewport, less the bottom chrome the body is
       // already padded by (lib/bottomChrome). 100vh on iOS is the toolbar-hidden

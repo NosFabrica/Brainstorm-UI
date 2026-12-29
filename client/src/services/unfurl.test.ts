@@ -16,7 +16,7 @@ vi.mock("@/lib/runtimeEnv", () => runtimeEnv);
 const fetchMock = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>();
 vi.stubGlobal("fetch", (input: string, init?: RequestInit) => fetchMock(input, init));
 
-import { fetchUnfurl, __resetUnfurl } from "./unfurl";
+import { fetchUnfurl, whatAnswers, __resetUnfurl } from "./unfurl";
 
 const ok = (body: unknown) =>
   Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
@@ -131,5 +131,19 @@ describe("fetchUnfurl", () => {
     await Promise.all(Array.from({ length: 20 }, (_, i) => fetchUnfurl(`https://x.test/${i}`)));
     expect(peak).toBeLessThanOrEqual(4);
     expect(fetchMock).toHaveBeenCalledTimes(20);
+  });
+});
+
+describe("whatAnswers", () => {
+  it("tells a web page from something else, and from nothing", async () => {
+    fetchMock.mockReturnValueOnce(ok({ data: { title: "Trams" } }));
+    expect(await whatAnswers("https://tram.example")).toBe("page");
+    expect(fetchMock.mock.calls[0][0]).toBe("/link-preview?url=https%3A%2F%2Ftram.example");
+    fetchMock.mockReturnValueOnce(status(415));
+    expect(await whatAnswers("https://tram.example/rss")).toBe("other");
+    fetchMock.mockReturnValueOnce(status(502));
+    expect(await whatAnswers("https://tram.example/gone")).toBeNull();
+    fetchMock.mockRejectedValueOnce(new Error("offline"));
+    expect(await whatAnswers("https://tram.example/rss")).toBeNull();
   });
 });

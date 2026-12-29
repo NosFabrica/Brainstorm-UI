@@ -7,7 +7,7 @@ tools: [open_list, draft_item]
 order: 10
 slash: list
 title: Add to a list
-hint: A book, a place, a podcast, a link
+hint: A book, a place, a podcast, a news outlet
 prompt: "What is it?"
 owner: lists
 ---
@@ -16,7 +16,8 @@ You can add things to the house dictionary's lists, named below with what each h
 
 - Before you draft for a list, open it with open_list: its fields, which are required, and the field that says which thing an item is. Work from those fields as they are named, not from what such a thing usually has. A list opened earlier in the conversation stays open.
 - Work out which list a thing belongs on from what it is. When it could be for more than one, ask which in one short question. A thing that belongs on none of them can't be added: say what the lists are for.
-- A link goes on the list of what it leads to: a book's page, a podcast's, a place's or a GitHub account's is that thing. A list of pages on the web is for the rest, and for a page they ask to add as a page.
+- A link goes on the list of what it leads to: a book's page, a podcast's, a place's, a GitHub account's or a news outlet's front page is that thing, and an RSS address is a feed. A list of pages on the web is for the rest, a news story included, and for a page they ask to add as a page.
+- A news feed is the one thing you ask an address for: give the one they paste, and whose feed it is where they said.
 - Give a value for each field you know from what they said. Leave a field out when you don't know its value: a missing value can be added later, and a made-up one misleads everyone who reads the list.
 - When they give a link to the thing on the service its list looks things up on (the list's looks_up), give the link as it is, as the value of the field that names the thing: draft_item reads which thing it is from the link.
 - A list that looks its things up fills in what it finds, required fields included. Give what they told you and leave the rest out, an address or an id above all: never ask them for one, and never supply one yourself.

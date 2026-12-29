@@ -52,12 +52,14 @@ async function gate<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+function preview(url: string): Promise<Response> {
+  const base = env.VITE_PUBLIC_ORIGIN.replace(/\/+$/, "");
+  return fetch(`${base}/link-preview?url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+}
+
 async function ask(url: string): Promise<Unfurled | null> {
   try {
-    const base = env.VITE_PUBLIC_ORIGIN.replace(/\/+$/, "");
-    const res = await fetch(`${base}/link-preview?url=${encodeURIComponent(url)}`, {
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    const res = await preview(url);
     if (!res.ok) return null;
     const json = (await res.json()) as { data?: Record<string, unknown> } & Record<string, unknown>;
     // The service always wraps; tolerate a bare body so a proxy that unwraps
@@ -83,6 +85,15 @@ export function fetchUnfurl(url: string): Promise<Unfurled | null> {
     cache.set(url, p);
   }
   return p;
+}
+
+/**
+ * What answers at an address: a web page, something else (a feed, a file), or null: nothing did, or
+ * it couldn't be asked. The service reads pages alone, and says so (415) of anything else it is given.
+ */
+export async function whatAnswers(url: string): Promise<"page" | "other" | null> {
+  const status = await gate(() => preview(url).then((res) => res.status)).catch(() => null);
+  return status === 200 ? "page" : status === 415 ? "other" : null;
 }
 
 /** Test seam. */
