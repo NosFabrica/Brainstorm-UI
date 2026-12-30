@@ -2,7 +2,7 @@
  * The parts of an event or a poll being made (lib/making), for its card in the chat and its page at
  * /create: every field it has, and how it will look.
  */
-import { useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { CalendarDays, MapPin, Plus, X } from "lucide-react";
 import { EventDateTile } from "@/components/share/EventDateTile";
 import { Input } from "@/components/ui/input";
@@ -164,10 +164,18 @@ function PollFields({ plan, onChange }: { plan: PollPlan; onChange: Change }) {
     onChange({ makes: next });
   };
   const { options, closes } = plan;
+  const answers = useRef<HTMLDivElement>(null);
+  const added = useRef(false);
+  // An answer just asked for is the next thing typed.
+  useEffect(() => {
+    if (!added.current) return;
+    added.current = false;
+    answers.current?.querySelectorAll("input")[options.length - 1]?.focus();
+  }, [options.length]);
   const inAWeek = () => ({ date: dayAt(Date.now() / 1000 + WEEK, myZone()), time: "20:00", zone: myZone() });
   return (
     <>
-      <div className="space-y-2">
+      <div ref={answers} className="space-y-2">
         {options.map((answer, i) => (
           <div key={i} className="flex items-center gap-1">
             <Input
@@ -192,7 +200,10 @@ function PollFields({ plan, onChange }: { plan: PollPlan; onChange: Change }) {
         {options.length < ANSWERS_MOST && (
           <button
             type="button"
-            onClick={() => put({ options: [...options, ""] })}
+            onClick={() => {
+              added.current = true;
+              put({ options: [...options, ""] });
+            }}
             className="flex min-h-9 items-center gap-1 text-sm font-medium text-brand-link hover:underline"
           >
             <Plus className="h-4 w-4" aria-hidden /> Add an answer
