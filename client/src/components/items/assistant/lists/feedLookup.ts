@@ -8,6 +8,7 @@
  * the draft says what wasn't checked. Its address is only ever one they gave.
  */
 import { outletAddress } from "@/components/items/assistant/lists/outletLookup";
+import type { Beside } from "@/components/items/assistant/lists/readyLists";
 import { FEED_FIELDS as FIELDS } from "@/components/items/newsFeed";
 import { OUTLET_FIELDS } from "@/components/items/outlet";
 import { conceptOfView } from "@/config/dictionary";
@@ -36,6 +37,23 @@ function sitesOf(feed: string): string[] {
   return parts.slice(0, -1).map((_, i) => parts.slice(i).join("."));
 }
 
+/** Where on News Outlets an outlet of each of the feed's sites would be, the nearest site first. */
+const placesOf = (feed: string) =>
+  sitesOf(feed).map((host) => outletAddress({ [OUTLET_FIELDS.website]: `https://${host}` })!);
+
+/** What a feed's item takes from its outlet's, for each field nobody said or cleared. */
+function outletSays(said: ItemValues, theirs: (field: string) => string | null | undefined): ItemValues {
+  const taken = [
+    [FIELDS.country, theirs(OUTLET_FIELDS.country)],
+    [FIELDS.language, theirs(OUTLET_FIELDS.language)],
+    [FIELDS.website, theirs(OUTLET_FIELDS.website)],
+    [FIELDS.image, theirs(OUTLET_FIELDS.image)],
+  ] as const;
+  return Object.fromEntries(taken.flatMap(([field, value]) => (value && !(field in said) ? [[field, value]] : [])));
+}
+
+const notListed = (site: string) => ` ${site} isn't on News Outlets yet: it can be added there too.`;
+
 /** The outlet on News Outlets whose feed this is, by the feed's site or else by name. */
 async function outletOfFeed(feed: string, name: string | null): Promise<DictionaryItem | null> {
   const list = conceptOfView("outlet");
@@ -49,7 +67,7 @@ async function outletOfFeed(feed: string, name: string | null): Promise<Dictiona
     const items = await searchListItems([list], words);
     return best(items.filter((i) => plain(valueOf(i, OUTLET_FIELDS.name)) === plain(name)));
   };
-  const at = sitesOf(feed).map((host) => outletAddress({ [OUTLET_FIELDS.website]: `https://${host}` })!);
+  const at = placesOf(feed);
   // eslint-disable-next-line no-restricted-syntax -- relay probe: whose feed is it, asked before a draft the person signs
   const there = await loadItemsAt([list], at);
   // The nearest site first: a part of a site may be an outlet of its own.
@@ -69,7 +87,7 @@ export async function resolveFeed(given: ItemValues): Promise<Resolved> {
     };
   const feed = webAddress(given[from])!;
   const { [FIELDS.outlet]: whose, ...said } = Object.fromEntries(
-    Object.entries(given).filter(([name]) => name !== from),
+    Object.entries(given).filter(([name, value]) => name !== from && value.trim()),
   ) as ItemValues;
   // An outlet is said by name: its address on the list is found, never taken from what was said.
   const name =
@@ -89,7 +107,6 @@ export async function resolveFeed(given: ItemValues): Promise<Resolved> {
   const section = said[FIELDS.section]?.trim() || null;
   const own = title ?? section;
   const called = !site ? own! : !own ? site : ` ${plain(own)} `.includes(` ${plain(site)} `) ? own : `${site}: ${own}`;
-  const filled = (field: string, value: string | null) => (value && !said[field]?.trim() ? { [field]: value } : {});
   const unread =
     answers === "other"
       ? "The feed itself couldn't be opened from here, so check that it's the right one."
@@ -102,12 +119,41 @@ export async function resolveFeed(given: ItemValues): Promise<Resolved> {
       [FIELDS.feed]: feed,
       ...(outlet && { [FIELDS.outlet]: `${outlet.kind}:${outlet.pubkey}:${valueOf(outlet, "d")}` }),
       ...(site && { [FIELDS.site]: site }),
-      ...filled(FIELDS.country, theirs(OUTLET_FIELDS.country)),
-      ...filled(FIELDS.language, theirs(OUTLET_FIELDS.language)),
-      ...filled(FIELDS.website, theirs(OUTLET_FIELDS.website)),
-      ...filled(FIELDS.image, theirs(OUTLET_FIELDS.image)),
+      ...outletSays(said, theirs),
     },
-    note: site && !outlet ? `${unread} ${site} isn't on News Outlets yet: it can be added there too.` : unread,
+    note: site && !outlet ? unread + notListed(site) : unread,
+  };
+}
+
+/**
+ * A feed whose outlet is drafted or published in the same conversation: it takes what the outlet's
+ * item says, and links to it once that is published. A link to a draft would lead nowhere.
+ */
+export function takeOutlet(
+  draft: { values: ItemValues; note?: string },
+  outlets: Beside[],
+): { values: ItemValues; note?: string } {
+  const { values, note } = draft;
+  const feed = webAddress(values[FIELDS.feed]);
+  if (!feed || values[FIELDS.outlet]) return draft;
+  const name = values[FIELDS.site]?.trim() ?? "";
+  // By name first, as on the list: one site may carry several outlets' feeds.
+  const outlet =
+    outlets.find((o) => name && plain(o.values[OUTLET_FIELDS.name]) === plain(name)) ??
+    placesOf(feed)
+      .map((place) => outlets.find((o) => outletAddress(o.values) === place))
+      .find(Boolean);
+  if (!outlet) return draft;
+  return {
+    values: {
+      ...values,
+      ...outletSays(values, (field) => outlet.values[field]?.trim()),
+      ...(outlet.at && { [FIELDS.outlet]: outlet.at }),
+    },
+    note: note?.replace(
+      notListed(name),
+      outlet.at ? "" : ` ${name} isn't on News Outlets yet: publish its draft first, and this will link to it.`,
+    ),
   };
 }
 

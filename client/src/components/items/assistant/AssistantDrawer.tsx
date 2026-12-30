@@ -179,6 +179,7 @@ import { READ_NOTIFICATIONS } from "@/lib/assistant/notices/notices";
 import { READ_POST } from "@/lib/assistant/posts/posts";
 import { kindLabel } from "@/lib/kindLabel";
 import { isMade, myZone } from "@/lib/making";
+import { besideOthers, linkedFirst } from "@/components/items/assistant/lists/alongside";
 import { READY_LISTS, readyFor, type ReadyList } from "@/components/items/assistant/lists/readyLists";
 import { tierThreeFor } from "@/components/items/itemViews";
 import type { Voice } from "@/components/items/WhoStandsBehindIt";
@@ -875,28 +876,30 @@ function Conversation({
   );
   // Each draft's item, written from what is held of it by its list's rules as they are now. One
   // whose list isn't in hand yet waits for it.
-  const drafts = useMemo(
-    () =>
-      held.flatMap((h): Draft[] => {
-        const l = byAt.get(h.list);
-        return l
-          ? [
-              {
-                ...h,
-                draft: draftItem(l.header, h.values, {
-                  tail: h.tail,
-                  governing: l.list,
-                  known: l.known,
-                  also: l.ready.also,
-                  address: l.ready.address,
-                  templates: l.templates,
-                }),
-              },
-            ]
-          : [];
-      }),
-    [held, byAt],
+  const readyAt = useCallback((list: string) => byAt.get(list)?.ready, [byAt]);
+  /** Draws a draft up as it stands beside the others, given what the conversation has published. */
+  const drawUp = useCallback(
+    (one: HeldDraft, out: Record<string, NostrEvent>): Draft[] => {
+      const l = byAt.get(one.list);
+      if (!l) return [];
+      const h = besideOthers(one, held, out, readyAt);
+      return [
+        {
+          ...h,
+          draft: draftItem(l.header, h.values, {
+            tail: h.tail,
+            governing: l.list,
+            known: l.known,
+            also: l.ready.also,
+            address: l.ready.address,
+            templates: l.templates,
+          }),
+        },
+      ];
+    },
+    [held, byAt, readyAt],
   );
+  const drafts = useMemo(() => held.flatMap((h) => drawUp(h, added)), [held, added, drawUp]);
   // What was changed by hand since the model last heard, by the draft it is, to tell it with the next
   // thing said. By the draft and not by its name: a name is a field too, and changes as it's typed.
   const [edits, setEdits] = useState<Record<string, ItemValues>>({});
@@ -1843,13 +1846,13 @@ function Conversation({
     });
   }, [held, posts]);
 
-  /** Publishes one draft, and says whether it was: a signer that says no leaves it a draft. */
-  const publish = async (draft: Draft): Promise<boolean> => {
+  /** Publishes one draft, and hands back what was: a signer that says no leaves it a draft. */
+  const publish = async (draft: Draft): Promise<NostrEvent | null> => {
     // The conversation the draft is in: where it is recorded as published, whichever is open by then.
     const asked = chatId;
     // One at a time in a conversation; whoever shows it hears which (`watchWorking`).
     const done = draft.draft.item ? holdSigning(me, asked, draft.key) : null;
-    if (!draft.draft.item || !done) return false;
+    if (!draft.draft.item || !done) return null;
     // An error put away is one that needn't be read again. What the model never heard is still unheard.
     setError(null);
     setFailed(null);
@@ -1873,7 +1876,7 @@ function Conversation({
           true,
         );
       }
-      return true;
+      return event;
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       if (onScreen(asked)) setError(why);
@@ -1889,7 +1892,7 @@ function Conversation({
             variant: "destructive",
           });
       }
-      return false;
+      return null;
     } finally {
       done();
     }
@@ -1898,7 +1901,14 @@ function Conversation({
   // going on. So does leaving the conversation: each card was to be signed seen.
   const publishAll = async (all: Draft[]) => {
     const asked = chatId;
-    for (const draft of all) if (!onScreen(asked) || !(await publish(draft))) return;
+    let out = added;
+    for (const one of linkedFirst(all, readyAt)) {
+      // Drawn up again: it may link to one that has just gone out.
+      const [draft] = drawUp(one, out);
+      const event = draft && onScreen(asked) ? await publish(draft) : null;
+      if (!event) return;
+      out = { ...out, [one.key]: event };
+    }
   };
 
   const discard = (draft: Draft) => {

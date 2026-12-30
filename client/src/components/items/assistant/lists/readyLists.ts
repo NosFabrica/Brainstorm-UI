@@ -31,6 +31,7 @@ import {
   findFeed,
   resolveFeed,
   sameFeed,
+  takeOutlet,
 } from "@/components/items/assistant/lists/feedLookup";
 import {
   LINK_DRAWN,
@@ -90,6 +91,12 @@ import { coordinateOf } from "@/lib/dlistFields";
 import type { DictionaryItem } from "@/services/dictionary";
 import { fetchGitHubAccount, githubAccountExists } from "@/services/github";
 
+/** Another thing of the same conversation: what it says, and its address once it is published. */
+export interface Beside {
+  values: ItemValues;
+  at: string | null;
+}
+
 export type ReadyList = Pick<
   AddList<DictionaryItem>,
   "verify" | "resolve" | "sameBy" | "same" | "apart" | "corrects" | "also" | "address"
@@ -105,6 +112,14 @@ export type ReadyList = Pick<
    * no model is asked to ask (`asks`), and something to go by where the answer is typed (`eg`).
    */
   way: { chip: string; says: string; asks: string; eg: string };
+  /**
+   * The list whose things this one's drafts go by, where one is drafted or published in the same
+   * conversation, and what a draft takes from them (lists/alongside).
+   */
+  follows?: {
+    list: ConceptViewKey;
+    take: (draft: { values: ItemValues; note?: string }, those: Beside[]) => { values: ItemValues; note?: string };
+  };
   /** Who `verify` or `resolve` asks, by name, for saying so while it does. */
   asks: string;
   /**
@@ -262,6 +277,7 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
     },
     tidy: (values) => values,
     resolve: resolveFeed,
+    follows: { list: "outlet", take: takeOutlet },
     sameBy: NEWS_FEED,
     find: findFeed,
     also: feedMarks,
@@ -299,6 +315,9 @@ export function readyFor(header: HeaderEvent): ReadyList | null {
   const view = conceptViewOf(coordinateOf(header));
   return (view && READY[view]) || null;
 }
+
+/** What the assistant knows of a list by which it is. */
+export const readyOf = (view: ConceptViewKey): ReadyList | undefined => READY[view];
 
 /** The lists that are on, in the order they came on: where each is, and what it's called. */
 export const READY_LISTS: readonly { list: string; label: string }[] = (Object.keys(READY) as ConceptViewKey[]).flatMap(
