@@ -85,6 +85,69 @@ describe("a section's columns", () => {
   });
 });
 
+describe("a lead shorter than what stands beside it", () => {
+  const PICTURE = `<figure><img src="https://example.com/a.png" width="640" height="480" alt="A tower"></figure>`;
+  const front = (lead: number, rail: string) => {
+    const doc = parsePage(
+      withPaperCsp(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8">${houseStyleElement()}</head><body><div class="sheet"><header class="masthead"><h1>The Morning</h1></header>
+        <div class="fold"><div class="col span-8"><article class="story"><h2 class="lead-head">The Bridge Opens</h2><p>${words(lead)}</p></article></div>
+        <div class="col span-4">${rail}</div></div>${band("The Network", `<p>${words(40)}</p>`)}</div></body></html>`,
+      ),
+    );
+    setLayout(doc);
+    return doc;
+  };
+  const ids = (doc: Document, where: string) => Array.from(doc.querySelectorAll(where), (el) => el.textContent);
+  const beside = (doc: Document) => ids(doc, ".fold > .col:nth-child(2) .small-head");
+
+  it("keeps beside it what comes out about as long, and sets the rest in a row of its own under both", () => {
+    const tall = story("Tower", 90).replace("<p>", `${PICTURE}<p>`);
+    const doc = front(330, story("Ferries", 80) + tall + story("Tides", 40));
+    expect(beside(doc)).toEqual(["Ferries", "Tides"]);
+    expect(ids(doc, ".fold + .lead-more h3")).toEqual(["Tower"]);
+    expect(doc.querySelector(".lead-more figure")).not.toBeNull();
+    expect(doc.querySelector(".lead-more")!.nextElementSibling?.matches(".band")).toBe(true);
+  });
+
+  it("is set right in a paper printed before this was, and once", () => {
+    const old = front(330, story("Ferries", 80));
+    const style = old.head.querySelector("style[data-paper-layout]")!;
+    style.setAttribute("data-paper-layout", "");
+    style.textContent = "/* as it was */";
+    const rail = old.querySelector(".fold > .col:nth-child(2)")!;
+    rail.insertAdjacentHTML("beforeend", story("Tower", 200) + story("Tides", 40));
+    expect(setLayout(old)).toBe(true);
+    expect(beside(old)).toEqual(["Ferries", "Tides"]);
+    expect(ids(old, ".fold + .lead-more h3")).toEqual(["Tower"]);
+    expect(old.head.querySelectorAll("style[data-paper-layout]")).toHaveLength(1);
+    expect(old.head.querySelector("style[data-paper-layout]")!.textContent).toContain(".lead-more");
+    expect(setLayout(old)).toBe(false);
+  });
+
+  it("stays as the writer set it when the two are about as long as each other", () => {
+    const doc = front(420, story("Ferries", 90) + story("Tides", 80));
+    expect(beside(doc)).toEqual(["Ferries", "Tides"]);
+    expect(doc.querySelector(".lead-more")).toBeNull();
+  });
+
+  it("loses no story, however many stood beside it", () => {
+    const names = ["Ferries", "Tower", "Tides", "Market", "Library", "Gardens"];
+    const doc = front(150, names.map((name) => story(name, 80)).join(""));
+    expect(ids(doc, "h3").sort()).toEqual([...names].sort());
+    expect(beside(doc)[0]).toBe("Ferries");
+    expect(beside(doc).length).toBeLessThan(4);
+  });
+
+  it("keeps the reader's own story beside it, where a published copy can take it out", () => {
+    const own = story("Secret", 90).replace("<article", `<article data-personal="topics"`);
+    const doc = front(150, story("Ferries", 80) + own + story("Tides", 90));
+    expect(beside(doc)).toContain("Secret");
+    expect(ids(doc, ".lead-more h3")).toEqual(["Tides"]);
+    expect(publishedCopy(serialize(doc), ["topics"]).html).not.toContain("Secret0");
+  });
+});
+
 describe("a picture the writer asked to stand whole", () => {
   it("has a caption that wraps: only a headline's word is held to one line", () => {
     const css = set("").head.querySelector("style[data-paper-layout]")!.textContent!;
@@ -94,6 +157,15 @@ describe("a picture the writer asked to stand whole", () => {
     const page = parsePage(`<figure class="whole"><figcaption>A caption</figcaption></figure>`);
     expect(held.length).toBeGreaterThan(0);
     expect(held.filter((selector) => page.querySelector(selector))).toEqual([]);
+  });
+});
+
+describe("the big letter a lead opens on", () => {
+  it("is not floated where the browser can set it: Safari draws a floated one twice in columns", () => {
+    const css = set("").head.querySelector("style[data-paper-layout]")!.textContent!;
+    expect(css).toMatch(
+      /@supports \(initial-letter: 2\) or \(-webkit-initial-letter: 2\)[^}]*p\.first::first-letter\s*\{[^}]*float: none/,
+    );
   });
 });
 
