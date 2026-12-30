@@ -30,6 +30,7 @@ import {
 } from "@/lib/frontPage/interests";
 import { siteOf } from "@/lib/frontPage/readerSettings";
 import { markPersonal } from "@/lib/frontPage/personal";
+import { setScores } from "@/lib/frontPage/scores";
 import { setForecast } from "@/lib/frontPage/weather";
 import { setGrid } from "@/lib/frontPage/grid";
 import { setLayout } from "@/lib/frontPage/layout";
@@ -1267,6 +1268,8 @@ export async function printFrontPage({
       // The reader's weather is the app's to set, after the check: the service's own figures,
       // always under the nameplate, always marked as theirs. No model is sent where they are.
       setForecast(verdict.doc, context.forecast);
+      // So are their teams' scores (./scores), for the same reasons.
+      setScores(verdict.doc, context.scores, { clock, language, now: Date.now() / 1000 });
       // A column set across a width the house stylesheet has no rule for gets one (./grid).
       setGrid(verdict.doc);
       // The lead first, whoever wrote the page: order, columns and the lead's picture (./layout).

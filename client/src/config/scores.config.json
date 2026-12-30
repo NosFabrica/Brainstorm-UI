@@ -1,0 +1,132 @@
+{
+  "_comment": "The leagues whose results and fixtures the app shows (lib/scores), on a team's page and in the Observer. `source` is OpenLigaDB's name for the league, and nginx's /openligadb/ has to allow it. `item` is the `d` of the league or the team on our Sports Leagues and Sports Teams lists, whoever publishes them. `id` is OpenLigaDB's own number for the team, which stays with a club from season to season. `name` is the one people write, as the Teams field adds it; `code` stands where a crest would, since OpenLigaDB's licence doesn't cover crests. A club that comes up is added here; until then it shows by the source's name, without a link.",
+  "leagues": [
+    {
+      "source": "pl",
+      "name": "Premier League",
+      "item": "premier-league-football-england",
+      "teams": [
+        {
+          "id": 2617,
+          "item": "arsenal-fc-football-england",
+          "name": "Arsenal",
+          "code": "ARS"
+        },
+        {
+          "id": 438,
+          "item": "aston-villa-fc-football-england",
+          "name": "Aston Villa",
+          "code": "AVL"
+        },
+        {
+          "id": 2942,
+          "item": "afc-bournemouth-football-england",
+          "name": "Bournemouth",
+          "code": "BOU"
+        },
+        {
+          "id": 5967,
+          "item": "brentford-fc-football-england",
+          "name": "Brentford",
+          "code": "BRE"
+        },
+        {
+          "id": 8790,
+          "item": "brighton-and-hove-albion-fc-football-england",
+          "name": "Brighton & Hove Albion",
+          "code": "BHA"
+        },
+        {
+          "id": 364,
+          "item": "chelsea-fc-football-england",
+          "name": "Chelsea",
+          "code": "CHE"
+        },
+        {
+          "id": 8795,
+          "item": "coventry-city-fc-football-england",
+          "name": "Coventry City",
+          "code": "COV"
+        },
+        {
+          "id": 2489,
+          "item": "crystal-palace-fc-football-england",
+          "name": "Crystal Palace",
+          "code": "CRY"
+        },
+        {
+          "id": 541,
+          "item": "everton-fc-football-england",
+          "name": "Everton",
+          "code": "EVE"
+        },
+        {
+          "id": 549,
+          "item": "fulham-fc-football-england",
+          "name": "Fulham",
+          "code": "FUL"
+        },
+        {
+          "id": 8791,
+          "item": "hull-city-afc-football-england",
+          "name": "Hull City",
+          "code": "HUL"
+        },
+        {
+          "id": 8796,
+          "item": "ipswich-town-fc-football-england",
+          "name": "Ipswich Town",
+          "code": "IPS"
+        },
+        {
+          "id": 8792,
+          "item": "leeds-united-fc-football-england",
+          "name": "Leeds United",
+          "code": "LEE"
+        },
+        {
+          "id": 370,
+          "item": "liverpool-fc-football-england",
+          "name": "Liverpool",
+          "code": "LIV"
+        },
+        {
+          "id": 4244,
+          "item": "manchester-city-fc-football-england",
+          "name": "Manchester City",
+          "code": "MCI"
+        },
+        {
+          "id": 2556,
+          "item": "manchester-united-fc-football-england",
+          "name": "Manchester United",
+          "code": "MUN"
+        },
+        {
+          "id": 1075,
+          "item": "newcastle-united-fc-football-england",
+          "name": "Newcastle United",
+          "code": "NEW"
+        },
+        {
+          "id": 8793,
+          "item": "nottingham-forest-fc-football-england",
+          "name": "Nottingham Forest",
+          "code": "NFO"
+        },
+        {
+          "id": 8794,
+          "item": "sunderland-afc-football-england",
+          "name": "Sunderland",
+          "code": "SUN"
+        },
+        {
+          "id": 452,
+          "item": "tottenham-hotspur-fc-football-england",
+          "name": "Tottenham Hotspur",
+          "code": "TOT"
+        }
+      ]
+    }
+  ]
+}

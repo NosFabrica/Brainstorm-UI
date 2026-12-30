@@ -528,6 +528,21 @@ function readerForecast(pubkey: string, signal: AbortSignal) {
   return place ? fetchForecast(place, signal) : Promise.resolve(null);
 }
 
+/**
+ * The scores of the reader's teams, from the same schedule (services/scores): asked of our own
+ * site by the league, never by the team. None when no league the app has is theirs, or the
+ * source doesn't answer. Fetched like the engine, so it is no part of the app's first chunk.
+ */
+async function readerScores(teams: readonly string[], signal: AbortSignal) {
+  if (teams.length === 0) return [];
+  try {
+    const { scoresFor } = await import("@/services/scores");
+    return await scoresFor(teams, Date.now() / 1000, signal);
+  } catch {
+    return [];
+  }
+}
+
 // --- a print cut off -------------------------------------------------------------------
 //
 // A phone suspends an app seconds after it leaves the screen and closes its connections: the
@@ -660,6 +675,7 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
     if (controller.signal.aborted) return;
     const paper = readerPaper(pubkey);
     const forecast = readerForecast(pubkey, controller.signal);
+    const teamScores = readerScores(paper.teams, controller.signal);
     // Gathered while the ranking is checked: a site's page may be fetched for it.
     const context = loadEditionContext({
       pubkey,
@@ -671,13 +687,14 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
       .catch(() => emptyContext(EditionClock.forReader(opts.zone ?? null)))
       // The reader's own name for the paper stands over whatever the last edition left.
       .then(async (gathered) => {
-        const weather = await forecast;
+        const [weather, scores] = await Promise.all([forecast, teamScores]);
         return {
           ...gathered,
           ...(paper.voice !== "plain" ? { voice: paper.voice } : {}),
           ...(paper.masthead ? { readerMasthead: paper.masthead } : {}),
           ...(paper.motto ? { readerMotto: paper.motto } : {}),
           ...(weather ? { forecast: weather } : {}),
+          ...(scores.length > 0 ? { scores } : {}),
         };
       });
     const result = await throughInterruptions(

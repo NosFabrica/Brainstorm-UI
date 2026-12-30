@@ -326,6 +326,19 @@ export default defineConfig({
         },
         headers: { "User-Agent": "Brainstorm-UI-dev" },
       },
+      // OpenLigaDB, the same way (services/scores): a team's page and the Observer ask our origin
+      // for a league's season.
+      "/openligadb": {
+        target: "https://api.openligadb.de",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/openligadb/, "/getmatchdata"),
+        headers: { "User-Agent": "Brainstorm-UI-dev" },
+        // As nginx says it: when the source was asked.
+        configure: (proxy) =>
+          proxy.on("proxyRes", (answer) => {
+            if (answer.headers.date) answer.headers["x-asked-at"] = answer.headers.date;
+          }),
+      },
       // Apple's podcast directory, the same way (services/podcastDirectory): the assistant
       // asks our origin for the show someone named.
       "/applepodcasts": {
