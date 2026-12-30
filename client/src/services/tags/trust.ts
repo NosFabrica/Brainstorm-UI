@@ -4,6 +4,7 @@ import { createHouseTrustSource, trustEveryone, type TrustPredicate } from "@/li
 import { TRUST_SETTINGS } from "@/config/tagging";
 import { fetchAnswered } from "./answered";
 import { cameBeforeCut, chunksOf, eachLimit, tagValue, type NostrEvent } from "./shared";
+import { scoreCardFilter } from "@/lib/readToken";
 
 /**
  * How many trust assertions have come back so far. Read as a delta around an
@@ -53,7 +54,7 @@ function holdTrust(taPubkey: string, relay: string): HeldTrust {
     unknownPolicy: TRUST_SETTINGS.unknownPolicy,
   });
   const ask = async (pubkeys: string[]) => {
-    const filter = { kinds: [30382], authors: [taPubkey], "#d": pubkeys };
+    const filter = await scoreCardFilter(taPubkey, relay, { "#d": pubkeys });
     let finished = true;
     const events = await fetchAnswered(filter, [relay], [relay], { toTheEnd: true }).catch((err) => {
       finished = false;
