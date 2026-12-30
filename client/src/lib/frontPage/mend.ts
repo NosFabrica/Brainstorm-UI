@@ -109,7 +109,7 @@ function takeOffMarks(quote: Element): void {
   if (!first || !last || !OPENING.test(first.data) || !CLOSING.test(last.data)) return;
   const [opened, closed] = [first.data, last.data];
   first.data = first.data.replace(OPENING, "");
-  last.data = last.data.replace(CLOSING, "");
+  last.data = last.data.replace(CLOSING, (marks) => /\s*$/u.exec(marks)?.[0] ?? "");
   // Marks inside belong to the words: `"One" and "two"` opens and closes with them.
   if (texts.some((t) => ANY_MARK.test(t.data))) [first.data, last.data] = [opened, closed];
 }
@@ -141,4 +141,34 @@ export function mendQuotes(doc: Document, corpus: Corpus): number {
     mended++;
   }
   return mended;
+}
+
+/** A post's bold, which a quote prints as asterisks: `**so**`, or half of a pair. Not a sum's `2**8`. */
+const BOLD = /(?<![\p{L}\p{N}*])\*\*(?=[^\s*]|$)|(?<=[^\s*]|^)\*\*(?![\p{L}\p{N}*])/gu;
+
+/** Takes a `<q>` that is the whole of a set-out quote away from around its words. */
+function takeOffInnerQuote(quote: Element): void {
+  const inner = quote.localName === "blockquote" ? quote.querySelector("q") : null;
+  if (!inner || !saidIn(quote).every((text) => inner.contains(text))) return;
+  inner.replaceWith(...Array.from(inner.childNodes));
+  quote.normalize();
+}
+
+/**
+ * Prints the quotes of `doc` without marks that aren't words: a post's `**` for bold, and
+ * quotation marks around a quote that is set as one already. Whether any had them.
+ *
+ * After the check, which reads a quote as its post has it, and after the steps that find a
+ * quote's post by its words (./sources).
+ */
+export function tidyQuotes(doc: Document): boolean {
+  let changed = false;
+  for (const quote of Array.from(doc.body.querySelectorAll("q, blockquote"))) {
+    const before = quote.innerHTML;
+    for (const text of saidIn(quote)) text.data = text.data.replace(BOLD, "");
+    takeOffMarks(quote);
+    takeOffInnerQuote(quote);
+    changed ||= quote.innerHTML !== before;
+  }
+  return changed;
 }

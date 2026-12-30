@@ -390,6 +390,16 @@ describe("the faces", () => {
   });
 });
 
+describe("a post's marks in a quote", () => {
+  it("are not shown in a paper printed with them", () => {
+    const shown = dressPaper('<!doctype html><body><blockquote>"It is **open**"</blockquote>', {
+      theme: "light",
+      fonts: "",
+    });
+    expect(shown).toContain("<blockquote>It is open</blockquote>");
+  });
+});
+
 describe("the look", () => {
   it("fetches nothing: no url(), no @import, no @font-face of its own", () => {
     expect(skinCss).not.toMatch(/url\s*\(/i);
