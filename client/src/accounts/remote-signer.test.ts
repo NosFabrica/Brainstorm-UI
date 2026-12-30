@@ -107,8 +107,8 @@ describe("relays", () => {
     ]);
   });
 
-  it("falls back to the default when the relay set for pairing is unparseable", async () => {
-    expect(await withConfiguredRelay("wss://scores.example", "not a url")).toEqual([FALLBACK_NIP46_RELAY]);
+  it("falls back to the NIP-85 relay when the relay set for pairing is unparseable", async () => {
+    expect(await withConfiguredRelay("wss://scores.example", "not a url")).toEqual(["wss://scores.example/"]);
   });
 
   it("falls back rather than advertising something unparseable", async () => {
@@ -117,8 +117,9 @@ describe("relays", () => {
 
   it("reads the relays a signer names from an array or a JSON string, and nothing else", async () => {
     const { relaysNamed } = await import("./remote-signer");
-    expect(relaysNamed(["wss://a.example", "wss://a.example/", "not a url"])).toEqual(["wss://a.example/"]);
-    expect(relaysNamed('["wss://a.example","wss://b.example"]')).toEqual(["wss://a.example/", "wss://b.example/"]);
+    expect(relaysNamed(["wss://a.example", "wss://a.example/", "not a url"])).toEqual(["wss://a.example"]);
+    expect(relaysNamed('["wss://a.example","wss://b.example"]')).toEqual(["wss://a.example", "wss://b.example"]);
+    expect(relaysNamed(Array.from({ length: 12 }, (_, i) => `wss://r${i}.example`))).toHaveLength(8);
     expect(relaysNamed("ack")).toBeNull();
     expect(relaysNamed("[]")).toBeNull();
     expect(relaysNamed(null)).toBeNull();

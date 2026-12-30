@@ -256,8 +256,18 @@ describe("where the signer wants to be reached", () => {
 
     const account = await connectWithBunkerURI(fake.bunkerURI({ relays: ["wss://theirs"] }));
 
-    expect(account.signer.relays).toEqual(["wss://the-signer-moved-here/", "wss://and-here/"]);
+    expect(account.signer.relays).toEqual(["wss://the-signer-moved-here", "wss://and-here"]);
     expect(fake.received.map((r) => r.method)).toEqual(["connect", "switch_relays", "get_public_key"]);
+  });
+
+  it("ends on the same cleaned relays when the signer names them as an array", async () => {
+    const fake = createFakeRemoteSigner();
+    installRemoteTransport(fake.pool);
+    fake.wantsRelays(["wss://the-signer-moved-here", "not a url", "wss://the-signer-moved-here/"]);
+
+    const account = await connectWithBunkerURI(fake.bunkerURI({ relays: ["wss://theirs"] }));
+
+    expect(account.signer.relays).toEqual(["wss://the-signer-moved-here"]);
   });
 
   it("stays where it is when the signer doesn't implement it", async () => {

@@ -26,7 +26,7 @@ import {
   warmRelay,
 } from "./relayPool";
 import { PROFILE_RELAYS, SEARCH_RELAY } from "./relays";
-import { takesReadLensNow } from "./trustReadLens";
+import { readTokenFor } from "./readToken";
 
 /**
  * A relay on a fake socket. `answer` is what it says to any REQ: an event
@@ -451,7 +451,7 @@ describe("a read that asks each relay for its own (requestAllByRelay)", () => {
   }, 4000);
 });
 
-describe("a relay known to take the read lens", () => {
+describe("a relay that takes the read token", () => {
   const SCORES = "wss://scores.example/";
   const received = new Map<string, unknown[]>();
   scripts.set("wss://scores.example", (id, send) => send(["EOSE", id]));
@@ -462,22 +462,32 @@ describe("a relay known to take the read lens", () => {
       super.send(data);
     }
   }
-  const ask = async () => {
-    const pool = createPool({ WebSocket: RecordingSocket as unknown as typeof WebSocket });
-    await firstValueFrom(
-      pool.request([SCORES], { kinds: [10040], authors: ["a".repeat(64)] }, { eventStore: null }).pipe(toArray()),
-    );
-    return received.get(SCORES);
+  const PLAIN = { kinds: [10040], authors: ["a".repeat(64)] };
+  const ask = async (answer: boolean | Promise<boolean>) => {
+    vi.mocked(readTokenFor).mockImplementation((url) => (normalizeURL(url) === SCORES ? answer : false));
+    try {
+      const pool = createPool({ WebSocket: RecordingSocket as unknown as typeof WebSocket });
+      await firstValueFrom(pool.request([SCORES], PLAIN, { eventStore: null }).pipe(toArray()));
+      return received.get(SCORES);
+    } finally {
+      vi.mocked(readTokenFor).mockImplementation(() => false);
+    }
   };
 
-  it("is asked every read through it, and a plain filter before it is known", async () => {
-    expect(await ask()).toEqual([{ kinds: [10040], authors: ["a".repeat(64)] }]);
-    vi.mocked(takesReadLensNow).mockImplementation((url) => normalizeURL(url) === SCORES);
-    try {
-      expect(await ask()).toEqual([{ kinds: [10040], authors: ["a".repeat(64)], search: "include:spam" }]);
-    } finally {
-      vi.mocked(takesReadLensNow).mockImplementation(() => false);
-    }
+  it("is asked with it once that is known, and plain when it is known not to", async () => {
+    expect(await ask(false)).toEqual([PLAIN]);
+    expect(await ask(true)).toEqual([{ ...PLAIN, search: "include:spam" }]);
+  }, 4000);
+
+  it("is not asked until its answer is in, so the first read isn't refused", async () => {
+    let answer!: (takes: boolean) => void;
+    const pending = new Promise<boolean>((resolve) => (answer = resolve));
+    received.delete(SCORES);
+    const read = ask(pending);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(received.get(SCORES)).toBeUndefined();
+    answer(true);
+    expect(await read).toEqual([{ ...PLAIN, search: "include:spam" }]);
   }, 4000);
 });
 

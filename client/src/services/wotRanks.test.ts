@@ -17,7 +17,7 @@ const HOUSE_SOURCE = { taPubkey: HOUSE_TA, relay: "wss://house.example" };
 const fetchMock = vi.fn();
 vi.mock("@/services/nostr", () => ({ fetchEventsByFilter: (...a: unknown[]) => fetchMock(...a) }));
 
-import { withReadLens } from "@/lib/trustReadLens";
+import { scoreCardFilter } from "@/lib/readToken";
 import { authorRanksFrom, inWebOfTrust, readAuthorRanks, VERIFIED_RANK } from "./wotRanks";
 
 const assertion = (subject: string, rank: number, created_at = 1, pubkey = HOUSE_TA) => ({
@@ -45,10 +45,13 @@ describe("readAuthorRanks", () => {
     );
   });
 
-  it("asks a relay that takes the read lens through it", async () => {
-    vi.mocked(withReadLens).mockImplementationOnce(async (filter, relay) =>
-      relay === "wss://house.example" ? { ...filter, search: "include:spam" } : filter,
-    );
+  it("asks a relay that takes the read token with it", async () => {
+    vi.mocked(scoreCardFilter).mockImplementationOnce(async (taPubkey, relay, rest) => ({
+      kinds: [30382],
+      authors: [taPubkey],
+      ...rest,
+      ...(relay === "wss://house.example" ? { search: "include:spam" } : {}),
+    }));
     fetchMock.mockResolvedValue([]);
     await readAuthorRanks(HOUSE_SOURCE, [AVI]);
     expect(fetchMock.mock.calls[0][0]).toEqual({

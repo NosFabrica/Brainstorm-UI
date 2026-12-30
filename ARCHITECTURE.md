@@ -117,7 +117,11 @@ Our search relay (`VITE_SEARCH_RELAY_URL`, `wss://search.brainstorm.world/`) is
 in both read floors (`PROFILE_RELAYS`, `CONTENT_RELAYS`): it indexes far more
 than the public relays. It refuses a plain read without sign-in, so the pool's
 relay adds the NIP-50 `include:spam` token to any filter sent there that has no
-`search` of its own (`withSearchToken`, `lib/relayPool.ts`). It is an index, not
+`search` of its own (`withSearchToken`, `lib/relayPool.ts`). A scores relay of the
+same kind gets it too: one whose NIP-11 document names the `include:spam` extension
+(`lib/readToken.ts`), which the pool waits on for the deployment's own
+(`VITE_NIP85_RELAY_URL`). A remote signer is paired on `VITE_NIP46_RELAY_URL`, else
+the NIP-85 relay (`accounts/remote-signer.ts`). The search relay is an index, not
 a publish target: publishes leave it out. One exception fills its gaps: an event
 page (`/e/…`) asks search and the pointer's relays (its first few hints beside
 the floor) at once, shows whichever answers first, and hands search a copy it

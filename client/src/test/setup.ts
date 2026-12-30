@@ -69,14 +69,18 @@ vi.mock("@/services/compromised", () => ({
   __resetCompromised: () => {},
 }));
 
-// No relay takes the read lens unless a test says so. Every read of a scorer's 30382s asks its
-// relay's NIP-11 document (lib/trustReadLens); the suite about it unmocks this.
-vi.mock("@/lib/trustReadLens", () => ({
-  needsReadLens: vi.fn(() => Promise.resolve(false)),
-  withReadLens: vi.fn((filter: unknown) => Promise.resolve(filter)),
-  takesReadLens: () => false,
-  takesReadLensNow: vi.fn(() => false),
-  clearReadLensCache: () => {},
+// No relay takes the read token unless a test says so. Every read of a scorer's 30382s asks its
+// relay's NIP-11 document (lib/readToken); the suite about it unmocks this.
+vi.mock("@/lib/readToken", () => ({
+  lookUpReadToken: vi.fn(() => Promise.resolve(false)),
+  withReadToken: vi.fn((filter: unknown) => Promise.resolve(filter)),
+  scoreCardFilter: vi.fn((taPubkey: string, _relay: string, rest: object) =>
+    Promise.resolve({ kinds: [30382], authors: [taPubkey], ...rest }),
+  ),
+  readTokenFor: vi.fn(() => false),
+  expectReadToken: () => {},
+  documentNamesReadToken: () => false,
+  clearReadTokenCache: () => {},
 }));
 
 // Nobody has answered anything unless a test says so. Every card and search result asks who has

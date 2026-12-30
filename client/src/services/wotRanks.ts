@@ -19,7 +19,7 @@ import type { NostrEvent } from "nostr-tools";
 import { fetchEventsByFilter } from "@/services/nostr";
 import type { TrustSourceRef } from "@/services/trustSource";
 import { DEFAULT_VERIFIED_LINE } from "@/services/trustThreshold";
-import { withReadLens } from "@/lib/trustReadLens";
+import { scoreCardFilter } from "@/lib/readToken";
 
 export const VERIFIED_RANK = Math.round(DEFAULT_VERIFIED_LINE * 100);
 
@@ -44,7 +44,7 @@ export async function readAuthorRanks(ref: TrustSourceRef, pubkeys: string[]): P
     const chunk = unique.slice(i, i + CHUNK);
     const events = await fetchEventsByFilter(
       // One a person, and said: without a limit the scorer's relay is some 30 times slower to finish.
-      await withReadLens({ kinds: [30382], authors: [ref.taPubkey], "#d": chunk, limit: chunk.length }, ref.relay),
+      await scoreCardFilter(ref.taPubkey, ref.relay, { "#d": chunk, limit: chunk.length }),
       [ref.relay],
       TIMEOUT_MS,
     ).catch(() => [] as NostrEvent[]);

@@ -34,7 +34,7 @@ import { readListEvents } from "@/services/listReads";
 import { fetchEventsByFilter } from "@/services/nostr";
 import type { TrustSourceRef } from "@/services/trustSource";
 import { publishToOutbox } from "@/services/tags";
-import { withReadLens } from "@/lib/trustReadLens";
+import { scoreCardFilter } from "@/lib/readToken";
 
 type Item = { id: string; kind: number; pubkey: string; tags: string[][] };
 const TIMEOUT_MS = 6000;
@@ -121,9 +121,7 @@ export async function readLensRanks(source: TrustSourceRef, pubkeys: string[]): 
   for (let i = 0; i < pubkeys.length; i += RANK_BATCH) batches.push(pubkeys.slice(i, i + RANK_BATCH));
   const events = await Promise.all(
     batches.map(async (d) =>
-      fetchEventsByFilter(await withReadLens({ kinds: [30382], authors: [source.taPubkey], "#d": d }, source.relay), [
-        source.relay,
-      ]),
+      fetchEventsByFilter(await scoreCardFilter(source.taPubkey, source.relay, { "#d": d }), [source.relay]),
     ),
   );
   return events.flat();
