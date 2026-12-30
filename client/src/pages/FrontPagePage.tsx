@@ -454,11 +454,18 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const [unsaved, setUnsaved] = useState(false);
   const leaveSettings = (then: () => void) => (settingsRef.current ? settingsRef.current.leave(then) : then());
   const shutPanel = () => leaveSettings(() => setPanel(false));
+  // Pressing for the panel is asking for what is in it: an account locked here is unlocked on the
+  // way, once for the settings and the AI key both, and a signer that didn't answer is asked again.
+  const openPanel = () => {
+    setPanel(true);
+    if (scheduleState.status === "locked" || scheduleState.status === "failed") scheduleState.reveal();
+    if (keys.status === "locked") keys.reveal();
+  };
   const askPrint = () =>
     leaveSettings(() => {
       settingsRef.current?.home();
       printWanted.current = true;
-      setPanel(true);
+      openPanel();
       setPrintAsked((n) => n + 1);
     });
   useEffect(() => {
@@ -1200,7 +1207,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
               onOpen={setBarOpen}
               panelOpen={panelOpen}
               panelId={panelId}
-              onTogglePanel={() => (panelOpen ? shutPanel() : setPanel(true))}
+              onTogglePanel={() => (panelOpen ? shutPanel() : openPanel())}
             />
           </div>
           {/* The one line read out as a print goes on: the step, never the clock or the log. */}
@@ -1288,7 +1295,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       {narrow && (
         <Drawer
           open={panelOpen}
-          onOpenChange={(open) => (open ? setPanel(true) : shutPanel())}
+          onOpenChange={(open) => (open ? openPanel() : shutPanel())}
           // Pulled down it would be gone before it could ask: with changes not saved it stays.
           dismissible={!unsaved}
           shouldScaleBackground={false}
@@ -1349,8 +1356,8 @@ function useJustPublished(state: PublishState["state"]): boolean {
 const UNLOCK_GUARD_MS = 600;
 
 /**
- * Unlocking puts other controls where Unlock was: Print, and the switch that turns the mornings
- * off. The second click of a double-click would land on them, so for a moment after the
+ * Opening the settings puts other controls where its button was: Print, and the switch that turns
+ * the mornings off. The second click of a double-click would land on them, so for a moment after the
  * schedule opens the panel takes no click.
  */
 function useUnlockGuard(status: string): (e: React.MouseEvent) => void {

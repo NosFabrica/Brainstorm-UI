@@ -2375,10 +2375,10 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       expect(s.queryByRole("note")).toBeNull();
     });
 
-    it("locked, offers Unlock and only the setting this device holds itself", async () => {
+    it("locked, offers to open them and only the setting this device holds itself", async () => {
       state.schedule = { status: "locked", reveal: vi.fn() };
       renderWithProviders(<FrontPagePage />);
-      expect(await within(await panel()).findByRole("button", { name: "Unlock" })).toBeInTheDocument();
+      expect(await within(await panel()).findByRole("button", { name: "Open settings" })).toBeInTheDocument();
       const list = within(await panel()).getByRole("list", { name: "Settings" });
       expect(
         within(list)
@@ -3025,17 +3025,17 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
 
     // A print reads the name, topics and teams from the open schedule: until it opens, a paper
     // printed has none of them.
-    it("with the schedule locked, asks to unlock it before Print, and prints only when told to go without", async () => {
+    it("with the account locked, offers to open the settings before Print, and prints only when told to go without", async () => {
       state.schedule = { status: "locked", reveal: vi.fn() };
       state.print.mockReturnValue(new Promise(() => {}));
       renderWithProviders(<FrontPagePage />);
       const panel = await screen.findByTestId("front-page-panel");
       expect(await within(panel).findByTestId("front-page-settings-closed")).toHaveTextContent(
-        "Your paper's settings are locked. Only you can open them.",
+        "Your account is locked on this device, and your paper's settings with it.",
       );
       expect(within(panel).queryByTestId("front-page-print")).toBeNull();
       expect(within(panel).queryByRole("textbox")).toBeNull();
-      fireEvent.click(within(panel).getByRole("button", { name: "Unlock" }));
+      fireEvent.click(within(panel).getByRole("button", { name: "Open settings" }));
       expect((state.schedule as { reveal: unknown }).reveal).toHaveBeenCalledTimes(1);
       expect(state.print).not.toHaveBeenCalled();
 
@@ -3043,6 +3043,27 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       expect(anyway).toHaveAccessibleDescription("That paper won't have the name, look, topics or teams you chose.");
       fireEvent.click(anyway);
       await waitFor(() => expect(state.print).toHaveBeenCalledTimes(1));
+    });
+
+    it.each([
+      ["locked", { status: "locked" }],
+      ["not opened last time", { status: "failed", error: "Your signer didn't answer." }],
+    ])("%s, pressing Your paper is asking for its settings: no second button", async (_name, closed) => {
+      const reveal = vi.fn();
+      const revealKeys = vi.fn();
+      state.schedule = { ...closed, reveal };
+      state.keys = { status: "locked", reveal: revealKeys };
+      renderWithProviders(<FrontPagePage />);
+      await screen.findByTestId("front-page-panel");
+      // Open as the page starts: nobody pressed anything yet, so nothing is asked.
+      expect(reveal).not.toHaveBeenCalled();
+      const toggle = screen.getByTestId("front-page-panel-toggle");
+      fireEvent.click(toggle);
+      expect(reveal).not.toHaveBeenCalled();
+      fireEvent.click(toggle);
+      expect(reveal).toHaveBeenCalledTimes(1);
+      // The AI key is behind the same lock: one ask opens both.
+      expect(revealKeys).toHaveBeenCalledTimes(1);
     });
 
     it("while the schedule is read, Print waits for it, then prints", async () => {
@@ -3077,7 +3098,7 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     });
 
     it.each([
-      ["Unlock", { status: "locked" }],
+      ["Open settings", { status: "locked" }],
       ["Try again", { status: "failed", error: "Your signer didn't answer." }],
     ])("the second click of a double-click on %s prints nothing and opens nothing", async (_name, closed) => {
       vi.useFakeTimers({ toFake: ["Date"] });
@@ -3086,7 +3107,7 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
         state.print.mockReturnValue(new Promise(() => {}));
         const { rerender } = renderWithProviders(<FrontPagePage />);
         await screen.findByRole("button", { name: "Print without them" });
-        // Unlocked between the two clicks: Print and the settings are where Unlock was.
+        // Opened between the two clicks: Print and the settings are where the button was.
         state.schedule = scheduleWith([["cron", "0 6 * * *", "UTC", "1"]]);
         rerender(<FrontPagePage />);
         fireEvent.click(screen.getByTestId("front-page-print"));
