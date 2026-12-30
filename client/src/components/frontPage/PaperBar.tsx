@@ -1,17 +1,6 @@
 import { useRef, type ComponentType, type ReactNode, type RefObject } from "react";
-import {
-  AlertTriangle,
-  Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  Ellipsis,
-  Info,
-  Link2,
-  Loader2,
-  Settings2,
-} from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, Download, Ellipsis, Info, Link2, Loader2, Settings2 } from "lucide-react";
+import { AskMenuItem } from "@/components/share/eventPage/AskMenuItem";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import {
@@ -22,6 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Newsstand, namesOf, type StandPaper } from "@/components/frontPage/Newsstand";
+import { useAssistant } from "@/hooks/useAssistant";
 import { useCopied } from "@/hooks/useCopied";
 import { cn } from "@/lib/utils";
 
@@ -33,6 +23,8 @@ export interface BarAction {
   /** Tells one action from the next: a new one brings the bars back. */
   kind: string;
   label: string;
+  /** The same in fewer letters, for a phone's bar. */
+  short?: string;
   /** Said to a screen reader and a pointer, where the label alone doesn't say it all. */
   says?: string;
   state: "do" | "busy" | "trouble" | "done";
@@ -118,12 +110,13 @@ function Reveal({
 }
 
 /**
- * The Observer's one bar: which paper this is and the way to the others, the one thing there is
- * to do (when there is one), the paper's own actions in words, and "Your paper".
+ * The Observer's own part of the one bar over it (HeaderBar `page`): which paper this is and the
+ * way to the others, the one thing there is to do (when there is one), "Your paper", and the rest
+ * in words under "…".
  */
 export function PaperBar({
   narrow,
-  title,
+  phone,
   papers,
   current,
   onPick,
@@ -139,8 +132,8 @@ export function PaperBar({
 }: {
   /** No room beside the paper: what the bar opens comes up from the foot of the screen. */
   narrow: boolean;
-  /** The page's name for a screen reader: the day on it. */
-  title: string;
+  /** The app's tab bar is up: this bar has no room for the chat's button, so it is under "…". */
+  phone: boolean;
   papers: readonly StandPaper[];
   /** The paper on the page; a day there is none for is in none of `papers`. */
   current: string;
@@ -161,25 +154,13 @@ export function PaperBar({
   const act = useRef<HTMLButtonElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   const { copied, failed, copy } = useCopied();
+  const chat = !!useAssistant() && phone;
   const close = () => onOpen(null);
   const at = papers.findIndex((p) => p.day === current);
   const here = at < 0 ? null : papers[at];
   const names = here && namesOf(here);
-  const turn = (label: string, to: StandPaper | undefined, icon: ReactNode, testId: string) => (
-    <Button
-      variant="ghost"
-      size="icon"
-      className="hidden h-9 w-9 shrink-0 text-muted-foreground lg:inline-flex"
-      aria-label={label}
-      title={to ? `${label}: ${to.date}` : label}
-      disabled={!to}
-      onClick={() => to && onPick(to.day)}
-      data-testid={testId}
-    >
-      {icon}
-    </Button>
-  );
-  const small = "h-9 shrink-0 gap-1.5 px-2.5 text-sm shadow-none hover:shadow-none sm:px-3";
+  const small = "h-9 shrink-0 gap-1.5 px-2 text-sm shadow-none hover:shadow-none sm:px-3";
+  const words = (phone && action?.short) || action?.label;
   const Icon = action?.icon;
   const icon =
     action?.state === "busy" ? (
@@ -193,18 +174,8 @@ export function PaperBar({
     );
 
   return (
-    <div className="flex h-12 items-center gap-0.5 px-2 sm:gap-1 sm:px-4 short:h-10" data-testid="front-page-header">
-      <h1 className="sr-only" data-testid="front-page-day">
-        {title}
-      </h1>
+    <div className="flex min-w-0 flex-1 items-center gap-0.5 sm:gap-1" data-testid="front-page-header">
       <nav aria-label="Editions" className="flex min-w-0 flex-1 items-center">
-        {papers.length > 1 &&
-          turn(
-            "The paper before",
-            papers[at + 1],
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" />,
-            "front-page-older",
-          )}
         {papers.length > 0 ? (
           <Button
             ref={date}
@@ -229,13 +200,6 @@ export function PaperBar({
         ) : (
           <span className="truncate px-2 text-base font-semibold text-foreground">The Observer</span>
         )}
-        {papers.length > 1 &&
-          turn(
-            "The paper after",
-            at > 0 ? papers[at - 1] : undefined,
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />,
-            "front-page-newer",
-          )}
       </nav>
 
       {action &&
@@ -254,18 +218,35 @@ export function PaperBar({
             variant={action.state === "do" ? "primary" : "secondary"}
             className={small}
             title={action.says}
-            aria-label={action.says ? `${action.label}: ${action.says}` : undefined}
+            aria-label={
+              action.says ? `${action.label}: ${action.says}` : words === action.label ? undefined : action.label
+            }
             aria-haspopup={action.details ? "dialog" : undefined}
             aria-expanded={action.details ? open === "action" : undefined}
             disabled={!action.details && !action.onPress}
             onClick={() => (action.details ? onOpen(open === "action" ? null : "action") : action.onPress?.())}
             data-testid="front-page-action"
           >
-            {icon} {action.label}
+            {icon} {words}
           </Button>
         ))}
 
-      {(onDownload || link) && (
+      <Button
+        variant={panelOpen ? "secondary" : "ghost"}
+        size="sm"
+        className={cn(small, "text-foreground")}
+        onClick={onTogglePanel}
+        aria-expanded={panelOpen}
+        aria-controls={panelOpen ? panelId : undefined}
+        data-testid="front-page-panel-toggle"
+      >
+        {/* In words wherever they fit: on the narrowest phones, and beside the installed app's
+            Back (HeaderBar), they left no room for the day. */}
+        <Settings2 className="hidden h-4 w-4 group-data-[back]/bar:block sm:block narrow:block" aria-hidden="true" />
+        <span className="group-data-[back]/bar:sr-only narrow:sr-only">Your paper</span>
+      </Button>
+
+      {(onDownload || link || chat) && (
         <DropdownMenu
           open={open === "menu"}
           onOpenChange={(next) => (next ? onOpen("menu") : open === "menu" && close())}
@@ -284,6 +265,7 @@ export function PaperBar({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
+            {chat && <AskMenuItem className="gap-2.5 py-2.5" />}
             {link && (
               <DropdownMenuItem
                 className="gap-2.5 py-2.5"
@@ -315,19 +297,6 @@ export function PaperBar({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-
-      <Button
-        variant={panelOpen ? "secondary" : "ghost"}
-        size="sm"
-        className={cn(small, "text-foreground")}
-        onClick={onTogglePanel}
-        aria-expanded={panelOpen}
-        aria-controls={panelOpen ? panelId : undefined}
-        data-testid="front-page-panel-toggle"
-      >
-        <Settings2 className="hidden h-4 w-4 sm:block" aria-hidden="true" />
-        <span>Your paper</span>
-      </Button>
 
       <Reveal
         narrow={narrow}

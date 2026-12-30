@@ -211,6 +211,15 @@ describe("closing the sheet", () => {
     expect(sheetOpen()).toBe(false);
   });
 
+  it("so does a press on the page behind it, where a wide screen leaves some to see", () => {
+    render(<MobileSearchOverlay />);
+    act(() => openMobileSearch());
+    fireEvent.mouseDown(input());
+    expect(sheetOpen()).toBe(true);
+    fireEvent.mouseDown(screen.getByTestId("mobile-search-overlay"));
+    expect(sheetOpen()).toBe(false);
+  });
+
   it("an Escape the field took — closing its date picker — leaves the sheet and the words", () => {
     renderOpen();
     input().value = "gm since:";

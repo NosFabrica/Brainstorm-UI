@@ -57,6 +57,7 @@ import {
 import type { AppKey } from "@/components/AppsLauncher";
 import { Nip05Handle } from "@/components/Nip05Check";
 import { useInstallApp } from "@/components/InstallApp";
+import { DmBadge } from "@/components/messages/MessagesNavButton";
 import { hasOwnScores } from "@/lib/ownScores";
 import { useKeptScreens } from "@/lib/assistant/screens/kept";
 
@@ -236,6 +237,8 @@ interface AccountMenuBodyProps {
   /** The app's main places. The phone's sheet leaves them out: its bottom bar has them. */
   tiles?: boolean;
   active?: AppKey;
+  /** Count new messages on Messages: the header has no button that does. */
+  newMessages?: boolean;
   onNavigate: (path: string) => void;
   onInvite: () => void;
   onRequestLogout: () => void;
@@ -259,6 +262,7 @@ export function AccountMenuBody({
   isAdmin,
   tiles = true,
   active,
+  newMessages,
   onNavigate,
   onInvite,
   onRequestLogout,
@@ -403,7 +407,7 @@ export function AccountMenuBody({
           </div>
         )}
 
-        {tiles && <Tiles of={PLACES} active={active} onNavigate={onNavigate} />}
+        {tiles && <Tiles of={PLACES} active={active} newMessages={newMessages} onNavigate={onNavigate} />}
         <Tiles of={YOURS} onNavigate={onNavigate} />
       </div>
 
@@ -530,7 +534,17 @@ function IconButton({
   );
 }
 
-function Tiles({ of, active, onNavigate }: { of: Tile[]; active?: AppKey; onNavigate: (path: string) => void }) {
+function Tiles({
+  of,
+  active,
+  newMessages,
+  onNavigate,
+}: {
+  of: Tile[];
+  active?: AppKey;
+  newMessages?: boolean;
+  onNavigate: (path: string) => void;
+}) {
   return (
     <div className="grid auto-cols-fr grid-flow-col gap-2">
       {of.map(({ key, label, path, icon: Icon, testId }) => {
@@ -543,13 +557,14 @@ function Tiles({ of, active, onNavigate }: { of: Tile[]; active?: AppKey; onNavi
             onClick={() => onNavigate(path)}
             aria-current={isActive ? "page" : undefined}
             className={
-              "flex flex-col items-center justify-center gap-1.5 rounded-xl border px-1 py-3 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent/50 " +
+              "relative flex flex-col items-center justify-center gap-1.5 rounded-xl border px-1 py-3 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent/50 " +
               (isActive
                 ? "border-brand-accent/40 bg-brand-primary/[0.10] ring-1 ring-inset ring-brand-primary/25 dark:bg-brand-primary/25"
                 : "border-white/60 bg-white/[0.55] hover:bg-white/80 dark:border-white/10 dark:bg-white/[0.06] dark:hover:bg-white/[0.12]")
             }
             data-testid={testId}
           >
+            {newMessages && key === "messages" && <DmBadge className="left-[calc(50%+4px)] top-1.5" />}
             <Icon
               className={
                 "h-5 w-5 " +

@@ -1349,6 +1349,8 @@ describe("the Brainstorm Assistant", () => {
     await waitFor(() => expect(screen.getByTestId("bar")).toContainElement(screen.getByTestId("add-by-asking-open")));
     const docked = screen.getByTestId("add-by-asking-open");
     expect(docked.className).not.toContain("fixed");
+    // One of the bar's tools, and quiet: the bar's one filled button is the page's own.
+    expect(docked.className.split(" ")).not.toContain("bg-brand-primary");
     // What else floats in the corner (back to top) has nothing to stand over.
     expect(corner()).toBe("");
     // The same button, opened the same way.

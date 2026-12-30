@@ -35,11 +35,12 @@ export function Launcher({
       onFocus={onReach}
       title={CHAT_NAME}
       className={cn(
-        "flex items-center justify-center rounded-full bg-brand-primary text-white",
+        "flex items-center justify-center rounded-full",
         dock
-          ? "relative h-9 w-9 shrink-0 shadow-sm"
+          ? // Quiet, in a bar whose one filled button is the page's own.
+            "relative h-9 w-9 shrink-0 bg-brand-primary/10 text-brand-primary transition-colors hover:bg-brand-primary/20 dark:bg-brand-primary/25 dark:text-brand-link"
           : // Over whatever stands at the foot of the window (lib/bottomChrome): a phone's tab bar, a player.
-            "fixed bottom-[calc(1.25rem+var(--bs-bottom-chrome,0px))] right-5 z-40 h-12 w-12 shadow-xl",
+            "fixed bottom-[calc(1.25rem+var(--bs-bottom-chrome,0px))] right-5 z-40 h-12 w-12 bg-brand-primary text-white shadow-xl",
       )}
       data-testid="add-by-asking-open"
       data-docked={dock ? "" : undefined}

@@ -20,6 +20,7 @@ function at(width: number) {
 }
 afterEach(() => {
   cleanup();
+  openMock.mockClear();
   at(1024);
   installed = false;
   window.history.replaceState(null, "", "/");
@@ -120,6 +121,26 @@ describe("the header bar", () => {
     expect(openMock).toHaveBeenCalled();
   });
 
+  // A page that is all reading (the Observer's paper) has one bar, not two: its own is drawn in
+  // the header's row, where the box would be, and search is the magnifier.
+  it("draws a page's own bar in its row, with search a press away and no box", () => {
+    at(1280);
+    render(
+      <HeaderBar testId="bar" page={<nav data-testid="own" />}>
+        <span data-testid="account" />
+      </HeaderBar>,
+    );
+    const row = screen.getByTestId("bar").firstElementChild!;
+    const order = ["header-brand", "own", "header-search-mobile", "account"].map((id) => screen.getByTestId(id));
+    order.forEach((el) => expect(row).toContainElement(el));
+    order.slice(1).forEach((el, i) => {
+      expect(order[i].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+    expect(screen.queryByTestId("header-box")).toBeNull();
+    fireEvent.click(screen.getByTestId("header-search-mobile"));
+    expect(openMock).toHaveBeenCalled();
+  });
+
   it("search={false} leaves out both", () => {
     at(1024);
     render(<HeaderBar search={false} />);
@@ -148,6 +169,18 @@ describe("the header bar", () => {
       fireEvent.click(screen.getByTestId("header-back"));
       expect(back).toHaveBeenCalledWith(-1);
       back.mockRestore();
+    });
+
+    it("tells the page's own bar in its row, which has that much less room", () => {
+      installed = true;
+      visit("/front-page", 2);
+      render(<HeaderBar testId="bar" page={<nav />} />);
+      expect(screen.getByTestId("header-back")).toBeInTheDocument();
+      expect(screen.getByTestId("bar").firstElementChild).toHaveAttribute("data-back");
+      cleanup();
+      visit("/front-page", 0);
+      render(<HeaderBar testId="bar" page={<nav />} />);
+      expect(screen.getByTestId("bar").firstElementChild).not.toHaveAttribute("data-back");
     });
 
     it("not on a tab's own screen, nor where nothing in the app sits behind", () => {
