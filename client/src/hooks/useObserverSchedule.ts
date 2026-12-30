@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useActiveAccount } from "applesauce-react/hooks";
-import { canSignUnasked } from "@/accounts/signing";
+import { canSignSilently } from "@/accounts/signing";
 import type { BrainstormAccount } from "@/accounts/metadata";
 import { SCHEDULE_D, SCHEDULE_KIND } from "@/lib/frontPage/observerSchedule";
 import { readTask, runnersOf, type ScheduledTask, type TaskTags } from "@/lib/scheduledTasks";
@@ -18,10 +18,7 @@ export type ObserverScheduleState =
   | { status: "loading" }
   /** Asked, and there is no event: no device has set up the morning paper. */
   | { status: "none" }
-  /**
-   * There is one, and reading it would ask the user: our unlock prompt for a Locked local
-   * key, or the extension's or bunker's own for theirs. Waits for them to ask (`reveal`).
-   */
+  /** There is one, and reading it would raise our own unlock prompt: waits for the user to ask (`reveal`). */
   | { status: "locked" }
   /** The signer didn't decrypt it (a bunker timed out, an extension prompt was dismissed): `reveal` asks again. */
   | { status: "failed"; error: string }
@@ -30,7 +27,7 @@ export type ObserverScheduleState =
   | { status: "unreadable" };
 
 export type ObserverSchedule = ObserverScheduleState & {
-  /** Decrypt at the user's request: Unlock, or Retry after a failure. */
+  /** Decrypt at the user's request: opening the panel, or Retry after a failure. */
   reveal: () => void;
   /** Ask the relays again (a morning come due, the page shown again after a minute away), at most once a minute. */
   refresh: () => void;
@@ -58,12 +55,19 @@ const NONE: ObserverScheduleState = { status: "none" };
 const REFRESH_MIN_MS = 60_000;
 /** Away at least this long, the page shown again asks again: a quick tab switch doesn't. */
 const RESUME_AWAY_MS = 60_000;
-/**
- * After an Unlock, how long a newer event (a device's edit landing, the next read) is read
- * too while the page is on screen, without asking again. Past it, a newer event waits for
- * the next Unlock: an extension or bunker prompts for each decrypt, and nobody asked.
- */
-const REVEAL_WINDOW_MS = 2 * 60_000;
+
+/** Resolves once the page is on screen: at once, if it is. `signal` lets go of the wait. */
+function whenShown(signal: AbortSignal): Promise<void> {
+  if (document.visibilityState !== "hidden") return Promise.resolve();
+  return new Promise((resolve) => {
+    const look = () => {
+      if (document.visibilityState === "hidden") return;
+      document.removeEventListener("visibilitychange", look);
+      resolve();
+    };
+    document.addEventListener("visibilitychange", look, { signal });
+  });
+}
 
 function fromRead(read: ScheduleRead, author: string, eventId: string, createdAt: number): ObserverScheduleState {
   if (read.status === "ready") {
@@ -74,13 +78,12 @@ function fromRead(read: ScheduleRead, author: string, eventId: string, createdAt
 
 /**
  * The Active Account's synced morning schedule, live from the store: a save shows as
- * soon as a relay takes it. Decrypting never asks the user by itself: only a key held here
- * that opens silently decrypts on load; an extension or bunker, which prompts for every
- * request, and a Locked key report `locked` until `reveal()`. A reveal is for the event
- * it was given for, and for any newer one that lands within two minutes while the page is
- * shown; a newer event after that is `locked` again until the next reveal. Each event is
- * decrypted once (`readSchedule` joins a read already out), so the ask settling while a
- * decrypt is out doesn't start a second.
+ * soon as a relay takes it. It opens by itself, as the reader's AI keys do (useAgentKeys):
+ * an extension or bunker is asked, and most remember the answer. Two things wait: a Locked key,
+ * whose unlock is ours to raise and is `locked` until `reveal()`, and any event while the page is
+ * hidden, so a signer never asks somebody who isn't looking. Each event is decrypted once
+ * (`readSchedule` joins a read already out), so the ask settling while a decrypt is out doesn't
+ * start a second.
  */
 export function useObserverSchedule(): ObserverSchedule {
   const account = useActiveAccount() as BrainstormAccount | undefined;
@@ -96,16 +99,9 @@ export function useObserverSchedule(): ObserverSchedule {
   const createdAt = event?.created_at ?? 0;
 
   // Each reveal() is a fresh ask, so a declined unlock or a failed decrypt can be tried
-  // again. It is the account's ask, for the event on show: switching accounts doesn't carry
-  // it to the next, and a newer event is covered only within the window (REVEAL_WINDOW_MS).
-  const [asks, setAsks] = useState<{ pubkey: string | undefined; n: number; eventId?: string; at: number }>({
-    pubkey,
-    n: 0,
-    at: 0,
-  });
+  // again. It is the account's ask: switching accounts doesn't carry it to the next.
+  const [asks, setAsks] = useState({ pubkey, n: 0 });
   const askCount = asks.pubkey === pubkey ? asks.n : 0;
-  const eventRef = useRef(eventId);
-  eventRef.current = eventId;
   // Tagged with whose it is: after a switch the last account's never reads as this one's.
   // A newer event of the same account keeps the last one showing until it is read.
   const [read, setRead] = useState<{ pubkey: string; value: ObserverScheduleState } | null>(null);
@@ -114,6 +110,7 @@ export function useObserverSchedule(): ObserverSchedule {
     const acct = accountRef.current;
     if (!acct || !pubkey || !eventId || !event) return;
     let live = true;
+    const left = new AbortController();
     const set = (value: ObserverScheduleState) => {
       if (live) setRead({ pubkey, value });
     };
@@ -122,12 +119,10 @@ export function useObserverSchedule(): ObserverSchedule {
       set(fromRead(done, pubkey, eventId, createdAt));
       return;
     }
-    // Asked for: this event, or one landing just after the ask while they are looking.
-    const asked =
-      askCount > 0 &&
-      (asks.eventId === eventId || (Date.now() - asks.at < REVEAL_WINDOW_MS && document.visibilityState !== "hidden"));
     void (async () => {
-      if (!asked && !(await canSignUnasked(acct))) {
+      await whenShown(left.signal);
+      if (!live) return;
+      if (askCount === 0 && !(await canSignSilently(acct))) {
         set({ status: "locked" });
         return;
       }
@@ -140,8 +135,9 @@ export function useObserverSchedule(): ObserverSchedule {
     })();
     return () => {
       live = false;
+      left.abort();
     };
-  }, [pubkey, eventId, askCount]); // eslint-disable-line react-hooks/exhaustive-deps -- `asks` changes with askCount
+  }, [pubkey, eventId, askCount]); // eslint-disable-line react-hooks/exhaustive-deps -- keyed on whose and which event
 
   // When the relays last answered, as the service recorded it: an ask that settled on a
   // timeout, or one settled minutes ago in askOnce's window, isn't a check made now.
@@ -175,16 +171,7 @@ export function useObserverSchedule(): ObserverSchedule {
     [refresh],
   );
 
-  const reveal = useCallback(
-    () =>
-      setAsks((a) => ({
-        pubkey,
-        n: (a.pubkey === pubkey ? a.n : 0) + 1,
-        eventId: eventRef.current,
-        at: Date.now(),
-      })),
-    [pubkey],
-  );
+  const reveal = useCallback(() => setAsks((a) => ({ pubkey, n: (a.pubkey === pubkey ? a.n : 0) + 1 })), [pubkey]);
 
   let value: ObserverScheduleState;
   if (!event) value = held.settled ? NONE : LOADING;

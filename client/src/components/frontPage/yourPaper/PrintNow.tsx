@@ -104,8 +104,9 @@ export function PrintButton({
 }
 
 /**
- * The paper's settings, closed: the way to open them, and a paper without them for a reader who
- * would rather not. A print can't use settings it can't read (services/printJob).
+ * The paper's settings, still closed: the account is locked here and nobody has asked yet, or the
+ * signer didn't answer. The way to open them, and a paper without them for a reader who would
+ * rather not. A print can't use settings it can't read (services/printJob).
  */
 export function LockedSettings({
   failed,
@@ -125,10 +126,12 @@ export function LockedSettings({
     <div className="space-y-3 rounded-xl border border-border p-4 text-center" data-testid="front-page-settings-closed">
       <Lock className="mx-auto h-5 w-5 text-muted-foreground" aria-hidden="true" />
       <p className="text-sm text-foreground">
-        {failed ? "Your paper's settings didn't open." : "Your paper's settings are locked. Only you can open them."}
+        {failed
+          ? "Your paper's settings didn't open."
+          : "Your account is locked on this device, and your paper's settings with it."}
       </p>
       <Button ref={printRef} size="lg" className="w-full" onClick={onOpen}>
-        {failed ? "Try again" : "Unlock"}
+        {failed ? "Try again" : "Open settings"}
       </Button>
       {onPrint && (
         <div className="space-y-1">
