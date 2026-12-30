@@ -247,6 +247,19 @@ describe("where the signer wants to be reached", () => {
     expect(fake.received.map((r) => r.method)).toEqual(["connect", "switch_relays", "get_public_key"]);
   });
 
+  // Amber, measured 2026-12-30: it answered `switch_relays` in 0.4 s with a JSON string of
+  // four relays, we stayed on the pairing relay, and `get_public_key` timed out.
+  it("moves when the signer names its relays as a JSON string, as Amber does", async () => {
+    const fake = createFakeRemoteSigner();
+    installRemoteTransport(fake.pool);
+    fake.wantsRelays(["wss://the-signer-moved-here", "wss://and-here"], "json");
+
+    const account = await connectWithBunkerURI(fake.bunkerURI({ relays: ["wss://theirs"] }));
+
+    expect(account.signer.relays).toEqual(["wss://the-signer-moved-here/", "wss://and-here/"]);
+    expect(fake.received.map((r) => r.method)).toEqual(["connect", "switch_relays", "get_public_key"]);
+  });
+
   it("stays where it is when the signer doesn't implement it", async () => {
     const fake = createFakeRemoteSigner();
     installRemoteTransport(fake.pool);

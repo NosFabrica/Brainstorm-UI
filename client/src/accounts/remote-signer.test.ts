@@ -115,6 +115,16 @@ describe("relays", () => {
     expect(await withConfiguredRelay("not a url")).toEqual([FALLBACK_NIP46_RELAY]);
   });
 
+  it("reads the relays a signer names from an array or a JSON string, and nothing else", async () => {
+    const { relaysNamed } = await import("./remote-signer");
+    expect(relaysNamed(["wss://a.example", "wss://a.example/", "not a url"])).toEqual(["wss://a.example/"]);
+    expect(relaysNamed('["wss://a.example","wss://b.example"]')).toEqual(["wss://a.example/", "wss://b.example/"]);
+    expect(relaysNamed("ack")).toBeNull();
+    expect(relaysNamed("[]")).toBeNull();
+    expect(relaysNamed(null)).toBeNull();
+    expect(relaysNamed('{"relays":["wss://a.example"]}')).toBeNull();
+  });
+
   it("puts the narrow set in the URI even though the signer listens broadly", () => {
     installRemoteTransport(createFakeRemoteSigner().pool);
     const signer = new RemoteSigner({ relays: advertisedRelays(), requireConnectSecret: true });

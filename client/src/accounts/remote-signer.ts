@@ -105,6 +105,26 @@ export function advertisedRelays(): string[] {
   return [safeRelayURL(configured) ?? FALLBACK_NIP46_RELAY];
 }
 
+/** The most relays a signer may move us onto: each is a subscription held for the session. */
+const MAX_SIGNER_RELAYS = 8;
+
+/** The relays a `switch_relays` answer names: an array, or the same as a JSON string. */
+export function relaysNamed(result: unknown): string[] | null {
+  let list: unknown = result;
+  if (typeof result === "string") {
+    try {
+      list = JSON.parse(result);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(list)) return null;
+  const relays = [
+    ...new Set(list.flatMap((url) => (typeof url === "string" ? (safeRelayURL(url.trim()) ?? []) : []))),
+  ].slice(0, MAX_SIGNER_RELAYS);
+  return relays.length ? relays : null;
+}
+
 /** `ws(s)://` or nothing. An unparseable configured value must not be advertised. */
 function safeRelayURL(configured: string): string | null {
   if (!configured) return null;
@@ -354,9 +374,20 @@ export class RemoteSigner extends NostrConnectSigner {
    * precisely the signer the feature exists for.
    */
   override async switchRelays(): Promise<string[] | null> {
-    const result = await withTimeout(super.switchRelays(), REQUEST_TIMEOUT_MS);
+    const result: unknown = await withTimeout(super.switchRelays(), REQUEST_TIMEOUT_MS);
+    // A NIP-46 result is a string, and Amber names its relays as a JSON string. The
+    // library moves only on an array, so we stayed where we were while Amber answered
+    // everything after this on its own relays, and the sign-in timed out.
+    const named = relaysNamed(result);
+    if (named && !Array.isArray(result)) {
+      this.relays = named;
+      if (this.listening) {
+        await this.close();
+        await this.open();
+      }
+    }
     this.isConnected = true;
-    return result;
+    return named;
   }
 
   /**
