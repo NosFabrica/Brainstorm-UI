@@ -827,6 +827,16 @@ describe("a retry after a write most relays didn't take (audit, 2026-11-12)", ()
     expect(publish).not.toHaveBeenCalled();
   });
 
+  // Success with no schedule beside it reads as "there is none" to a caller that goes by it (AddToObserver).
+  it("hands back the schedule it read when the edit changed nothing in it", async () => {
+    const event = old();
+    requestNewestWithReach.mockResolvedValueOnce({ newest: event, reach: all, sentBy: { [event.id]: relays } });
+    const res = await service.updateObserverSchedule((d) => d, { existingOnly: true });
+    expect(res).toMatchObject({ success: true });
+    expect(res.absent).toBeUndefined();
+    expect(tasks.readTask(res.doc!)?.cron).toBe("0 6 * * *");
+  });
+
   it("pausing a schedule another device already paused signs and publishes nothing", async () => {
     const paused = scheduleEvent([["task", "observer"], ["cron", "0 6 * * *", "UTC", "1"], ["paused"]]);
     requestNewestWithReach.mockResolvedValueOnce({ newest: paused, reach: all, sentBy: { [paused.id]: relays } });
