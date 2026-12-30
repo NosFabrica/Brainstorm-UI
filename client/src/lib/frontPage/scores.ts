@@ -31,12 +31,17 @@ const CONTAINERS = ".box, .band, section, aside, article";
 const NEAR_SEC = 7 * 86_400;
 
 /**
- * Carried with them, as the weather's are; the house's tokens, so a look reaches them. The goals
- * keep a face of their own: a look's may draw a 1 as a bare stroke.
+ * Carried with them, as the weather's are; the house's tokens, so a look reaches them. A team
+ * alone has the box's whole width: its result on one side, what is next on the other, where
+ * there is room for both. The goals keep a face of their own: a look's may draw a 1 as a bare
+ * stroke.
  */
 export const SCORES_CSS = `
 .scores{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:14px 26px;padding:8px 0 12px;border-bottom:1px solid var(--rule);column-span:all;font-family:var(--util);color:var(--ink-2)}
-.scores-team{max-width:420px}
+.scores-team>*{max-width:420px}
+.scores-team:only-child{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:0 26px;align-items:end}
+.scores-team:only-child .scores-match{margin-bottom:0}
+.scores-team:only-child .scores-next{padding-top:6px}
 .scores p{margin:0;font-family:var(--util);font-size:.78rem;line-height:1.4;color:var(--ink-2)}
 .scores .scores-when{font-size:.66rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3)}
 .scores-match{display:grid;grid-template-columns:1fr auto;gap:1px 12px;margin:4px 0 6px;font-size:.95rem;line-height:1.35}
@@ -114,7 +119,8 @@ export function setScores(
     const waiting = matches.waiting.find(near);
     const [next] = matches.coming;
     const row = tableOf(season).find((r) => r.team.id === team.id);
-    const board = el("div", "scores-team");
+    const result = el("div", "scores-result");
+    const ahead = el("div", "scores-next");
     if (last?.score) {
       const sides = [last.home, last.away].flatMap((side, i) => [
         el("span", side.id === team.id ? "mine" : "", side.name),
@@ -122,14 +128,14 @@ export function setScores(
         el("span", "scores-goals", `${last.score![i]}`),
         " ",
       ]);
-      board.append(el("p", "scores-when", `Full time \u00b7 ${day(last.at)} `), el("div", "scores-match", ...sides));
+      result.append(el("p", "scores-when", `Full time \u00b7 ${day(last.at)} `), el("div", "scores-match", ...sides));
     } else {
-      board.append(el("div", "scores-match", el("span", "mine", team.name)));
+      result.append(el("div", "scores-match", el("span", "mine", team.name)));
     }
-    if (waiting) board.append(line("No result yet", told(waiting, team.id)));
-    if (next) board.append(line("Next in the league", told(next, team.id)));
-    if (row) board.append(line("In the league", ordinal(row.place)));
-    return board;
+    if (waiting) ahead.append(line("No result yet", told(waiting, team.id)));
+    if (next) ahead.append(line("Next in the league", told(next, team.id)));
+    if (row) ahead.append(line("In the league", ordinal(row.place)));
+    return el("div", "scores-team", result, ...(ahead.hasChildNodes() ? [ahead] : []));
   };
 
   const own = (made: HTMLElement) => {
