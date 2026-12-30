@@ -12,6 +12,7 @@ import {
   Compass,
   LayoutDashboard,
   FileText,
+  HeartPulse,
   ListPlus,
   MessageCircle,
   PenLine,
@@ -23,7 +24,8 @@ import {
   ScrollText,
   Search,
   Settings,
-  Sparkles,
+  SquareSlash,
+  UserPlus,
   Vote,
   type LucideIcon,
 } from "lucide-react";
@@ -31,7 +33,7 @@ import type { SlashItem } from "@/lib/assistant/instructions/format";
 import { cn } from "@/lib/utils";
 import { isTouchScreen } from "@/lib/touchScreen";
 
-/** A picture for those that have one here; a skill added later has the plain one until it's given its own. */
+/** Each skill's picture. One without has a /, and fails the test. */
 const ICONS: Record<string, LucideIcon> = {
   post: PenLine,
   article: FileText,
@@ -48,11 +50,13 @@ const ICONS: Record<string, LucideIcon> = {
   trending: BarChart3,
   feed: Rss,
   replies: Bell,
+  health: HeartPulse,
+  follow: UserPlus,
   summarize: ScrollText,
   setting: Settings,
   screen: LayoutDashboard,
 };
-export const slashIcon = (slash: string): LucideIcon => ICONS[slash] ?? Sparkles;
+export const slashIcon = (slash: string): LucideIcon => ICONS[slash] ?? SquareSlash;
 
 export interface SlashMenuState {
   open: boolean;
@@ -183,7 +187,13 @@ export function SlashMenu({ menu }: { menu: SlashMenuState }) {
                   i === at && "bg-slate-100 dark:bg-slate-800",
                 )}
               >
-                <Icon className="h-4 w-4 shrink-0 text-slate-600 dark:text-slate-300" aria-hidden />
+                <Icon
+                  className={cn(
+                    "h-4 w-4 shrink-0",
+                    i === at ? "text-brand-primary dark:text-brand-link" : "text-slate-600 dark:text-slate-300",
+                  )}
+                  aria-hidden
+                />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium text-slate-900 dark:text-slate-100">{item.title}</span>
                   <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{item.hint}</span>
