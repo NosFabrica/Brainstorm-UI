@@ -54,6 +54,7 @@ vi.mock("@/services/support", () => ({ SUPPORT_QUERY_KEY: ["support"], fetchSupp
 vi.mock("@/lib/supportSeen", () => ({ unreadCount: () => support.unread }));
 // The Account setup row's counts — the one part of the menu that reads the setup model.
 const setup = vi.hoisted(() => ({ remaining: 0, optionalRemaining: 0 }));
+vi.mock("@/hooks/useDirectMessages", () => ({ useDmBadge: () => ({ count: 3, sealed: false }) }));
 vi.mock("@/hooks/useFinishSetup", () => ({ useFinishSetup: () => setup }));
 
 const USER: AccountDisplay = {
@@ -71,11 +72,13 @@ function Panel({
   close = () => {},
   tiles,
   isAdmin = false,
+  newMessages,
 }: {
   onLogout?: () => void;
   close?: () => void;
   tiles?: boolean;
   isAdmin?: boolean;
+  newMessages?: boolean;
 }) {
   const menu = useAccountMenu(USER, onLogout, close);
   return (
@@ -84,6 +87,7 @@ function Panel({
         user={USER}
         isAdmin={isAdmin}
         tiles={tiles}
+        newMessages={newMessages}
         onNavigate={menu.onNavigate}
         onInvite={menu.onInvite}
         onRequestLogout={menu.onRequestLogout}
@@ -104,6 +108,18 @@ beforeEach(() => {
   setup.remaining = 0;
   setup.optionalRemaining = 0;
   support.unread = 0;
+});
+
+describe("new messages", () => {
+  it("are counted on Messages where the header has no button that does", () => {
+    renderWithProviders(<Panel newMessages />);
+    expect(screen.getByTestId("account-nav-messages")).toHaveTextContent("3");
+  });
+
+  it("are left to the header's own button everywhere else", () => {
+    renderWithProviders(<Panel />);
+    expect(screen.getByTestId("account-nav-messages")).not.toHaveTextContent("3");
+  });
 });
 
 describe("the identity card", () => {

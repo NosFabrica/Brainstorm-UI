@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PAPER_CSP } from "@/lib/frontPage/validate";
 import { FRAME_CSP, PAPER_GROUND, type PaperFaces } from "@/lib/frontPage/skin";
 import { nip19 } from "nostr-tools";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderWithProviders } from "@/test/utils";
 import { readTask } from "@/lib/scheduledTasks";
 import { resetPrintJob } from "@/services/printJob";
@@ -70,6 +70,8 @@ const state = vi.hoisted(() => ({
   facesLoad: null as null | Promise<PaperFaces>,
   /** The faces found by the time a paper stops waiting for them. */
   facesSoFar: undefined as PaperFaces | undefined,
+  /** The chat, for whoever has it. */
+  chat: null as null | { open: () => void },
   /** Whether Brainstorm AI prints here (hooks/useHouseModel): not offered, unless a test says. */
   /** What of the plan's AI is used (hooks/useAiUsage); nothing known, unless a test says. */
   usage: null as unknown,
@@ -101,8 +103,16 @@ vi.mock("@/lib/eventCache", async (importOriginal) => ({
 
 vi.mock("@/components/AppHeader", () => ({
   // The header itself is another test's: here, only what the page asks of it.
-  AppHeader: ({ cornerDock }: { cornerDock?: boolean }) =>
-    cornerDock ? <div data-testid="header-corner-dock" /> : null,
+  AppHeader: ({ cornerDock, page }: { cornerDock?: boolean; page?: React.ReactNode }) => (
+    <header>
+      {page}
+      {cornerDock && <div data-testid="header-corner-dock" />}
+    </header>
+  ),
+}));
+vi.mock("@/hooks/useAssistant", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useAssistant: () => state.chat,
 }));
 vi.mock("@/components/Footer", () => ({ Footer: () => null }));
 vi.mock("@/accounts/login-flow", () => ({ logout: vi.fn() }));
@@ -1202,11 +1212,67 @@ describe("FrontPagePage", () => {
       expect(screen.getByTestId("header-corner-dock")).toBeInTheDocument();
     });
 
-    it("names the panel's button in words at every width, not by an icon alone", async () => {
+    it("has one bar, the app's: which paper this is and what is done with it are in it", async () => {
+      lastPaper();
+      const bar = await screen.findByRole("banner");
+      for (const id of ["front-page-date", "front-page-panel-toggle", "front-page-more"])
+        expect(within(bar).getByTestId(id)).toBeInTheDocument();
+      expect(screen.getAllByTestId("front-page-date")).toHaveLength(1);
+    });
+
+    it("says Print shorter on a phone, whose bar is short of room, and the whole of it aloud", async () => {
+      const width = window.innerWidth;
+      window.innerWidth = 390;
+      try {
+        lastPaper();
+        const print = await screen.findByRole("button", { name: "Print today's" });
+        expect(print).toHaveTextContent(/^Print$/);
+      } finally {
+        window.innerWidth = width;
+      }
+    });
+
+    describe("the chat", () => {
+      const width = window.innerWidth;
+      const open = vi.fn();
+      const more = async () => {
+        lastPaper();
+        fireEvent.keyDown(await screen.findByTestId("front-page-more"), { key: "Enter" });
+        await screen.findByTestId("front-page-info");
+        return screen.queryByRole("menuitem", { name: "Ask Brainstorm" });
+      };
+      afterEach(() => {
+        window.innerWidth = width;
+        state.chat = null;
+        open.mockClear();
+      });
+
+      it("is under More on a phone, whose bar has no room for its button", async () => {
+        window.innerWidth = 390;
+        state.chat = { open };
+        fireEvent.click((await more())!);
+        await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+      });
+
+      it("is in the bar on a wider screen, and not said twice", async () => {
+        state.chat = { open };
+        expect(await more()).toBeNull();
+      });
+
+      it("is not offered to someone it isn't for", async () => {
+        window.innerWidth = 390;
+        expect(await more()).toBeNull();
+      });
+    });
+
+    it("names the panel's button in words, not by an icon alone, wherever the bar has room for them", async () => {
       lastPaper();
       const toggle = await screen.findByTestId("front-page-panel-toggle");
       const words = within(toggle).getByText("Your paper");
-      expect(words.className).not.toMatch(/\bhidden\b|sr-only/);
+      expect(words.className.split(" ").filter((c) => /hidden|sr-only/.test(c))).toEqual([
+        "group-data-[back]/bar:sr-only",
+        "narrow:sr-only",
+      ]);
     });
 
     it("lies under the bars at its two ends alone: the paper keeps clear of them itself, and has the rest", async () => {
@@ -1214,6 +1280,31 @@ describe("FrontPagePage", () => {
       const frame = await screen.findByTestId("front-page-frame");
       expect(frame.getAttribute("srcdoc")).toContain("--bs-room-top");
       expect(frame.closest("[data-testid=front-page-paper]")!.className).not.toMatch(/(^|\s)(p|py)-/);
+    });
+
+    it("keeps its one bar on a wide screen while the paper is read, and gives a phone the whole screen", async () => {
+      const width = window.innerWidth;
+      try {
+        for (const [wide, moved] of [
+          [1280, ""],
+          [390, "translateY(-57px)"],
+        ] as const) {
+          window.innerWidth = wide;
+          lastPaper();
+          const frame = (await screen.findByTestId("front-page-frame")) as HTMLIFrameElement;
+          let y = 0;
+          const inside = frame.contentWindow!;
+          Object.defineProperty(inside, "scrollY", { configurable: true, get: () => y });
+          Object.defineProperty(inside, "innerHeight", { configurable: true, value: 700 });
+          Object.defineProperty(inside.document.documentElement, "scrollHeight", { configurable: true, value: 9000 });
+          for (y of [0, 300, 600]) await act(async () => void (await new Promise((done) => setTimeout(done, 130))));
+          expect(screen.getByTestId("front-page-view")).toHaveAttribute("data-reading", "true");
+          expect(screen.getByRole("banner").parentElement!.style.transform).toBe(moved);
+          cleanup();
+        }
+      } finally {
+        window.innerWidth = width;
+      }
     });
 
     it("steps the bars and the tab bar aside while the paper is read, and back at a turn or by keyboard", async () => {
@@ -1331,7 +1422,7 @@ describe("FrontPagePage", () => {
         renderWithProviders(<FrontPagePage />);
         await screen.findByTestId("front-page-frame");
         expect(screen.queryByTestId("front-page-panel")).toBeNull();
-        expect(screen.getByTestId("front-page-action")).toHaveTextContent("Print today's");
+        expect(screen.getByTestId("front-page-action")).toHaveTextContent(/^Print$/);
         fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
         const press = within(await screen.findByTestId("front-page-panel")).getByTestId("front-page-print");
         await waitFor(() => expect(press).not.toBeDisabled());
@@ -1706,14 +1797,13 @@ describe("FrontPagePage", () => {
     expect(about).toHaveTextContent("No. OLD001");
     fireEvent.keyDown(about, { key: "Escape" });
 
-    // The paper after it is a press away, and there is none before it.
-    expect(screen.getByTestId("front-page-older")).toBeDisabled();
-    fireEvent.click(screen.getByTestId("front-page-newer"));
+    // Another is a press away in the same list, which is the one way between them.
+    expect(screen.queryByRole("button", { name: /The paper (before|after)/ })).toBeNull();
+    await pickPaper("2026-11-10");
     await waitFor(() => expect(window.location.search).toBe("?day=2026-11-10"));
     await pickPaper("today");
     await waitFor(() => expect(screen.getByTestId("front-page-today")).toBeInTheDocument());
     expect(window.location.search).toBe("");
-    expect(screen.getByTestId("front-page-newer")).toBeDisabled();
     expect(screen.getByTestId("front-page-frame").getAttribute("srcdoc")).toContain("edition 3");
   });
 

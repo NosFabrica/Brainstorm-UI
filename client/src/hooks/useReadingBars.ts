@@ -11,15 +11,13 @@ const watchShort = (told: () => void) => {
   return () => short?.removeEventListener("change", told);
 };
 
-/** The bars as they usually are, until they are measured: the app's header, and the page's own with its rule. */
-const HEADER = 56;
-const BAR = 49;
+/** The bar as it usually is, with its rule, until it is measured. */
+const BAR = 57;
 
 /**
- * The bars over something long that is read: they slide away as the reader reads on, and are
- * back as soon as they turn back. A phone, upright or on its side, gives the paper the whole
- * screen, its tab bar included; a wider screen gives up the app's header and keeps the page's
- * own bar. A reader who asked for less motion keeps them all where they are.
+ * The bars over something long that is read. A phone, upright or on its side, gives it the whole
+ * screen: the page's one bar and the tab bar slide away as the reader reads on, and are back as
+ * soon as they turn back. A wider screen keeps the bar. So does a reader who asked for less motion.
  */
 export function useReadingBars({
   reading,
@@ -29,10 +27,9 @@ export function useReadingBars({
   /** Something of the bars' is open. */ held: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
-  const header = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const line = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ header: HEADER, bar: BAR, foot: 0 });
+  const [size, setSize] = useState({ bar: BAR, foot: 0 });
   const [down, setDown] = useState(false);
   const phone = useIsMobile();
   const isShort = useSyncExternalStore(
@@ -46,23 +43,22 @@ export function useReadingBars({
   useLayoutEffect(() => {
     const measure = () => {
       const next = {
-        header: header.current?.offsetHeight || HEADER,
         bar: bar.current?.offsetHeight || BAR,
         // What the tab bar and the player take under the page: the body's own padding (lib/bottomChrome).
         foot: Math.round(parseFloat(getComputedStyle(document.body).paddingBottom) || 0),
       };
-      setSize((was) => (was.header === next.header && was.bar === next.bar && was.foot === next.foot ? was : next));
+      setSize((was) => (was.bar === next.bar && was.foot === next.foot ? was : next));
     };
     measure();
     const seen = new ResizeObserver(measure);
     // The page is as tall as the window less what stands under it, so it tells when that changes.
-    for (const el of [root.current, header.current, bar.current]) if (el) seen.observe(el);
+    for (const el of [root.current, bar.current]) if (el) seen.observe(el);
     return () => seen.disconnect();
   }, []);
 
   const whole = phone || isShort;
-  const up = away ? size.header + (whole ? size.bar : 0) : 0;
-  const bars = size.header + size.bar - up;
+  const up = away && whole ? size.bar : 0;
+  const bars = size.bar - up;
 
   // The phone's tab bar is the app's, not this page's: it is asked.
   const [tabs, setTabs] = useState(0);
@@ -76,7 +72,7 @@ export function useReadingBars({
 
   const room = useMemo<PaperRoom>(
     () => ({
-      top: size.header + size.bar,
+      top: size.bar,
       bottom: size.foot,
       bars,
       foot: Math.max(0, size.foot - (tabsAside ? tabs : 0)),
@@ -91,5 +87,5 @@ export function useReadingBars({
   useEffect(() => {
     if (!reading) setDown(false);
   }, [reading]);
-  return { root, header, bar, line, away, up, bars, room, show, onTurn: setDown, onRead };
+  return { root, bar, line, away, up, bars, room, show, onTurn: setDown, onRead };
 }

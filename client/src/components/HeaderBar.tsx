@@ -7,6 +7,7 @@ import { openMobileSearch } from "@/components/MobileSearchOverlay";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { historyDepth, stepBack } from "@/lib/historyState";
 import { isInstalledPhoneApp } from "@/lib/installedApp";
+import { cn } from "@/lib/utils";
 
 /**
  * The screens the phone tab bar opens, plus sign-in: a Back arrow there has
@@ -48,6 +49,7 @@ const SM = 640;
 export function HeaderBar({
   search = true,
   fullBleed = false,
+  page,
   back,
   children,
   testId,
@@ -59,6 +61,12 @@ export function HeaderBar({
    * frame of the panes under it. Its width is every page's: edge to edge.
    */
   fullBleed?: boolean;
+  /**
+   * The page's own bar, for one that is all reading (the Observer's paper): the two are one
+   * row. It takes the box's place, and search is the magnifier at every width; on a phone the
+   * tab bar has search and the way home, so there the row is the page's.
+   */
+  page?: ReactNode;
   /** A way back up — the /p sub-pages' "Back to <name>". */
   back?: { label: string; onClick: () => void };
   /** The right-hand cluster. */
@@ -86,13 +94,16 @@ export function HeaderBar({
       className={`sticky top-0 z-40 transition-[background-color,box-shadow,border-color] duration-300 ${
         fullBleed
           ? "border-b border-border bg-card"
-          : scrolled
-            ? "border-b border-slate-200/70 bg-white/80 shadow-sm backdrop-blur-xl dark:border-slate-800/70 dark:bg-slate-950/80 dark:shadow-none"
-            : "border-b border-transparent bg-transparent"
+          : page
+            ? "border-b border-border bg-background"
+            : scrolled
+              ? "border-b border-slate-200/70 bg-white/80 shadow-sm backdrop-blur-xl dark:border-slate-800/70 dark:bg-slate-950/80 dark:shadow-none"
+              : "border-b border-transparent bg-transparent"
       }`}
       data-testid={testId}
     >
       <div
+        data-back={backButton ? "" : undefined}
         className={
           // Pinned to the window, not to the page: edge to edge on every page, with the one
           // gutter, so the mark, the box and the account menu sit in the same place whatever
@@ -103,14 +114,16 @@ export function HeaderBar({
           // whatever the account end holds on this page. Narrower, there isn't the room for
           // that, and a centred box would sit somewhere else on each page; it starts beside
           // the mark instead, on every page.
-          "grid min-h-14 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 sm:px-6 lg:grid-cols-[1fr_minmax(0,42rem)_1fr]"
+          page
+            ? "group/bar flex min-h-14 w-full items-center gap-1 px-2 sm:px-6 md:gap-2 short:min-h-12"
+            : "grid min-h-14 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 sm:px-6 lg:grid-cols-[1fr_minmax(0,42rem)_1fr]"
         }
       >
         {/* Each end's floor sits on the row INSIDE its cell, so a cell holding more than the
             floor takes the room it needs (and the box gives way) instead of running off the
             edge of the window. */}
         <div className="flex">
-          <div className="flex shrink-0 items-center gap-3 lg:min-w-64">
+          <div className={cn("flex shrink-0 items-center gap-3", !page && "lg:min-w-64")}>
             {backButton && (
               <button
                 type="button"
@@ -125,7 +138,10 @@ export function HeaderBar({
             )}
             <Link
               href="/"
-              className="flex shrink-0 items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/50"
+              className={cn(
+                "shrink-0 items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/50",
+                page ? "hidden md:flex" : "flex",
+              )}
               aria-label="Brainstorm home"
               data-testid="header-brand"
             >
@@ -136,18 +152,27 @@ export function HeaderBar({
           </div>
         </div>
 
-        {search && !isPhone ? <HeaderSearchBox className="min-w-0 max-w-2xl flex-1" /> : <div />}
+        {page ?? (search && !isPhone ? <HeaderSearchBox className="min-w-0 max-w-2xl flex-1" /> : <div />)}
 
         <div className="flex justify-self-end">
-          <div className="flex shrink-0 items-center justify-end gap-2 sm:gap-3 lg:min-w-64">
+          <div
+            className={cn(
+              "flex shrink-0 items-center justify-end",
+              page ? "gap-1 md:gap-2" : "gap-2 sm:gap-3 lg:min-w-64",
+            )}
+          >
+            {page && <span className="mx-1 hidden h-5 w-px bg-border md:block" aria-hidden="true" />}
             {/* Opens search OVER the page — search is a lookup, not a destination. */}
-            {search && isPhone && (
+            {search && (page || isPhone) && (
               <button
                 type="button"
                 onClick={openMobileSearch}
                 aria-label="Search Brainstorm"
                 title="Search Brainstorm"
-                className="rounded-full p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-brand-deep dark:text-slate-400 dark:hover:bg-slate-800"
+                className={cn(
+                  "rounded-full p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-brand-deep dark:text-slate-400 dark:hover:bg-slate-800",
+                  page && "hidden md:block",
+                )}
                 data-testid="header-search-mobile"
               >
                 <Search className="h-5 w-5" />

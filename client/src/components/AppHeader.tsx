@@ -37,6 +37,12 @@ interface AppHeaderProps {
    * bottom corner is drawn here instead, where it covers nothing (components/CornerDock).
    */
   cornerDock?: boolean;
+  /**
+   * The page's own bar, drawn in this one (HeaderBar `page`). Beside it the app keeps what has no
+   * other place (the bell, the account); Create, Messages, Admin and what is left of setup are in
+   * the account menu, which then says there are new messages.
+   */
+  page?: ReactNode;
   /** Retained for API compatibility — headers are now uniformly transparent. */
   variant?: "dark" | "light";
 }
@@ -47,8 +53,30 @@ interface AppHeaderProps {
  * the finish-setup nudge, apps launcher + account menu on the right. Primary destinations
  * (Search/Dashboard/Network) live inside the account menu.
  */
-export function AppHeader({ user, onLogout, active, actions, search, layout = "page", cornerDock }: AppHeaderProps) {
+export function AppHeader({
+  user,
+  onLogout,
+  active,
+  actions,
+  search,
+  layout = "page",
+  cornerDock,
+  page,
+}: AppHeaderProps) {
   const app = layout === "app";
+  if (page)
+    return (
+      <HeaderBar page={page} testId="nav-app-header">
+        {/* A phone's row is the page's: the chat is under its "…" there. */}
+        {cornerDock && (
+          <span className="hidden md:contents">
+            <CornerDock />
+          </span>
+        )}
+        <NoticesButton />
+        <AccountMenu user={user} onLogout={onLogout} active={active} newMessages />
+      </HeaderBar>
+    );
   return (
     <HeaderBar search={search} fullBleed={app} testId="nav-app-header">
       {/* The "Finish setup" chip alone: its words, or a count, beside it made this end wider
