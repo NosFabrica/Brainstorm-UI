@@ -1918,6 +1918,54 @@ describe("the Brainstorm Assistant", () => {
       expect(page.getAllByTestId("assistant-chat-title").map((title) => title.textContent)).toEqual(["add octocat"]);
     });
 
+    it("folds its side menu to a strip of icons and back, from one button that stays put, and is found as it was left", async () => {
+      localStorage.removeItem("brainstorm_chats_folded");
+      const first = onItsPage();
+      const user = userEvent.setup();
+      const menu = () => screen.findByTestId("assistant-side-menu");
+      expect(await menu()).not.toHaveAttribute("data-folded");
+      const fold = within(await menu()).getByRole("button", { name: "Hide chats" });
+
+      await user.click(fold);
+      expect(await menu()).toHaveAttribute("data-folded");
+      // The same button, now the way back, with the keyboard still on it.
+      expect(fold).toHaveAccessibleName("Show chats");
+      expect(fold).toHaveAttribute("title", "Show chats");
+      expect(fold).toHaveFocus();
+      // Folded, what is left is named on a pointer's rest.
+      expect(within(await menu()).getByRole("button", { name: "New chat" })).toHaveAttribute("title", "New chat");
+
+      // Left and come back to, in this browser.
+      first.unmount();
+      onItsPage();
+      await user.click(await screen.findByRole("button", { name: "Show chats" }));
+      expect(await menu()).not.toHaveAttribute("data-folded");
+    });
+
+    it("has a new chat and the drafts that wait at the top of its side menu, over the chats", async () => {
+      localStorage.removeItem("brainstorm_chats_folded");
+      state.replies = [drafts("octocat"), says("Here's octocat.")];
+      onItsPage();
+      const menu = within(await screen.findByTestId("assistant-side-menu"));
+      const user = userEvent.setup();
+      expect(menu.queryByRole("button", { name: /Drafts/ })).toBeNull();
+      await say(user, "add octocat");
+      await screen.findByText("Here's octocat.");
+
+      const waiting = await menu.findByRole("button", { name: "Drafts: 1 waiting" });
+      await user.click(waiting);
+      expect(waiting).toHaveAttribute("aria-pressed", "true");
+      await user.click(menu.getByRole("button", { name: "New chat" }));
+      expect(await screen.findByTestId("assistant-welcome")).toBeInTheDocument();
+      expect(menu.getAllByTestId("assistant-chat-title").map((title) => title.textContent)).toEqual(["add octocat"]);
+    });
+
+    it("leaves the brand to the bar over it: its own name is for a screen reader", async () => {
+      onItsPage();
+      const page = within(await screen.findByTestId("its-page"));
+      expect(page.getByRole("heading", { level: 1, name: "Brainstorm" })).toHaveClass("sr-only");
+    });
+
     it("is the same conversation in the drawer, when the page is left", async () => {
       state.replies = [says("Which account do you mean?")];
       const first = onItsPage();
