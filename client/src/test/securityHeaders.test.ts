@@ -200,6 +200,15 @@ describe("nginx.conf's security headers", () => {
       if (body.includes(INCLUDE)) expect(body).not.toMatch(/add_header X-Content-Type-Options/);
   });
 
+  // A browser obeys the first Strict-Transport-Security it is sent, and nginx puts the
+  // source's before ours: a podcast search set a year, subdomains included, for our own host.
+  it("are ours alone where another site answers: its Strict-Transport-Security is dropped", () => {
+    const outside = locations().filter(({ body }) => /\bproxy_pass https:/.test(body));
+    expect(outside.length).toBeGreaterThan(0);
+    const passedOn = outside.filter(({ body }) => !/^ *proxy_hide_header Strict-Transport-Security;$/m.test(body));
+    expect(passedOn.map((l) => l.header.trim())).toEqual([]);
+  });
+
   it("make a config nginx accepts", () => {
     const nginx = spawnSync("nginx", ["-v"]);
     if (nginx.error) return; // no nginx here; CI's image build runs it
