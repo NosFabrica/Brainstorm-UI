@@ -426,8 +426,9 @@ Real-device checks before shipping a change here: `docs/agents/pwa-checklist.md`
   `/openlibrary/search.json` is Open Library's search, for the assistant's Books, held
   the same way. `/applepodcasts/search` and `/applepodcasts/lookup` are Apple's podcast
   directory, for the assistant's Podcasts, held to about 20 requests a minute.
-  `/wikidata/*` is four questions of Wikidata, for the assistant's News Outlets, held under
-  Wikimedia's 200 requests a minute. The APK has no such proxy.
+  `/wikidata/*` is four questions of Wikidata, for the assistant's News Outlets, Sports
+  Teams and Sports Leagues, held under Wikimedia's 200 requests a minute. The APK has no
+  such proxy.
 
 ## Accounts at rest
 

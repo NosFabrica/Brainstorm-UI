@@ -1903,8 +1903,8 @@ function Conversation({
     const asked = chatId;
     let out = added;
     for (const one of linkedFirst(all, readyAt)) {
-      // Drawn up again: it may link to one that has just gone out.
-      const [draft] = drawUp(one, out);
+      // Drawn up again, from the draft as it is kept: it may link to one that has just gone out.
+      const [draft] = drawUp(held.find((h) => h.key === one.key) ?? one, out);
       const event = draft && onScreen(asked) ? await publish(draft) : null;
       if (!event) return;
       out = { ...out, [one.key]: event };

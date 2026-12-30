@@ -355,24 +355,43 @@ vi.mock("@/services/podcastDirectory", () => ({
   showById: async () => [],
   aboutShow: async () => "Trams, after dark.",
 }));
-vi.mock("@/services/wikidata", () => ({
-  searchThings: async () => [{ id: "Q1", description: "Portuguese daily newspaper" }],
-  readThings: async () => [
-    {
-      id: "Q1",
-      name: "O Elétrico",
-      description: "Portuguese daily newspaper",
-      aliases: [],
-      facts: (p: string) => ({ P31: ["Q2"], P856: ["https://www.eletrico.example"], P17: ["Q45"] })[p] ?? [],
-    },
-  ],
-  namesOf: async () =>
-    new Map([
-      ["Q2", "newspaper"],
-      ["Q45", "Portugal"],
-    ]),
-  logoOf: async () => null,
-}));
+vi.mock("@/services/wikidata", () => {
+  const said: Record<string, [string, string, Record<string, string[]>]> = {
+    Q1: [
+      "O Elétrico",
+      "Portuguese daily newspaper",
+      { P31: ["Q2"], P856: ["https://www.eletrico.example"], P17: ["Q45"] },
+    ],
+    Q3: ["S.C. Cais", "football club in Lisbon", { P31: ["Q4"], P641: ["Q5"], P17: ["Q45"], P118: ["Q7"] }],
+    Q6: ["Lisbon Cais", "baseball team", { P31: ["Q8"], P641: ["Q9"], P17: ["Q45"] }],
+    Q7: ["Night League", "football league in Portugal", { P31: ["Q10"], P641: ["Q5"], P17: ["Q45"] }],
+  };
+  const NAMES = {
+    Q2: "newspaper",
+    Q4: "association football club",
+    Q5: "association football",
+    Q7: "Night League",
+    Q8: "baseball team",
+    Q9: "baseball",
+    Q10: "association football league",
+    Q45: "Portugal",
+  };
+  const named = (words: string) => (/cais/i.test(words) ? ["Q3", "Q6"] : /league/i.test(words) ? ["Q7"] : ["Q1"]);
+  return {
+    searchThings: async (words: string) => named(words).map((id) => ({ id, description: said[id][1] })),
+    readThings: async (ids: string[]) =>
+      ids.map((id) => ({
+        id,
+        name: said[id][0],
+        description: said[id][1],
+        aliases: /Cais/.test(said[id][0]) ? ["Cais"] : [],
+        spot: null,
+        facts: (p: string) => said[id][2][p] ?? [],
+      })),
+    namesOf: async () => new Map(Object.entries(NAMES)),
+    logoOf: async () => null,
+  };
+});
 vi.mock("@/services/unfurl", async (original) => ({
   ...(await original<object>()),
   whatAnswers: async () => "other",
@@ -3160,6 +3179,24 @@ const feedsList = listAt(FEEDS, "6", [
   ["display", "title", "title"],
 ]);
 
+const TEAMS = conceptOfView("team")!;
+const LEAGUES = conceptOfView("league")!;
+const teamsList = listAt(TEAMS, "3", [
+  ["names", "Sports Team", "Sports Teams"],
+  ["required", "name"],
+  ...["description", "sport", "league", "country"].map((f) => ["recommended", f]),
+  ["field-type", "league", "address"],
+  ...["city", "venue", "common-name", "known-as", "image", "website", "g"].map((f) => ["optional", f]),
+  ["display", "title", "name"],
+]);
+const leaguesList = listAt(LEAGUES, "2", [
+  ["names", "Sports League", "Sports Leagues"],
+  ["required", "name"],
+  ...["description", "sport", "country"].map((f) => ["recommended", f]),
+  ...["format", "known-as", "image", "website"].map((f) => ["optional", f]),
+  ["display", "title", "name"],
+]);
+
 const booksList: HeaderEvent = {
   id: "e".repeat(64),
   pubkey: LIBRARIAN,
@@ -3538,6 +3575,43 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
     expect(filedOnto(FEEDS)).toContainEqual(["country", "Portugal"]);
     expect(filedOnto(FEEDS).map((t) => t[0])).not.toContain("outlet");
+  });
+
+  it("asks which team of a name, then links it to its league drafted beside it", async () => {
+    state.lists = {
+      "sports-teams": { header: teamsList, defs: defsOf(teamsList, TEAMS) },
+      "sports-leagues": { header: leaguesList, defs: defsOf(leaguesList, LEAGUES) },
+    };
+    state.replies = [
+      { text: null, toolCalls: [draftsOn("sports-teams", { name: "Cais" }, "call-1")] },
+      says("Which one?"),
+      {
+        text: null,
+        toolCalls: [
+          draftsOn("sports-teams", { name: "S.C. Cais", sport: "Football", country: "Portugal" }, "call-2"),
+          draftsOn("sports-leagues", { name: "Night League" }, "call-3"),
+        ],
+      },
+      says("The team and its league, both drafted."),
+    ];
+    anywhere();
+    const user = await ask("add cais and its league");
+    expect(await screen.findByRole("button", { name: /Lisbon Cais · Baseball · Portugal/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /S\.C\. Cais · Football · Portugal/ }));
+
+    expect(await screen.findByTestId("team-draft-facts")).toHaveTextContent("Football · Portugal");
+    expect(await screen.findByTestId("league-draft-facts")).toHaveTextContent("Football · League · Portugal");
+    expect(screen.getByText(/publish its draft first/i)).toBeInTheDocument();
+    await user.click(screen.getByTestId("add-by-asking-publish-all"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+    expect(filedOnto(LEAGUES)).toContainEqual(["d", "night-league-football-portugal"]);
+    expect(filedOnto(TEAMS)).toEqual(
+      expect.arrayContaining([
+        ["d", "sc-cais-football-portugal"],
+        ["common-name", "Cais"],
+        ["league", `39999:${ME}:night-league-football-portugal`],
+      ]),
+    );
   });
 
   it("adds a podcast by its name and a page by its link, each as the directory and the page have it", async () => {

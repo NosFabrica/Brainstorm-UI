@@ -15,9 +15,11 @@
     "url": "39998:2efaa715bbb46dd5be6b7da8d7700266d11674b913b8178addb5c2e63d987331:urls",
     "podcast": "39998:dabe380b225adf262f3e2cf96460d4879b15fafd2f4325939600fc5c3b50a122:podcasts",
     "outlet": "39998:dabe380b225adf262f3e2cf96460d4879b15fafd2f4325939600fc5c3b50a122:news-outlets",
-    "feed": "39998:dabe380b225adf262f3e2cf96460d4879b15fafd2f4325939600fc5c3b50a122:news-feeds"
+    "feed": "39998:dabe380b225adf262f3e2cf96460d4879b15fafd2f4325939600fc5c3b50a122:news-feeds",
+    "league": "39998:dabe380b225adf262f3e2cf96460d4879b15fafd2f4325939600fc5c3b50a122:sports-leagues",
+    "team": "39998:dabe380b225adf262f3e2cf96460d4879b15fafd2f4325939600fc5c3b50a122:sports-teams"
   },
-  "_views": "Concepts with a tier-three view (ADR 0007): a hand-made page for a community concept, keyed by its coordinate so every copy of it (the house's, the reader's) gets the same page. The view still reads fields through the governing definition; it only decides how they look. A concept not listed here renders the tier-two way (DListItemHero); tier three plugs in from above (components/items/ItemPage, TierThreeProvider), never from inside tier two. `podcast` (2026-12-23), `outlet` and `feed` (2026-12-29) have no page of their own yet: they are here for the chat, which adds to each list by this key. If one of the lists moves to an account of its own, its address here moves with it.",
+  "_views": "Concepts with a tier-three view (ADR 0007): a hand-made page for a community concept, keyed by its coordinate so every copy of it (the house's, the reader's) gets the same page. The view still reads fields through the governing definition; it only decides how they look. A concept not listed here renders the tier-two way (DListItemHero); tier three plugs in from above (components/items/ItemPage, TierThreeProvider), never from inside tier two. `podcast` (2026-12-23), `outlet`, `feed`, `league` and `team` (2026-12-29) have no page of their own yet: they are here for the chat, which adds to each list by this key. If one of the lists moves to an account of its own, its address here moves with it.",
   "observer": {
     "teams": "39998:dabe380b225adf262f3e2cf96460d4879b15fafd2f4325939600fc5c3b50a122:sports-teams",
     "outlets": "39998:dabe380b225adf262f3e2cf96460d4879b15fafd2f4325939600fc5c3b50a122:news-outlets"

@@ -245,7 +245,7 @@ async function draft<T extends { tags: string[][] }>(
         output: {
           status: "several",
           // The choices reach the person as an outcome, for whoever shows them to draw: said again in words, they are read twice.
-          message: `More than one thing matches. The choices are shown to the person as buttons to tap, so reply with one short question asking which they mean. When they say which, call draft_item again with its ${brief.sameBy}.`,
+          message: `More than one thing matches. The choices are shown to the person as buttons to tap, so reply with one short question asking which they mean. When they say which, call draft_item again with ${brief.sameBy ? `its ${brief.sameBy}` : "every value of that choice"}.`,
           choices: which.choices.map(recorded),
         },
         outcome: { kind: "which", list, names: called(), choices: which.choices.map(recorded) },

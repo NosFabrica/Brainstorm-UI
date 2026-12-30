@@ -7,6 +7,7 @@
  * that it isn't a web page. So a feed's own title and what it is about are the person's to say, and
  * the draft says what wasn't checked. Its address is only ever one they gave.
  */
+import { plain } from "@/components/items/assistant/lists/names";
 import { outletAddress } from "@/components/items/assistant/lists/outletLookup";
 import type { Beside } from "@/components/items/assistant/lists/readyLists";
 import { FEED_FIELDS as FIELDS } from "@/components/items/newsFeed";
@@ -22,13 +23,6 @@ import { whatAnswers } from "@/services/unfurl";
 /** The feed's address: the field two items are the same feed by. */
 export const NEWS_FEED = FIELDS.feed;
 
-const plain = (said: string | null | undefined): string =>
-  (said ?? "")
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
 const valueOf = (item: DictionaryItem, name: string) => item.tags.find((t) => t[0] === name)?.[1]?.trim() || null;
 
 /** The sites a feed's host may be a part of: "feeds.npr.org" is npr.org's. */
