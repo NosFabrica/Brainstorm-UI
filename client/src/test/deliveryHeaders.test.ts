@@ -8,6 +8,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { describe, expect, it } from "vitest";
+import { SCORED_LEAGUES } from "@/config/scores";
 import { locationBody, nginxConf } from "./nginxConf";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -178,6 +179,51 @@ describe("nginx /wikidata/", () => {
     expect(body()).toMatch(/User-Agent "BrainstormBot\/1\.0 \(\+https:\S+\)"/);
     expect(body()).toMatch(/limit_req zone=wikidata burst=\d+;/);
     expect(body()).toMatch(/proxy_cache_valid 200 1d;/);
+  });
+});
+
+describe("nginx /openligadb/", () => {
+  const body = () => locationBody("^~ /openligadb/");
+  const allowed = () => new RegExp(/if \(\$uri !~ "([^"]+)"\) \{ return 404; \}/.exec(body())![1]);
+
+  it("proxies one league's season from OpenLigaDB, and nothing else of its API", () => {
+    expect(allowed().test("/openligadb/pl/2026")).toBe(true);
+    for (const other of [
+      "/openligadb/pl/2025",
+      "/openligadb/bl1/2026",
+      "/openligadb/pl/2026/3",
+      "/openligadb/getavailableleagues",
+    ])
+      expect(allowed().test(other)).toBe(false);
+    expect(body()).toContain("set $scores_upstream api.openligadb.de;");
+    expect(body()).toContain("rewrite ^/openligadb/(.+)$ /getmatchdata/$1? break;");
+    expect(body().indexOf("set $scores_upstream")).toBeLessThan(body().indexOf("rewrite "));
+    expect(body()).toContain("proxy_pass https://$scores_upstream;");
+    expect(body()).toContain("limit_except GET { deny all; }");
+    expect(body()).toContain('proxy_set_header Cookie "";');
+    expect(body()).toContain('proxy_set_header Authorization "";');
+  });
+
+  it("covers every league the app shows scores for", () => {
+    for (const { source } of SCORED_LEAGUES) expect(allowed().test(`/openligadb/${source}/2026`)).toBe(true);
+  });
+
+  it("asks once in five minutes however many read it, and says who it is", () => {
+    expect(body()).toMatch(/User-Agent "BrainstormBot\/1\.0 \(\+https:\S+\)"/);
+    expect(body()).toContain("proxy_cache lookups;");
+    expect(body()).toContain("proxy_cache_valid 200 5m;");
+    expect(body()).toContain("proxy_cache_lock on;");
+    expect(body()).toContain("proxy_cache_background_update on;");
+    expect(body()).toMatch(/proxy_cache_use_stale error timeout updating http_\S+/);
+    // What a caller adds to the address asks for no other copy.
+    expect(body()).toContain('proxy_cache_key "openligadb$uri";');
+    // A limit is counted before the cache is looked in, so one for the whole app would refuse readers a kept copy.
+    expect(body().match(/limit_req zone=(\w+)/g)).toEqual(["limit_req zone=scores_client"]);
+    expect(nginxConf).toMatch(/limit_req_zone \$binary_remote_addr zone=scores_client:/);
+  });
+
+  it("says when the source was asked, so an old copy never passes for a new one", () => {
+    expect(body()).toContain("add_header X-Asked-At $upstream_http_date;");
   });
 });
 

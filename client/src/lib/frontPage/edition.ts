@@ -9,6 +9,7 @@
 import { browserTimeZone, isValidTimeZone, zoneOffset } from "@/lib/scheduledTasks";
 import type { VoiceId } from "./readerSettings";
 import { writtenIn } from "./voices";
+import type { TeamScores } from "@/lib/scores/season";
 import type { Forecast } from "./weather";
 
 /** The paper's house name: its masthead until an edition announces another (`standingPaper`). */
@@ -189,6 +190,11 @@ export interface EditionContext {
    * passes (./weather). The writer is not sent it.
    */
   forecast?: Forecast | null;
+  /**
+   * The scores of the reader's teams whose league the app has (lib/scores), when the source
+   * answered: the app sets them at the head of "Your teams" (./scores). The writer is not sent them.
+   */
+  scores?: readonly TeamScores[] | null;
   /** `Vol. I · No. N`'s N; null when it can't be counted (then none is printed). */
   number: number | null;
   recent: RecentHeadline[];

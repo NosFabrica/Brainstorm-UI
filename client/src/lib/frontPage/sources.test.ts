@@ -170,6 +170,10 @@ describe("the people a story names", () => {
     ["someone the story doesn't cite", `<p>Marta was asked ${source(bridge)}.</p>`],
     ["part of a longer word", `<p>Martalia sails ${source(ferry)}.</p>`],
     ["someone's own words", `<p><q>Marta sails</q> ${source(ferry)}.</p>`],
+    [
+      "a side in the scores the app set",
+      `<div class="scores" data-scores><p>at Marta, Wed 30 Dec</p></div><p>At six ${source(ferry)}.</p>`,
+    ],
     ["a headline", `<h2>Marta sails</h2><p class="dek">With Marta</p><p>At six ${source(ferry)}.</p>`],
   ])("leaves %s as text", (_, body) => {
     expect(people(set(body))).toEqual([]);

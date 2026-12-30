@@ -427,8 +427,11 @@ Real-device checks before shipping a change here: `docs/agents/pwa-checklist.md`
   the same way. `/applepodcasts/search` and `/applepodcasts/lookup` are Apple's podcast
   directory, for the assistant's Podcasts, held to about 20 requests a minute.
   `/wikidata/*` is four questions of Wikidata, for the assistant's News Outlets, Sports
-  Teams and Sports Leagues, held under Wikimedia's 200 requests a minute. The APK has no
-  such proxy.
+  Teams and Sports Leagues, held under Wikimedia's 200 requests a minute.
+  `/openligadb/<league>/<season>` is a league's results and fixtures, for a team's page and
+  the Observer's "Your teams" (`config/scores.config.json` names the leagues), kept five
+  minutes and asked again once for everybody; `X-Asked-At` says when the source was asked.
+  The APK has no such proxy.
 
 ## Accounts at rest
 
