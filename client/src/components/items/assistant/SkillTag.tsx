@@ -110,7 +110,7 @@ export function SkillBox({
           data-testid="assistant-skill"
           data-going={going || undefined}
           className={cn(
-            "absolute start-0 top-1.5 inline-flex h-6 max-w-[70%] items-center gap-1 rounded-lg ps-1.5 text-[13px] font-medium transition-colors md:top-1",
+            "absolute start-0 top-2 inline-flex h-6 max-w-[70%] items-center gap-1 rounded-lg ps-1.5 text-[13px] font-medium transition-colors md:top-1 md:top-1.5",
             going
               ? "bg-brand-primary text-white"
               : "bg-brand-primary/10 text-brand-deep dark:bg-brand-primary/25 dark:text-brand-link",

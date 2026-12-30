@@ -70,7 +70,8 @@ needs no key of their own for either: Brainstorm AI thinks for them, and they do
     Routstr balance does.
 - **The reader is told who runs it, where they'd look.** The chat's line reads "Brainstorm AI, by GetSoundAI";
   its details say it counts against their plan and that GetSoundAI sees what they send it. The model line reads
-  "counts toward your plan". The front page's settings name it under "Who writes it", as
+  "counts toward your plan". (Since 2026-12-29 the chat says both in one line under its message box,
+  "Brainstorm AI on your plan", with the model and the rest a press away.) The front page's settings name it under "Who writes it", as
   included in the reader's plan up to a limit, beside "My own AI". Settings shows "Using Brainstorm AI" while no key is saved.
 - **The schedule names it by a reserved `key` value.** The schedule's `key` param names the NIP-FA key to print with
   by its URL and last four characters. Brainstorm AI is named there by the single value `https://brainstorm.world/ai`

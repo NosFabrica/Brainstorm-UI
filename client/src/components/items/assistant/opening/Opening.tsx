@@ -33,12 +33,12 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="w-full max-w-md" data-testid={testId}>
-      <div className="flex items-baseline justify-between gap-3 px-1 pb-1.5">
+    <section data-testid={testId}>
+      <div className="flex min-h-6 items-center justify-between gap-3 pb-2">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</h3>
         {more}
       </div>
-      <div className="overflow-hidden rounded-2xl border border-border bg-background">{children}</div>
+      <div className="overflow-hidden rounded-2xl border border-border bg-card">{children}</div>
     </section>
   );
 }
@@ -63,8 +63,13 @@ export function Opening({
         testId="assistant-opening-waiting"
         more={
           !!waiting?.length && (
-            <Link href="/notifications" onClick={onOpen} className="text-xs text-brand-link hover:underline">
-              All notifications
+            <Link
+              href="/notifications"
+              onClick={onOpen}
+              aria-label="See all notifications"
+              className="-my-2 -mr-2 flex min-h-10 items-center rounded-md px-2 text-xs font-medium text-brand-link hover:underline"
+            >
+              See all
             </Link>
           )
         }
@@ -72,6 +77,7 @@ export function Opening({
         <div className="divide-y divide-border">
           {!!waiting?.length && (
             <PostRows
+              brief
               posts={waiting.map(({ post, what }) => ({ ...post, did: what === "reply" ? "replied" : "commented" }))}
               onPick={onPick}
               onOpen={onOpen}
@@ -85,13 +91,15 @@ export function Opening({
             >
               <span
                 aria-hidden
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-primary/10 text-brand-primary dark:text-brand-link"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-900/[0.06] text-slate-600 dark:bg-white/10 dark:text-slate-300"
               >
                 <FilePen className="h-4 w-4" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-xs text-slate-500 dark:text-slate-400">Your unfinished {draft.what}</span>
-                <span className="block truncate text-sm text-slate-700 dark:text-slate-200">{draft.words}</span>
+                <span className="block truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Finish your {draft.what}
+                </span>
+                <span className="block truncate text-sm text-slate-600 dark:text-slate-300">{draft.words}</span>
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
             </button>
@@ -101,14 +109,14 @@ export function Opening({
     );
   if (!waiting || !feed)
     return (
-      <div className="w-full max-w-md rounded-2xl border border-border">
+      <div className="rounded-2xl border border-border bg-card">
         <RowsToCome testId="assistant-opening-reading" />
       </div>
     );
   if (!feed.length) return null;
   return (
     <Section title="From people you follow" testId="assistant-opening-feed">
-      <PostRows posts={feed.slice(0, FEED_SHOWN)} onPick={onPick} onOpen={onOpen} />
+      <PostRows brief posts={feed.slice(0, FEED_SHOWN)} onPick={onPick} onOpen={onOpen} />
     </Section>
   );
 }

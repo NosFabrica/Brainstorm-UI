@@ -224,7 +224,7 @@ export function SlashButton({ menu, disabled }: { menu: SlashMenuState; disabled
       aria-label="What I can do"
       aria-haspopup="listbox"
       aria-expanded={menu.open}
-      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100 md:h-9 md:w-9"
       data-testid="assistant-plus"
     >
       <Plus className={cn("h-5 w-5 transition-transform", menu.open && "rotate-45")} aria-hidden />
