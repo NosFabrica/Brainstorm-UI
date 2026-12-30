@@ -87,7 +87,7 @@ import {
   type EditionPlan,
 } from "@/lib/frontPage/plan";
 import { noteworthy, resolve, type ResolveChange } from "@/lib/frontPage/resolve";
-import { mendQuotes } from "@/lib/frontPage/mend";
+import { mendQuotes, tidyQuotes } from "@/lib/frontPage/mend";
 import type { ServiceEvent, WriteEvent } from "@/lib/frontPage/printProgress";
 import { REPAIR_OUTPUT_TOKENS, applyRepair, smallRepair } from "@/lib/frontPage/repair";
 import { STYLE_FLOOR } from "@/lib/frontPage/styleFloor";
@@ -1265,6 +1265,8 @@ export async function printFrontPage({
       setNamedLinks(verdict.doc, corpus);
       setColumns(verdict.doc, corpus, context.clock, language);
       markPersonal(verdict.doc, corpus);
+      // The quotes are checked and placed by now, so their posts' marks can go (./mend).
+      tidyQuotes(verdict.doc);
       // The reader's weather is the app's to set, after the check: the service's own figures,
       // always under the nameplate, always marked as theirs. No model is sent where they are.
       setForecast(verdict.doc, context.forecast);

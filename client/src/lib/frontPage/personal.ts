@@ -19,6 +19,7 @@ import { flowFold } from "./flow";
 import { setGrid } from "./grid";
 import type { InterestKind } from "./interests";
 import { setLayout } from "./layout";
+import { tidyQuotes } from "./mend";
 import { HEADED, HEADINGS, plain, sectionsOf, takeOut } from "./ownSections";
 import { PERSONAL_ATTR, PERSONAL_SECTIONS, type PersonalSection } from "./readerSettings";
 
@@ -47,6 +48,7 @@ export function publishedCopy(
   // A paper printed before ./grid or ./layout goes out set as one printed now.
   const gridded = setGrid(doc);
   const laidOut = setLayout(doc);
+  const tidied = tidyQuotes(doc);
   const removed = new Set<PersonalSection>();
   // The front pages something was taken out of, to be set again if that left a gap.
   const folds = new Set<Element>();
@@ -86,7 +88,8 @@ export function publishedCopy(
     doc,
     (name) => keptPrivate.some((s) => HEADED[s].test(name)) || headed.some((h) => h.includes(name.toLowerCase())),
   );
-  if (removed.size === 0) return { html: gridded || laidOut || unlisted ? serialize(doc) : html, removed: [] };
+  if (removed.size === 0)
+    return { html: gridded || laidOut || tidied || unlisted ? serialize(doc) : html, removed: [] };
   folds.forEach((fold) => fold.isConnected && flowFold(fold));
   return { html: serialize(doc), removed: PERSONAL_SECTIONS.filter((s) => removed.has(s)) };
 }

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { NostrEvent } from "nostr-tools";
 import type { Corpus } from "./corpus";
-import { mendQuotes } from "./mend";
+import { mendQuotes, tidyQuotes } from "./mend";
 import { check, parsePage } from "./validate";
 
 const POSTS = [
@@ -107,5 +107,48 @@ describe("what mending leaves for the check", () => {
     expect(mend(outside)).toMatchObject({ page: outside, mended: 0 });
     expect(mend(`<q hidden="">The tide, won't wait</q>`).refused).toEqual(["MARKUP"]);
     expect(mend(`<q style="color:red">The tide won't wait</q>`).refused).toEqual(["MARKUP"]);
+  });
+});
+
+describe("how a quote's marks are printed", () => {
+  const tidied = (html: string) => {
+    const doc = parsePage(html);
+    const changed = tidyQuotes(doc);
+    return { page: doc.body.innerHTML, changed };
+  };
+
+  it.each([
+    ["a post's bold", "<q>it is **really** open</q>", "<q>it is really open</q>"],
+    ["bold the quote was cut out of", "<q>**The bridge is open</q>", "<q>The bridge is open</q>"],
+    [
+      "bold around a link",
+      '<q>see **<a href="#x">the bridge</a>** now</q>',
+      '<q>see <a href="#x">the bridge</a> now</q>',
+    ],
+    [
+      "marks a set-out quote is given anyway",
+      '<blockquote>"It is open." <cite>One</cite></blockquote>',
+      "<blockquote>It is open. <cite>One</cite></blockquote>",
+    ],
+    ["marks a q draws itself", "<q>“It is open”</q>", "<q>It is open</q>"],
+    ["marks around bold", "<blockquote>“**It is open**”</blockquote>", "<blockquote>It is open</blockquote>"],
+    [
+      "a q that is the whole of a set-out quote",
+      "<blockquote><q>It is open</q><cite>One</cite></blockquote>",
+      "<blockquote>It is open<cite>One</cite></blockquote>",
+    ],
+  ])("leaves out %s", (_, wrote, prints) => {
+    expect(tidied(`<p>One said:</p>${wrote}`)).toEqual({ page: `<p>One said:</p>${prints}`, changed: true });
+    expect(tidied(`<p>One said:</p>${prints}`).changed).toBe(false);
+  });
+
+  it.each([
+    ["a sum", "<q>2**8 is 256, and 2 ** 8 too</q>"],
+    ["marks that belong to the words", '<blockquote>"Safe harbour" is what "they" call it</blockquote>'],
+    ["marks at both ends that are not a pair", '<q>"One" and "two"</q>'],
+    ["a q that is part of a set-out quote", "<blockquote>One said <q>it holds</q></blockquote>"],
+    ["what is not a quote", '<p>"It is **open**"</p>'],
+  ])("keeps %s", (_, wrote) => {
+    expect(tidied(wrote)).toEqual({ page: wrote, changed: false });
   });
 });

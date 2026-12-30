@@ -1441,6 +1441,25 @@ describe("printFrontPage", () => {
     expect(events.find((e) => e.type === "checked")).toMatchObject({ violations: 0, mended: 1 });
   });
 
+  it("prints a post's bold as words, once the quote is checked with its asterisks", async () => {
+    const said = QUOTE.replace(/\w+$/, (word) => `**${word}**`);
+    const bold = ev({ id: NOTE_ID, content: `${said}, and then it didn't answer at all.` });
+    stubWriter(provider({ pages: [PAGE.replace(QUOTE, said)] }));
+    const events: ServiceEvent[] = [];
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay({ observedNotes: [bold, MINE] }).relay as never,
+      onEvent: (e) => events.push(e),
+    });
+    expect(result.status).toBe("printed");
+    if (result.status !== "printed") return;
+    expect(events.find((e) => e.type === "checked")).toMatchObject({ violations: 0 });
+    expect(parsePage(result.html).querySelector("q")?.textContent).toBe(QUOTE);
+  });
+
   it("asks again for a page that stops partway, though the provider says it is done", async () => {
     const half = PAGE.slice(0, PAGE.indexOf("<figure>"));
     const fetch = provider({ pages: [half, PAGE] });
