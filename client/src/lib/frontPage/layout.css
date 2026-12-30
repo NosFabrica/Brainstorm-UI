@@ -48,7 +48,7 @@ span.whole {
 /* --- the lead's words in two columns where they'd run too long to follow: over a hundred
  * characters a line, set across. In the house's own setting and Brainstorm's; every other
  * look keeps a measure of its own. */
-@media (min-width: 1001px) {
+@media (min-width: 721px) {
   html:not(:has(style[data-paper-look]:not([data-paper-look="brainstorm"])))
     .fold:not(.flowed)
     > .span-8
@@ -73,6 +73,19 @@ span.whole {
     > :is(blockquote, .box, table, li) {
       break-inside: avoid;
     }
+  }
+}
+
+/* --- the big letter a lead opens on, set as one and not floated: in columns under a headline
+ * across them, Safari draws a floated letter's lines a second time, over the headline. The
+ * other looks open on a plain letter, or never run in columns. --- */
+@supports (initial-letter: 2) or (-webkit-initial-letter: 2) {
+  html:not(:has(style[data-paper-look]:not([data-paper-look="brainstorm"], [data-paper-look="velvet"])))
+    .story
+    p.first::first-letter {
+    float: none;
+    -webkit-initial-letter: 2;
+    initial-letter: 2;
   }
 }
 
@@ -233,6 +246,112 @@ figure.lead-art img {
     > :is(.kicker, .box-head, .dek, .byline, h2, h3, h4, .sub-head, .small-head, .main-head) + p {
       margin-top: 0;
     }
+  }
+}
+
+/* --- what stood beside the lead and ran on below it, in a row under both (./balance.ts) --- */
+.lead-more {
+  padding: 22px 0 4px;
+}
+.sheet > .lead-more {
+  padding-bottom: 26px;
+  border-bottom: 1px solid var(--ink);
+}
+/* A tall picture's caption stands beside it, a wide one's under it: either way the picture is
+ * about as tall as the few words it goes with. */
+@media (min-width: 721px) {
+  .lead-more.set-8-4 > .art figure {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: flex-end;
+    gap: 8px 14px;
+  }
+  .lead-more.set-8-4 > .art img {
+    flex: none;
+    width: auto;
+    max-width: 100%;
+    max-height: 11.5rem;
+  }
+  .lead-more.set-8-4 > .art figcaption {
+    flex: 1 1 105px;
+  }
+}
+
+/* --- a tablet: the lead across the page, and the rest in two columns the browser fills evenly.
+ * The house gives each column of a fold half the page there and the lead two thirds, with
+ * nothing beside it. A look that sets its stories in frames keeps them whole: one left alone
+ * in the last row takes all of it. --- */
+@media (min-width: 721px) and (max-width: 1000px) {
+  .fold:not(.flowed) > .col.span-8:has(.lead-head) {
+    grid-column: 1 / -1;
+  }
+  .fold:not(:has(.lead-head)) > .col:nth-child(odd):last-child {
+    grid-column: 1 / -1;
+  }
+  html:not(
+    :has(
+      style[data-paper-look]:is(
+          [data-paper-look="airmail"],
+          [data-paper-look="metro"],
+          [data-paper-look="velvet"],
+          [data-paper-look="funnies"]
+        )
+    )
+  ) {
+    .fold:not(.flowed) > .col.span-8:has(.lead-head) {
+      padding-right: 0;
+    }
+    .fold:not(.flowed) > .col.span-8:has(.lead-head) + .col:last-child {
+      grid-column: 1 / -1;
+      columns: 2;
+      column-gap: 32px;
+      padding-left: 0;
+      padding-right: 0;
+      border-left: 0;
+      border-top: 1px solid var(--rule);
+    }
+    .fold:not(.flowed, :has(.lead-head)) {
+      display: block;
+      columns: 2;
+      column-gap: 32px;
+      padding: 20px 0;
+    }
+    .fold:not(.flowed, :has(.lead-head)) > .col {
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+    .fold:not(.flowed, :has(.lead-head)) > .col + .col {
+      margin-top: 22px;
+    }
+    .fold:not(.flowed) :is(figure, blockquote, .box, table) {
+      break-inside: avoid;
+    }
+    .fold:not(.flowed) :is(.kicker, .main-head, .sub-head, .small-head, .dek, .byline) {
+      break-after: avoid;
+    }
+  }
+}
+
+/* A picture beside its story's words is given the same share of a tablet as of a desktop. */
+@media (min-width: 721px) and (max-width: 1000px) {
+  .sheet .set-7-5:has(> .art) {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  }
+  .sheet .set-5-7:has(> .art) {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+  .sheet .set-8-4:has(> .art) {
+    grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+  }
+}
+
+/* --- many short stories beside the lead share out what is left under the last of them --- */
+@media (min-width: 1001px) {
+  .fold:not(.flowed) > .span-4:has(> :nth-child(4)) {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
   }
 }
 

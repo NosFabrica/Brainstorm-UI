@@ -8,7 +8,7 @@
  * right too. Not in house.css: that sheet is the writer's prompt, the same bytes as
  * Amethyst's. No word of a story is changed.
  */
-import { setColumns } from "./balance";
+import { setBesideLead, setColumns } from "./balance";
 import type { Corpus } from "./corpus";
 import { HEADS, flowFold } from "./flow";
 import { HEADED, HEADINGS, plain, sectionsOf, takeOut } from "./ownSections";
@@ -18,6 +18,8 @@ import { anyCitedEvent } from "./validate";
 import { trimForecast } from "./weather";
 
 const LAYOUT_ATTR = "data-paper-layout";
+/** The mark's value: a paper carrying another was set before what stands beside a lead was. */
+const LAYOUT_VERSION = "2";
 
 /** What heads the page, and stays there. */
 const TOP = ".folio, .masthead, .dateline, .forecast, nav";
@@ -221,10 +223,20 @@ function setFolio(doc: Document): void {
   dateline.remove();
 }
 
-/** Sets `doc` in the paper's layout, once. The `corpus` it was printed from, where there is one. Whether `doc` changed. */
+/**
+ * Sets `doc` in the paper's layout, once; one set by an earlier version is brought up to this
+ * one. The `corpus` it was printed from, where there is one. Whether `doc` changed.
+ */
 export function setLayout(doc: Document, corpus?: Corpus): boolean {
-  if (doc.head.querySelector(`style[${LAYOUT_ATTR}]`)) return false;
+  const earlier = doc.head.querySelector(`style[${LAYOUT_ATTR}]`);
+  if (earlier?.getAttribute(LAYOUT_ATTR) === LAYOUT_VERSION) return false;
   const lead = leadFold(doc);
+  if (earlier) {
+    if (lead) setBesideLead(lead, corpus);
+    earlier.setAttribute(LAYOUT_ATTR, LAYOUT_VERSION);
+    earlier.textContent = layoutCss;
+    return true;
+  }
   if (!lead) return false;
   setFolio(doc);
   trimForecast(doc);
@@ -236,7 +248,7 @@ export function setLayout(doc: Document, corpus?: Corpus): boolean {
   setColumns(doc, lead, (band) => placeOf(band, lead) === Place.Back, corpus);
   setHeadWords(doc);
   const style = doc.createElement("style");
-  style.setAttribute(LAYOUT_ATTR, "");
+  style.setAttribute(LAYOUT_ATTR, LAYOUT_VERSION);
   style.textContent = layoutCss;
   doc.head.append(style);
   return true;

@@ -72,6 +72,7 @@ function heightOf(el: Element, width: number, shape: Shape): number {
   if (el.matches(".box-head")) return 34;
   if (el.matches("tr")) return 36;
   if (el.matches(".small-head")) return lines(7.4) * 18 + 9;
+  if (el.matches(".lead-head")) return lines(21) * 44 + 10;
   if (el.matches(HEADINGS)) return lines(10.5) * 24 + 8;
   if (el.matches(".wire-item")) return lines(6.8) * 20 + 22;
   if (el.matches(".note, .byline")) return lines(6.6) * 20 + 9;
@@ -165,6 +166,12 @@ const NESTED = ".cols2, .cols3, .cols4, .cols5";
 
 /** What a column may hold under its first story, and hand to another. */
 const PIECE = ".story, .box";
+/** The stories under the one at the head of `col`: what it may hand on. */
+function underHead(col: Element): Element[] {
+  const pieces = Array.from(col.children);
+  const second = pieces.findIndex((piece, at) => at > 0 && piece.matches(PIECE) && pieces[at - 1].matches(PIECE));
+  return second < 0 ? [] : pieces.slice(second);
+}
 /** No more ways to share stories out than this are tried. */
 const MOST_SHARED = 6;
 
@@ -174,10 +181,8 @@ const MOST_SHARED = 6;
  */
 function shareOut(row: Element, widths: number[], shape: Shape): void {
   const cols = Array.from(row.children).map((el, i) => {
-    const pieces = Array.from(el.children);
-    const second = pieces.findIndex((piece, at) => at > 0 && piece.matches(PIECE) && pieces[at - 1].matches(PIECE));
-    const under = second < 0 ? [] : pieces.slice(second);
-    const over = second < 0 ? pieces : pieces.slice(0, second);
+    const under = underHead(el);
+    const over = Array.from(el.children).filter((piece) => !under.includes(piece));
     return { el, under, head: over.reduce((sum, piece) => sum + heightOf(piece, px(widths[i]), shape), 0) };
   });
   const loose = cols.flatMap(({ under }, from) => under.map((el) => ({ el, from })));
@@ -206,15 +211,17 @@ function shareOut(row: Element, widths: number[], shape: Shape): void {
  * published copy. It is known by the element it was set in, so each story in such a row
  * keeps to its own column: only the widths may change.
  */
-const holdsOwn = (row: Element) =>
-  row.querySelector(`[${PERSONAL_ATTR}]`) !== null ||
-  sectionsOf(row).length > 0 ||
-  Array.from(row.querySelectorAll(HEADS)).some((el) => PERSONAL_SECTIONS.some((s) => HEADED[s].test(plain(el))));
+const holdsOwn = (row: Element) => row.querySelector(`[${PERSONAL_ATTR}]`) !== null || isOwn(row);
+const isOwn = (el: Element) =>
+  sectionsOf(el).length > 0 ||
+  Array.from(el.querySelectorAll(HEADS)).some((h) => PERSONAL_SECTIONS.some((s) => HEADED[s].test(plain(h))));
 
 /** Sets one row again, when it is uneven and can be set better. */
 function balanceRow(row: Element, anyOrder: boolean, shape: Shape): void {
   const cols = Array.from(row.children);
   const cells = cols.every((el) => el.matches(".cell"));
+  // Set already, as one story across the page (`shareLead`).
+  if (row.matches(".lead-more.set-8-4")) return;
   if (cols.length < 2 || cols.length > 5 || !(cells || cols.every((el) => el.matches(".col")))) return;
   const apart = holdsOwn(row);
   const spans = cols.map((el) => (cells ? 12 / cols.length : Number(/\bspan-(\d+)\b/.exec(el.className)?.[1] ?? 0)));
@@ -297,6 +304,66 @@ function pairLists(doc: Document, isBack: (band: Element) => boolean, shape: Sha
   }
 }
 
+/** How much taller than the lead what stands beside it may be before stories are moved: the reckoning is no closer. */
+const OUTGROWN = 1.2;
+/** The most stories set in the row under the lead: its columns are no narrower than a quarter page. */
+const MOST_UNDER = 4;
+
+/**
+ * Sets the lead's fold again when what stands beside the lead runs on well below it. What comes
+ * out nearest the lead's height stays there, its first story always; the rest go in a row of
+ * their own across the page, under both. A story of the reader's own stays, for it may be kept
+ * out of the published copy (./personal) and would leave its hole in that row.
+ */
+function shareLead(lead: Element, shape: Shape): void {
+  const [main, rail, more] = Array.from(lead.children);
+  if (more || !main?.matches(".span-8") || !rail?.matches(".span-4")) return;
+  const height = columnHeight(Array.from(main.children), 8, shape);
+  const under = underHead(rail).slice(0, 8);
+  const tall = new Map(Array.from(rail.children, (el) => [el, heightOf(el, px(4), shape) + 37]));
+  const all = Array.from(tall.values()).reduce((sum, h) => sum + h, 0);
+  if (all <= height * OUTGROWN) return;
+  const loose = under.filter((el) => el.matches(PIECE) && !isOwn(el));
+
+  let found = { moved: [] as Element[], cost: (all - height) / all };
+  for (let n = 1; n < 2 ** loose.length; n++) {
+    const moved = loose.filter((_, i) => n & (1 << i));
+    if (moved.length > MOST_UNDER) continue;
+    const left = moved.reduce((sum, el) => sum - tall.get(el)!, all);
+    const cost = Math.abs(left - height) / Math.max(left, height) + moved.length * 0.01;
+    if (cost < found.cost - WORTH) found = { moved, cost };
+  }
+  if (found.moved.length === 0) return;
+
+  const doc = lead.ownerDocument;
+  const cellOf = (el: Element, className: string) => {
+    const cell = doc.createElement("div");
+    cell.className = className;
+    cell.append(el);
+    return cell;
+  };
+  const row = doc.createElement("div");
+  row.className = "lead-more";
+  const cells = found.moved.map((el) => cellOf(el, "cell"));
+  if (cells.length === 1) {
+    // One story across the page, headed for its width: its words in columns, and its picture beside them, uncropped.
+    const [story] = found.moved;
+    if (story.matches(".story")) cells[0].replaceChildren(...Array.from(story.childNodes));
+    cells[0].querySelector(".sub-head, .small-head")?.classList.replace("small-head", "sub-head");
+    cells[0].querySelector(".sub-head")?.classList.replace("sub-head", "main-head");
+    const figure = cells[0].querySelector(WORDS) && cells[0].querySelector("figure");
+    cells[0].classList.add("run");
+    if (figure) {
+      figure.removeAttribute("class");
+      cells.push(cellOf(figure, "cell art"));
+      row.classList.add("set-8-4");
+    }
+  }
+  if (cells.length > 1) row.classList.add(`cols${cells.length}`);
+  row.append(...cells);
+  lead.after(row);
+}
+
 /** What a look with its stories in frames, in larger type, leaves of a column's width. */
 const framed = (width: number) => (width - 28) / 1.08;
 
@@ -307,8 +374,26 @@ const framed = (width: number) => (width - 28) / 1.08;
 function markLongRail(lead: Element, shape: Shape): void {
   const [main, rail, more] = Array.from(lead.children);
   if (more || !main?.matches(".span-8") || !rail?.matches(".span-4")) return;
-  if (heightOf(rail, framed(px(4)), shape) > heightOf(main, framed(px(8)), shape) * 1.1)
-    lead.classList.add("long-rail");
+  if (heightOf(rail, framed(px(4)), shape) > heightOf(main, framed(px(8)), shape)) lead.classList.add("long-rail");
+}
+
+/** Settles what stands beside the lead: how much of it, and how wide. */
+export function setBesideLead(lead: Element, corpus?: Corpus): void {
+  const shape = shapesIn(corpus);
+  shareLead(lead, shape);
+  lead.classList.remove("long-rail");
+  markLongRail(lead, shape);
+}
+
+/** A picture's width over its height: as the paper's `corpus` has it, or as the page says. */
+function shapesIn(corpus?: Corpus): Shape {
+  return (figure) => {
+    const img = figure.querySelector("img");
+    const art = corpus?.art.find((a) => a.url === img?.getAttribute("src"));
+    const width = art?.width ?? Number(img?.getAttribute("width"));
+    const height = art?.height ?? Number(img?.getAttribute("height"));
+    return width && height ? width / height : null;
+  };
 }
 
 /**
@@ -316,14 +401,8 @@ function markLongRail(lead: Element, shape: Shape): void {
  * back page's; the `corpus` a paper was printed from knows its pictures' shapes.
  */
 export function setColumns(doc: Document, lead: Element, isBack: (band: Element) => boolean, corpus?: Corpus): void {
-  const shape: Shape = (figure) => {
-    const img = figure.querySelector("img");
-    const art = corpus?.art.find((a) => a.url === img?.getAttribute("src"));
-    const width = art?.width ?? Number(img?.getAttribute("width"));
-    const height = art?.height ?? Number(img?.getAttribute("height"));
-    return width && height ? width / height : null;
-  };
-  markLongRail(lead, shape);
+  setBesideLead(lead, corpus);
+  const shape = shapesIn(corpus);
   for (const row of doc.querySelectorAll(".cols2, .cols3, .cols4, .cols5, .fold")) {
     if (row === lead || row.matches(".agate") || row.closest(".box, .col, .cell")) continue;
     const band = row.closest(".band");
