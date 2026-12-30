@@ -13,6 +13,7 @@ const SECRET = new Uint8Array(32).fill(7);
 const PUBKEY = getPublicKey(SECRET);
 const ck = nip44.getConversationKey(SECRET, PUBKEY);
 const silently = vi.fn();
+const unasked = vi.fn();
 let decryptCalls = 0;
 let failNext = false;
 let release: (() => void)[] = [];
@@ -38,6 +39,7 @@ vi.mock("applesauce-react/hooks", async (o) => ({
 vi.mock("@/accounts/signing", async (o) => ({
   ...(await o<typeof import("@/accounts/signing")>()),
   canSignSilently: (...a: unknown[]) => silently(...a),
+  canSignUnasked: (...a: unknown[]) => unasked(...a),
 }));
 let held: { event: unknown; loading: boolean; settled: boolean } = { event: undefined, loading: true, settled: false };
 vi.mock("@/hooks/useStoreReplaceable", () => ({ useStoreReplaceable: () => held }));
@@ -132,6 +134,31 @@ describe("useObserverSchedule", () => {
     expect(decryptCalls).toBe(0);
 
     act(() => result.current.reveal());
+    await flush();
+    await releaseAll();
+    expect(result.current.status).toBe("ready");
+    expect(decryptCalls).toBe(1);
+  });
+
+  it("on a page that isn't about the paper, asks no extension or bunker until it is pressed", async () => {
+    silently.mockResolvedValue(true);
+    unasked.mockResolvedValue(false);
+    held = { event: event(2_000_000_021), loading: false, settled: true };
+    const { result } = renderHook(() => useObserverSchedule({ mayAsk: false }));
+    await flush();
+    expect(result.current.status).toBe("locked");
+    expect(decryptCalls).toBe(0);
+
+    act(() => result.current.reveal());
+    await flush();
+    await releaseAll();
+    expect(result.current.status).toBe("ready");
+  });
+
+  it("on such a page, still opens by itself where nobody would be asked", async () => {
+    unasked.mockResolvedValue(true);
+    held = { event: event(2_000_000_022), loading: false, settled: true };
+    const { result } = renderHook(() => useObserverSchedule({ mayAsk: false }));
     await flush();
     await releaseAll();
     expect(result.current.status).toBe("ready");

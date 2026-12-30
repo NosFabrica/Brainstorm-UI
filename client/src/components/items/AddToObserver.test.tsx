@@ -10,13 +10,17 @@ const state = vi.hoisted(() => ({
   reader: "a".repeat(64) as string | null,
   schedule: { status: "none" } as { status: string; doc?: unknown },
   reveal: vi.fn(),
+  opened: vi.fn(),
   update: vi.fn(),
 }));
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({
   useActiveAccountDisplay: () => (state.reader ? { pubkey: state.reader, isAdmin: false } : null),
 }));
 vi.mock("@/hooks/useObserverSchedule", () => ({
-  useObserverSchedule: () => ({ ...state.schedule, reveal: state.reveal }),
+  useObserverSchedule: (opts: unknown) => {
+    state.opened(opts);
+    return { ...state.schedule, reveal: state.reveal };
+  },
 }));
 vi.mock("@/services/observerSchedule", () => ({ updateObserverSchedule: state.update }));
 
@@ -79,6 +83,8 @@ describe("Add to my Observer", () => {
     state.schedule = { status: "locked" };
     saves(doc(["A", "B", "C", "D", "E"]));
     renderWithProviders(<AddToObserver team="Benfica" />);
+    // Opening a team's page asks no signer for the paper.
+    expect(state.opened).toHaveBeenLastCalledWith({ mayAsk: false });
     expect(state.reveal).not.toHaveBeenCalled();
     await press("Add to my Observer");
     expect(state.update).toHaveBeenCalledTimes(1);

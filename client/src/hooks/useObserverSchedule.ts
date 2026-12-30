@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useActiveAccount } from "applesauce-react/hooks";
-import { canSignSilently } from "@/accounts/signing";
+import { canSignSilently, canSignUnasked } from "@/accounts/signing";
 import type { BrainstormAccount } from "@/accounts/metadata";
 import { SCHEDULE_D, SCHEDULE_KIND } from "@/lib/frontPage/observerSchedule";
 import { readTask, runnersOf, type ScheduledTask, type TaskTags } from "@/lib/scheduledTasks";
@@ -84,8 +84,11 @@ function fromRead(read: ScheduleRead, author: string, eventId: string, createdAt
  * hidden, so a signer never asks somebody who isn't looking. Each event is decrypted once
  * (`readSchedule` joins a read already out), so the ask settling while a decrypt is out doesn't
  * start a second.
+ *
+ * `mayAsk: false` is for a page that isn't about the paper: an extension or bunker isn't asked
+ * for one that was only opened, so theirs is `locked` as well until `reveal()`.
  */
-export function useObserverSchedule(): ObserverSchedule {
+export function useObserverSchedule({ mayAsk = true }: { mayAsk?: boolean } = {}): ObserverSchedule {
   const account = useActiveAccount() as BrainstormAccount | undefined;
   const pubkey = account?.pubkey;
   // The decrypt keys on whose schedule and which event, not on the account object.
@@ -122,7 +125,7 @@ export function useObserverSchedule(): ObserverSchedule {
     void (async () => {
       await whenShown(left.signal);
       if (!live) return;
-      if (askCount === 0 && !(await canSignSilently(acct))) {
+      if (askCount === 0 && !(await (mayAsk ? canSignSilently : canSignUnasked)(acct))) {
         set({ status: "locked" });
         return;
       }
@@ -137,7 +140,7 @@ export function useObserverSchedule(): ObserverSchedule {
       live = false;
       left.abort();
     };
-  }, [pubkey, eventId, askCount]); // eslint-disable-line react-hooks/exhaustive-deps -- keyed on whose and which event
+  }, [pubkey, eventId, askCount, mayAsk]); // eslint-disable-line react-hooks/exhaustive-deps -- keyed on whose and which event
 
   // When the relays last answered, as the service recorded it: an ask that settled on a
   // timeout, or one settled minutes ago in askOnce's window, isn't a check made now.

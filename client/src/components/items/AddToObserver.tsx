@@ -24,7 +24,7 @@ export function AddToObserver({ team }: { team: string }) {
 }
 
 function Adding({ team }: { team: string }) {
-  const schedule = useObserverSchedule();
+  const schedule = useObserverSchedule({ mayAsk: false });
   const shown = schedule.status === "ready" ? schedule.doc : null;
   // What the last press came to, until the schedule on show is a newer one than it was pressed on.
   const [last, setLast] = useState<{ on: TaskTags | null; doc: TaskTags | null } | null>(null);
