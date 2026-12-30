@@ -44,9 +44,22 @@ unsigned events, with each link following the list it points to. It never signs,
 
 6. **Tag the six accounts** as Dictionary Concept Curators from the house account, in Brainstorm. Following them isn't
    enough. The lists then show in the Dictionary under their new accounts.
-7. **Switch the app over**: `observer.teams` and `observer.outlets` in `client/src/config/dictionary.config.json`
-   become `39998:<hex public key>:sports-teams` and `39998:<hex public key>:news-outlets`. This is the last commit on
-   the PR before it merges.
+7. **Switch the app over**, with `staging` merged into the branch first. In `client/src/config/dictionary.config.json`,
+   seven addresses change to the new accounts. This is the last commit on the PR before it merges.
+
+   | Entry              | Becomes                                 |
+   | ------------------ | --------------------------------------- |
+   | `observer.teams`   | `39998:<hex public key>:sports-teams`   |
+   | `observer.outlets` | `39998:<hex public key>:news-outlets`   |
+   | `views.league`     | `39998:<hex public key>:sports-leagues` |
+   | `views.team`       | `39998:<hex public key>:sports-teams`   |
+   | `views.outlet`     | `39998:<hex public key>:news-outlets`   |
+   | `views.feed`       | `39998:<hex public key>:news-feeds`     |
+   | `views.podcast`    | `39998:<hex public key>:podcasts`       |
+
+   The `views` entries are how the chat finds the list it adds to. Left as they are, it would go on adding to the old
+   copies.
+
 8. **Withdraw the old copies**, once the change is live everywhere the Observer runs. Their first publisher does this;
    until then each item is on the relays twice.
 
