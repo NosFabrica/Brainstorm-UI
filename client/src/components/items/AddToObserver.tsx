@@ -64,7 +64,7 @@ function Adding({ team }: { team: string }) {
   const name = doc && observerMasthead(doc);
   const link = "font-medium text-brand-link hover:underline";
   return (
-    <div className="w-full space-y-1.5 sm:w-auto" data-testid="add-to-observer">
+    <div className="w-full sm:w-auto" data-testid="add-to-observer">
       {stands === "open" && (
         <Button onClick={() => void add()} disabled={save.saving} className="h-11 w-full max-w-full sm:w-auto">
           {save.saving ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}
@@ -94,7 +94,7 @@ function Adding({ team }: { team: string }) {
         )}
       </div>
       {save.error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="mt-1.5 text-sm text-destructive">
           {save.error}
         </p>
       )}
