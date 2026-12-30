@@ -27,6 +27,8 @@ export const PODCASTS = at("podcasts");
 export const URLS = at("urls");
 export const OUTLETS = at("news-outlets");
 export const FEEDS = at("news-feeds");
+export const TEAMS = at("sports-teams");
+export const LEAGUES = at("sports-leagues");
 export const BENCHES = at("workshop-benches");
 
 const HEADERS = [
@@ -97,6 +99,33 @@ const HEADERS = [
     ["optional", "site-name", "Outlet name"],
     ["optional", "section", "Section"],
   ]),
+  header("6", "sports-teams", [
+    ["names", "Sports Team", "Sports Teams"],
+    [
+      "description",
+      "Sports teams and clubs that play in a league or competition, in any sport and any country. One item per team.",
+    ],
+    ["required", "name", "Team name"],
+    ["recommended", "description", "A one-line description"],
+    ["recommended", "sport", "Sport"],
+    ["recommended", "league", "League"],
+    ["field-type", "league", "address"],
+    ["recommended", "country", "Country"],
+    ["optional", "city", "Home city"],
+    ["optional", "venue", "Home venue"],
+  ]),
+  header("5", "sports-leagues", [
+    ["names", "Sports League", "Sports Leagues"],
+    [
+      "description",
+      "Leagues, cups and tournaments that sports teams compete in, in any sport and any country. One item per competition.",
+    ],
+    ["required", "name", "Competition name"],
+    ["recommended", "description", "A one-line description"],
+    ["recommended", "sport", "Sport"],
+    ["recommended", "country", "Country or region"],
+    ["optional", "format", "Format"],
+  ]),
   header("d", "workshop-benches", [
     ["names", "Workshop bench", "Workshop benches"],
     ["description", "Benches in the shared workshop that members can book."],
@@ -116,6 +145,8 @@ const LOOKS_UP: Record<string, string> = {
   urls: "the page",
   "news-outlets": "Wikidata",
   "news-feeds": "News Outlets",
+  "sports-teams": "Wikidata",
+  "sports-leagues": "Wikidata",
 };
 
 /** Each list with nothing on it yet, and nothing asked of anyone: what is said is taken at its word. */
@@ -192,6 +223,24 @@ export const CASES: EvalCase[] = [
     id: "feed",
     says: "add The Paper's world news feed, https://paper.example/world/rss",
     wants: [{ list: FEEDS, values: { "feed-url": "https://paper.example/world/rss", section: "World" } }],
+  },
+  {
+    id: "team",
+    says: "add the Portland Thorns",
+    wants: [{ list: TEAMS, values: { name: "Portland Thorns" } }],
+  },
+  {
+    id: "team-of-a-sport",
+    says: "add the Rangers, the baseball ones",
+    wants: [{ list: TEAMS, values: { name: "Rangers", sport: "baseball" } }],
+  },
+  {
+    id: "team-and-its-league",
+    says: "add the Portland Thorns and the NWSL",
+    wants: [
+      { list: TEAMS, values: { name: "Portland Thorns" } },
+      { list: LEAGUES, values: { name: "NWSL" } },
+    ],
   },
   {
     id: "no-list",

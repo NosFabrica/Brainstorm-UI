@@ -34,6 +34,13 @@ import {
   takeOutlet,
 } from "@/components/items/assistant/lists/feedLookup";
 import {
+  LEAGUE_DRAWN,
+  leagueAddress,
+  leagueEditing,
+  resolveLeague,
+  sameLeague,
+} from "@/components/items/assistant/lists/leagueLookup";
+import {
   LINK_DRAWN,
   findLink,
   linkEditing,
@@ -75,12 +82,24 @@ import {
   showEditing,
   showMarks,
 } from "@/components/items/assistant/lists/podcastLookup";
+import { apartOf, choiceOf, findOf } from "@/components/items/assistant/lists/sportsRecords";
+import {
+  TEAM_DRAWN,
+  resolveTeam,
+  sameTeam,
+  takeLeague,
+  teamAddress,
+  teamCells,
+  teamEditing,
+} from "@/components/items/assistant/lists/teamLookup";
 import { BYLINE_FIELD, HANDLE_FIELD, githubHandleOf } from "@/components/items/githubAccount";
 import type { Voice } from "@/components/items/WhoStandsBehindIt";
 import { newsFeedOf } from "@/components/items/newsFeed";
 import { outletOf } from "@/components/items/outlet";
 import { placeOf } from "@/components/items/place";
 import { podcastOf } from "@/components/items/podcast";
+import { leagueOf } from "@/components/items/sportsLeague";
+import { teamOf } from "@/components/items/sportsTeam";
 import { urlItemOf } from "@/components/items/urlItem";
 import { conceptOfView, conceptViewOf, type ConceptViewKey } from "@/config/dictionary";
 import type { AddList } from "@/lib/assistant";
@@ -287,6 +306,52 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
     Face: lazy(() => import("@/components/items/NewsFeedDraft")),
     faces: (event, resolved) => newsFeedOf(event, resolved.governing) !== null,
     drawn: FEED_DRAWN,
+  },
+  team: {
+    label: "Sports Teams",
+    asks: "Wikidata",
+    voice: "recommend",
+    way: {
+      chip: "Sports teams",
+      says: "Add a sports team",
+      asks: "Which team? Its name is enough, and I'll find its league, ground and crest. Several at once is fine.",
+      eg: "Portland Thorns",
+    },
+    tidy: (values) => values,
+    resolve: resolveTeam,
+    follows: { list: "league", take: takeLeague },
+    find: findOf,
+    also: teamCells,
+    address: teamAddress,
+    same: sameTeam,
+    apart: apartOf,
+    editing: teamEditing,
+    choice: choiceOf,
+    Face: lazy(() => import("@/components/items/TeamDraft")),
+    faces: (event, resolved) => teamOf(event, resolved.governing) !== null,
+    drawn: TEAM_DRAWN,
+  },
+  league: {
+    label: "Sports Leagues",
+    asks: "Wikidata",
+    voice: "recommend",
+    way: {
+      chip: "Sports leagues",
+      says: "Add a sports league",
+      asks: "Which league, cup or tournament? Its name or initials are enough. Several at once is fine.",
+      eg: "NWSL",
+    },
+    tidy: (values) => values,
+    resolve: resolveLeague,
+    find: findOf,
+    address: leagueAddress,
+    same: sameLeague,
+    apart: apartOf,
+    editing: leagueEditing,
+    choice: choiceOf,
+    Face: lazy(() => import("@/components/items/LeagueDraft")),
+    faces: (event, resolved) => leagueOf(event, resolved.governing) !== null,
+    drawn: LEAGUE_DRAWN,
   },
   url: {
     label: "URLs",

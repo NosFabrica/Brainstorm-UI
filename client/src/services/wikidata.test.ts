@@ -53,6 +53,12 @@ describe("Wikidata", () => {
     expect(fetchMock.mock.calls[0][0]).toBe("/wikidata/things?ids=Q1%7CQ9");
   });
 
+  it("says where a place is, and nothing for a thing that is nowhere", async () => {
+    const at = { mainsnak: { datavalue: { value: { latitude: 38.7527, longitude: -9.1847 } } } };
+    answers({ entities: { Q1: { claims: { P625: [at] } }, Q9: { claims: {} } } });
+    expect((await readThings(["Q1", "Q9"]))!.map((t) => t.spot)).toEqual([{ lat: 38.7527, lon: -9.1847 }, null]);
+  });
+
   it("says what things are called, by their ids, asking for each once", async () => {
     answers({ entities: { Q45: { labels: { en: { value: "Portugal" } } } } });
     expect(await namesOf(["Q45", "Q45"])).toEqual(new Map([["Q45", "Portugal"]]));

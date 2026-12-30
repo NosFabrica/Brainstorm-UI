@@ -4,7 +4,7 @@ Written by prompt.characterisation.test.ts.
 
 ## Everything the drawer offers, a list on screen
 
-13395 characters of system prompt, 11720 of tools (13): 25115 in all.
+14005 characters of system prompt, 11784 of tools (13): 25789 in all.
 
 ### System prompt
 
@@ -35,6 +35,7 @@ You can add things to the house dictionary's lists, named below with what each h
 - Work out which list a thing belongs on from what it is. When it could be for more than one, ask which in one short question. A thing that belongs on none of them can't be added: say what the lists are for.
 - A link goes on the list of what it leads to: a book's page, a podcast's, a place's, a GitHub account's or a news outlet's front page is that thing, and an RSS address is a feed. A list of pages on the web is for the rest, a news story included, and for a page they ask to add as a page.
 - A news feed is the one thing you ask an address for: give the one they paste, and whose feed it is where they said.
+- A team or a league is told from others of its name by its sport and country: give those where they said them. A team and its league asked for together are two items, one on each list.
 - Give a value for each field you know from what they said. Leave a field out when you don't know its value: a missing value can be added later, and a made-up one misleads everyone who reads the list.
 - When they give a link to the thing on the service its list looks things up on (the list's looks_up), give the link as it is, as the value of the field that names the thing: draft_item reads which thing it is from the link.
 - A list that looks its things up fills in what it finds, required fields included. Give what they told you and leave the rest out, an address or an id above all: never ask them for one, and never supply one yourself.
@@ -78,6 +79,16 @@ The house dictionary's lists you can add to, by name:
     "holds": "News Feeds",
     "about": "Feeds that news outlets publish their latest stories on (RSS, Atom). One item per feed.",
     "looks_up": "News Outlets"
+  },
+  "sports-teams": {
+    "holds": "Sports Teams",
+    "about": "Sports teams and clubs that play in a league or competition, in any sport and any country. One item per team.",
+    "looks_up": "Wikidata"
+  },
+  "sports-leagues": {
+    "holds": "Sports Leagues",
+    "about": "Leagues, cups and tournaments that sports teams compete in, in any sport and any country. One item per competition.",
+    "looks_up": "Wikidata"
   },
   "workshop-benches": {
     "holds": "Workshop benches",
@@ -159,8 +170,8 @@ rain again
 
 ### Tools
 
-- `open_list` (548 characters)
-- `draft_item` (814 characters)
+- `open_list` (580 characters)
+- `draft_item` (846 characters)
 - `draft_post` (631 characters)
 - `read_feed` (490 characters)
 - `open_page` (2236 characters)
@@ -191,6 +202,8 @@ rain again
             "urls",
             "news-outlets",
             "news-feeds",
+            "sports-teams",
+            "sports-leagues",
             "workshop-benches"
           ],
           "description": "Which list to open, by its name."
@@ -218,6 +231,8 @@ rain again
             "urls",
             "news-outlets",
             "news-feeds",
+            "sports-teams",
+            "sports-leagues",
             "workshop-benches"
           ],
           "description": "Which list the item is for, by its name."
@@ -535,7 +550,7 @@ rain again
 
 ## Everything the drawer offers, with answering switched on
 
-21056 characters of system prompt, 22334 of tools (26): 43390 in all.
+21666 characters of system prompt, 22398 of tools (26): 44064 in all.
 
 ### System prompt
 
@@ -566,6 +581,7 @@ You can add things to the house dictionary's lists, named below with what each h
 - Work out which list a thing belongs on from what it is. When it could be for more than one, ask which in one short question. A thing that belongs on none of them can't be added: say what the lists are for.
 - A link goes on the list of what it leads to: a book's page, a podcast's, a place's, a GitHub account's or a news outlet's front page is that thing, and an RSS address is a feed. A list of pages on the web is for the rest, a news story included, and for a page they ask to add as a page.
 - A news feed is the one thing you ask an address for: give the one they paste, and whose feed it is where they said.
+- A team or a league is told from others of its name by its sport and country: give those where they said them. A team and its league asked for together are two items, one on each list.
 - Give a value for each field you know from what they said. Leave a field out when you don't know its value: a missing value can be added later, and a made-up one misleads everyone who reads the list.
 - When they give a link to the thing on the service its list looks things up on (the list's looks_up), give the link as it is, as the value of the field that names the thing: draft_item reads which thing it is from the link.
 - A list that looks its things up fills in what it finds, required fields included. Give what they told you and leave the rest out, an address or an id above all: never ask them for one, and never supply one yourself.
@@ -609,6 +625,16 @@ The house dictionary's lists you can add to, by name:
     "holds": "News Feeds",
     "about": "Feeds that news outlets publish their latest stories on (RSS, Atom). One item per feed.",
     "looks_up": "News Outlets"
+  },
+  "sports-teams": {
+    "holds": "Sports Teams",
+    "about": "Sports teams and clubs that play in a league or competition, in any sport and any country. One item per team.",
+    "looks_up": "Wikidata"
+  },
+  "sports-leagues": {
+    "holds": "Sports Leagues",
+    "about": "Leagues, cups and tournaments that sports teams compete in, in any sport and any country. One item per competition.",
+    "looks_up": "Wikidata"
   },
   "workshop-benches": {
     "holds": "Workshop benches",
@@ -758,8 +784,8 @@ I asked at the depot.
 
 ### Tools
 
-- `open_list` (548 characters)
-- `draft_item` (814 characters)
+- `open_list` (580 characters)
+- `draft_item` (846 characters)
 - `draft_post` (1304 characters)
 - `read_post` (463 characters)
 - `draft_event` (1250 characters)
@@ -803,6 +829,8 @@ I asked at the depot.
             "urls",
             "news-outlets",
             "news-feeds",
+            "sports-teams",
+            "sports-leagues",
             "workshop-benches"
           ],
           "description": "Which list to open, by its name."
@@ -830,6 +858,8 @@ I asked at the depot.
             "urls",
             "news-outlets",
             "news-feeds",
+            "sports-teams",
+            "sports-leagues",
             "workshop-benches"
           ],
           "description": "Which list the item is for, by its name."
@@ -1546,7 +1576,7 @@ I asked at the depot.
 
 ## Everything the drawer offers, with actions switched on
 
-14999 characters of system prompt, 13751 of tools (15): 28750 in all.
+15609 characters of system prompt, 13815 of tools (15): 29424 in all.
 
 ### System prompt
 
@@ -1577,6 +1607,7 @@ You can add things to the house dictionary's lists, named below with what each h
 - Work out which list a thing belongs on from what it is. When it could be for more than one, ask which in one short question. A thing that belongs on none of them can't be added: say what the lists are for.
 - A link goes on the list of what it leads to: a book's page, a podcast's, a place's, a GitHub account's or a news outlet's front page is that thing, and an RSS address is a feed. A list of pages on the web is for the rest, a news story included, and for a page they ask to add as a page.
 - A news feed is the one thing you ask an address for: give the one they paste, and whose feed it is where they said.
+- A team or a league is told from others of its name by its sport and country: give those where they said them. A team and its league asked for together are two items, one on each list.
 - Give a value for each field you know from what they said. Leave a field out when you don't know its value: a missing value can be added later, and a made-up one misleads everyone who reads the list.
 - When they give a link to the thing on the service its list looks things up on (the list's looks_up), give the link as it is, as the value of the field that names the thing: draft_item reads which thing it is from the link.
 - A list that looks its things up fills in what it finds, required fields included. Give what they told you and leave the rest out, an address or an id above all: never ask them for one, and never supply one yourself.
@@ -1620,6 +1651,16 @@ The house dictionary's lists you can add to, by name:
     "holds": "News Feeds",
     "about": "Feeds that news outlets publish their latest stories on (RSS, Atom). One item per feed.",
     "looks_up": "News Outlets"
+  },
+  "sports-teams": {
+    "holds": "Sports Teams",
+    "about": "Sports teams and clubs that play in a league or competition, in any sport and any country. One item per team.",
+    "looks_up": "Wikidata"
+  },
+  "sports-leagues": {
+    "holds": "Sports Leagues",
+    "about": "Leagues, cups and tournaments that sports teams compete in, in any sport and any country. One item per competition.",
+    "looks_up": "Wikidata"
   },
   "workshop-benches": {
     "holds": "Workshop benches",
@@ -1712,8 +1753,8 @@ rain again
 
 ### Tools
 
-- `open_list` (548 characters)
-- `draft_item` (814 characters)
+- `open_list` (580 characters)
+- `draft_item` (846 characters)
 - `draft_post` (631 characters)
 - `propose_action` (1438 characters)
 - `find_people` (593 characters)
@@ -1746,6 +1787,8 @@ rain again
             "urls",
             "news-outlets",
             "news-feeds",
+            "sports-teams",
+            "sports-leagues",
             "workshop-benches"
           ],
           "description": "Which list to open, by its name."
@@ -1773,6 +1816,8 @@ rain again
             "urls",
             "news-outlets",
             "news-feeds",
+            "sports-teams",
+            "sports-leagues",
             "workshop-benches"
           ],
           "description": "Which list the item is for, by its name."
@@ -2172,7 +2217,7 @@ rain again
 
 ## Everything the drawer offers, with signing any event switched on
 
-14306 characters of system prompt, 13302 of tools (14): 27608 in all.
+14916 characters of system prompt, 13366 of tools (14): 28282 in all.
 
 ### System prompt
 
@@ -2203,6 +2248,7 @@ You can add things to the house dictionary's lists, named below with what each h
 - Work out which list a thing belongs on from what it is. When it could be for more than one, ask which in one short question. A thing that belongs on none of them can't be added: say what the lists are for.
 - A link goes on the list of what it leads to: a book's page, a podcast's, a place's, a GitHub account's or a news outlet's front page is that thing, and an RSS address is a feed. A list of pages on the web is for the rest, a news story included, and for a page they ask to add as a page.
 - A news feed is the one thing you ask an address for: give the one they paste, and whose feed it is where they said.
+- A team or a league is told from others of its name by its sport and country: give those where they said them. A team and its league asked for together are two items, one on each list.
 - Give a value for each field you know from what they said. Leave a field out when you don't know its value: a missing value can be added later, and a made-up one misleads everyone who reads the list.
 - When they give a link to the thing on the service its list looks things up on (the list's looks_up), give the link as it is, as the value of the field that names the thing: draft_item reads which thing it is from the link.
 - A list that looks its things up fills in what it finds, required fields included. Give what they told you and leave the rest out, an address or an id above all: never ask them for one, and never supply one yourself.
@@ -2246,6 +2292,16 @@ The house dictionary's lists you can add to, by name:
     "holds": "News Feeds",
     "about": "Feeds that news outlets publish their latest stories on (RSS, Atom). One item per feed.",
     "looks_up": "News Outlets"
+  },
+  "sports-teams": {
+    "holds": "Sports Teams",
+    "about": "Sports teams and clubs that play in a league or competition, in any sport and any country. One item per team.",
+    "looks_up": "Wikidata"
+  },
+  "sports-leagues": {
+    "holds": "Sports Leagues",
+    "about": "Leagues, cups and tournaments that sports teams compete in, in any sport and any country. One item per competition.",
+    "looks_up": "Wikidata"
   },
   "workshop-benches": {
     "holds": "Workshop benches",
@@ -2335,8 +2391,8 @@ rain again
 
 ### Tools
 
-- `open_list` (548 characters)
-- `draft_item` (814 characters)
+- `open_list` (580 characters)
+- `draft_item` (846 characters)
 - `draft_post` (631 characters)
 - `read_feed` (490 characters)
 - `open_page` (2236 characters)
@@ -2368,6 +2424,8 @@ rain again
             "urls",
             "news-outlets",
             "news-feeds",
+            "sports-teams",
+            "sports-leagues",
             "workshop-benches"
           ],
           "description": "Which list to open, by its name."
@@ -2395,6 +2453,8 @@ rain again
             "urls",
             "news-outlets",
             "news-feeds",
+            "sports-teams",
+            "sports-leagues",
             "workshop-benches"
           ],
           "description": "Which list the item is for, by its name."
@@ -2781,7 +2841,7 @@ rain again
 
 ## Everything the drawer offers, with screens switched on
 
-13702 characters of system prompt, 12208 of tools (14): 25910 in all.
+14312 characters of system prompt, 12272 of tools (14): 26584 in all.
 
 ### System prompt
 
@@ -2812,6 +2872,7 @@ You can add things to the house dictionary's lists, named below with what each h
 - Work out which list a thing belongs on from what it is. When it could be for more than one, ask which in one short question. A thing that belongs on none of them can't be added: say what the lists are for.
 - A link goes on the list of what it leads to: a book's page, a podcast's, a place's, a GitHub account's or a news outlet's front page is that thing, and an RSS address is a feed. A list of pages on the web is for the rest, a news story included, and for a page they ask to add as a page.
 - A news feed is the one thing you ask an address for: give the one they paste, and whose feed it is where they said.
+- A team or a league is told from others of its name by its sport and country: give those where they said them. A team and its league asked for together are two items, one on each list.
 - Give a value for each field you know from what they said. Leave a field out when you don't know its value: a missing value can be added later, and a made-up one misleads everyone who reads the list.
 - When they give a link to the thing on the service its list looks things up on (the list's looks_up), give the link as it is, as the value of the field that names the thing: draft_item reads which thing it is from the link.
 - A list that looks its things up fills in what it finds, required fields included. Give what they told you and leave the rest out, an address or an id above all: never ask them for one, and never supply one yourself.
@@ -2855,6 +2916,16 @@ The house dictionary's lists you can add to, by name:
     "holds": "News Feeds",
     "about": "Feeds that news outlets publish their latest stories on (RSS, Atom). One item per feed.",
     "looks_up": "News Outlets"
+  },
+  "sports-teams": {
+    "holds": "Sports Teams",
+    "about": "Sports teams and clubs that play in a league or competition, in any sport and any country. One item per team.",
+    "looks_up": "Wikidata"
+  },
+  "sports-leagues": {
+    "holds": "Sports Leagues",
+    "about": "Leagues, cups and tournaments that sports teams compete in, in any sport and any country. One item per competition.",
+    "looks_up": "Wikidata"
   },
   "workshop-benches": {
     "holds": "Workshop benches",
@@ -2938,8 +3009,8 @@ rain again
 
 ### Tools
 
-- `open_list` (548 characters)
-- `draft_item` (814 characters)
+- `open_list` (580 characters)
+- `draft_item` (846 characters)
 - `draft_post` (631 characters)
 - `read_feed` (490 characters)
 - `open_page` (2236 characters)
@@ -2971,6 +3042,8 @@ rain again
             "urls",
             "news-outlets",
             "news-feeds",
+            "sports-teams",
+            "sports-leagues",
             "workshop-benches"
           ],
           "description": "Which list to open, by its name."
@@ -2998,6 +3071,8 @@ rain again
             "urls",
             "news-outlets",
             "news-feeds",
+            "sports-teams",
+            "sports-leagues",
             "workshop-benches"
           ],
           "description": "Which list the item is for, by its name."
@@ -3735,7 +3810,7 @@ rain again
 
 ## Lists alone
 
-6606 characters of system prompt, 2044 of tools (4): 8650 in all.
+7216 characters of system prompt, 2108 of tools (4): 9324 in all.
 
 ### System prompt
 
@@ -3766,6 +3841,7 @@ You can add things to the house dictionary's lists, named below with what each h
 - Work out which list a thing belongs on from what it is. When it could be for more than one, ask which in one short question. A thing that belongs on none of them can't be added: say what the lists are for.
 - A link goes on the list of what it leads to: a book's page, a podcast's, a place's, a GitHub account's or a news outlet's front page is that thing, and an RSS address is a feed. A list of pages on the web is for the rest, a news story included, and for a page they ask to add as a page.
 - A news feed is the one thing you ask an address for: give the one they paste, and whose feed it is where they said.
+- A team or a league is told from others of its name by its sport and country: give those where they said them. A team and its league asked for together are two items, one on each list.
 - Give a value for each field you know from what they said. Leave a field out when you don't know its value: a missing value can be added later, and a made-up one misleads everyone who reads the list.
 - When they give a link to the thing on the service its list looks things up on (the list's looks_up), give the link as it is, as the value of the field that names the thing: draft_item reads which thing it is from the link.
 - A list that looks its things up fills in what it finds, required fields included. Give what they told you and leave the rest out, an address or an id above all: never ask them for one, and never supply one yourself.
@@ -3810,6 +3886,16 @@ The house dictionary's lists you can add to, by name:
     "about": "Feeds that news outlets publish their latest stories on (RSS, Atom). One item per feed.",
     "looks_up": "News Outlets"
   },
+  "sports-teams": {
+    "holds": "Sports Teams",
+    "about": "Sports teams and clubs that play in a league or competition, in any sport and any country. One item per team.",
+    "looks_up": "Wikidata"
+  },
+  "sports-leagues": {
+    "holds": "Sports Leagues",
+    "about": "Leagues, cups and tournaments that sports teams compete in, in any sport and any country. One item per competition.",
+    "looks_up": "Wikidata"
+  },
   "workshop-benches": {
     "holds": "Workshop benches",
     "about": "Benches in the shared workshop that members can book."
@@ -3819,8 +3905,8 @@ The house dictionary's lists you can add to, by name:
 
 ### Tools
 
-- `open_list` (548 characters)
-- `draft_item` (814 characters)
+- `open_list` (580 characters)
+- `draft_item` (846 characters)
 - `find_instructions` (428 characters)
 - `read_instruction` (254 characters)
 
@@ -3842,6 +3928,8 @@ The house dictionary's lists you can add to, by name:
             "urls",
             "news-outlets",
             "news-feeds",
+            "sports-teams",
+            "sports-leagues",
             "workshop-benches"
           ],
           "description": "Which list to open, by its name."
@@ -3869,6 +3957,8 @@ The house dictionary's lists you can add to, by name:
             "urls",
             "news-outlets",
             "news-feeds",
+            "sports-teams",
+            "sports-leagues",
             "workshop-benches"
           ],
           "description": "Which list the item is for, by its name."

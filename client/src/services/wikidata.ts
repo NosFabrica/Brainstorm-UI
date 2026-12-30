@@ -1,6 +1,6 @@
 /**
  * Facts from Wikidata, the free database of what things are: for the assistant's News Outlets,
- * whose items were first filed from it.
+ * Sports Teams and Sports Leagues, whose items were first filed from it.
  *
  * Asked of our own origin (`GET /wikidata/search?q=…`, `/wikidata/things?ids=…`, `/wikidata/names?ids=…`,
  * `/wikidata/picture?file=…`), which nginx proxies to www.wikidata.org and caches, never of
@@ -22,6 +22,8 @@ export interface Thing {
   aliases: string[];
   /** What a property of it says today: an address, a file's name, or the id of another thing. */
   facts: (property: string) => string[];
+  /** Where it is, for a place. */
+  spot: { lat: number; lon: number } | null;
 }
 
 interface Claim {
@@ -75,6 +77,13 @@ function factsOf(claims: Claim[] = []): string[] {
   });
 }
 
+const PLACED = "P625";
+function spotOf(claims: Claim[] = []): Thing["spot"] {
+  const at = claims.find((c) => c.rank !== "deprecated")?.mainsnak?.datavalue?.value;
+  const { latitude: lat, longitude: lon } = (at ?? {}) as { latitude?: unknown; longitude?: unknown };
+  return typeof lat === "number" && typeof lon === "number" ? { lat, lon } : null;
+}
+
 /** The answer is in English, or in what the record has where it has no English. */
 const first = (said: Said | undefined) => str(Object.values(said ?? {})[0]?.value);
 
@@ -92,6 +101,7 @@ export async function readThings(ids: string[]): Promise<Thing[] | null> {
       description: first(entity.descriptions),
       aliases: Object.values(entity.aliases ?? {}).flatMap((all) => all.flatMap((a) => str(a.value) ?? [])),
       facts: (property: string) => factsOf(entity.claims![property]),
+      spot: spotOf(entity.claims[PLACED]),
     };
   });
 }

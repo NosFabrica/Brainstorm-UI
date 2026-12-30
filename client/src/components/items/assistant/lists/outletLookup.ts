@@ -8,6 +8,7 @@
  * album. Which of them carry news, and which of those was meant, is decided here.
  */
 import { headlineOf } from "@/components/items/assistant/lists/linkLookup";
+import { otherNames, plain, sentence } from "@/components/items/assistant/lists/names";
 import { OUTLET_FIELDS as FIELDS } from "@/components/items/outlet";
 import type { Resolved } from "@/lib/assistant";
 import type { ItemValues } from "@/lib/listItem";
@@ -44,14 +45,6 @@ const P = {
   logo: "P154",
   closed: ["P576", "P582"],
 } as const;
-
-const plain = (said: string | null | undefined): string =>
-  (said ?? "")
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
 
 const hostOf = (url: string) => new URL(url).hostname.replace(/^www\./i, "").toLowerCase();
 const frontPage = (url: string) => webAddress(new URL(url).origin)!;
@@ -142,21 +135,10 @@ async function outletsNamed(name: string): Promise<Found[] | null> {
   return found;
 }
 
-/** Other names it goes by, as many as a line holds: no web address, no slogan. */
-function otherNames({ thing, name }: Found): string {
-  const heard = new Set([plain(name)]);
-  return thing.aliases
-    .filter((a) => a.length <= 40 && !/[,:;()]|\S\.[a-z]{2,}$/i.test(a) && !heard.has(plain(a)) && heard.add(plain(a)))
-    .slice(0, 5)
-    .join(", ");
-}
-
-const sentence = (said: string) => said.charAt(0).toUpperCase() + said.slice(1);
-
 async function drafted(found: Found, said: ItemValues): Promise<Resolved> {
   const [file] = found.thing.facts(P.logo);
   const image = file ? await logoOf(file) : null;
-  const others = otherNames(found);
+  const others = otherNames(found.thing, [found.name]);
   const { description } = found.thing;
   return {
     found: "one",
