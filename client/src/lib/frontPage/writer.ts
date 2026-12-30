@@ -225,7 +225,7 @@ export function repairMessage(violations: Violation[]): string {
 // --- what a print costs -------------------------------------------------------
 
 /** What a page usually takes to write: a full HTML document. A repair round is not counted. */
-export const EXPECTED_OUTPUT_TOKENS = 14_000;
+export const EXPECTED_OUTPUT_TOKENS = 16_000;
 
 /** What the posts in full usually come to, for the estimate: half the block's cap. */
 export const EXPECTED_FULL_CHARS = FULL_BLOCK_CHARS / 2;
@@ -236,9 +236,10 @@ export const DEEP_REASONING_TOKENS = 12_000;
 /**
  * The reading for losses (./losses), for the estimate: five or six calls over the day and a short one.
  * The average of 37 days of about 530 posts, read on 2026-12-22 by Qwen3.8-27B: 5.6 calls, 64,700 tokens
- * in and 4,900 out, and room for the short call.
+ * in and 4,900 out, and room for the short call. Scaled up (not measured) for the 200 more notes the
+ * desk reads since 2026-12-30, at that average's 122 tokens in and 9 out a post.
  */
-export const LOSS_TOKENS = { prompt: 66_000, completion: 5_000, requests: 7 };
+export const LOSS_TOKENS = { prompt: 90_000, completion: 7_000, requests: 9 };
 
 /** A rough token count: about four characters a token, for English-heavy text. */
 export const approxTokens = (chars: number) => Math.ceil(chars / 4);

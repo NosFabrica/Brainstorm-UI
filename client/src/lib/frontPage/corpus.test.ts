@@ -174,10 +174,10 @@ describe("the digest", () => {
     );
 
   it("is bounded, and says what it held back", () => {
-    const desks = { notes: mk(400, 1, 280), articles: mk(100, 30023, 5000), calendar: mk(100, 31923, 300) };
+    const desks = { notes: mk(600, 1, 400), articles: mk(100, 30023, 5000), calendar: mk(100, 31923, 300) };
     const { kept, trimmed } = fit(desks);
     expect(Object.keys(trimmed).length).toBeGreaterThan(0);
-    expect(kept.notes.length).toBeGreaterThanOrEqual(300);
+    expect(kept.notes.length).toBeGreaterThanOrEqual(400);
     expect(kept.articles.length).toBeLessThan(100);
 
     const text = digest({
@@ -482,7 +482,7 @@ describe("the reader's topics and teams", () => {
   it("their posts are never the ones a tight budget holds back", () => {
     const many = (n: number, from: number) =>
       Array.from({ length: n }, (_, i) => ev({ id: String(from + i).padStart(64, "0"), content: "x".repeat(700) }));
-    const { kept, trimmed } = fit({ notes: many(400, 0), interests: many(40, 1000) }, 60_000);
+    const { kept, trimmed } = fit({ notes: many(600, 0), interests: many(40, 1000) }, 60_000);
     expect(trimmed.notes).toBeGreaterThan(0);
     expect(trimmed.interests).toBeUndefined();
     expect(kept.interests).toHaveLength(40);

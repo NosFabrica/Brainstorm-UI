@@ -253,15 +253,17 @@ const excerptOf = (key: string) => EXCERPT[key] ?? DEFAULT_EXCERPT;
 
 /**
  * Characters of digest to aim for; roughly a quarter of this in tokens. The point of
- * the budget is to stop a runaway window, not to ration a normal one.
+ * the budget is to stop a runaway window, not to ration a normal one: an ordinary day with
+ * 600 notes comes to about 253,000 (measured 2026-12-30). Much more and the brief, the digest
+ * and the posts in full leave a 128k-context model no room for the page.
  */
-export const DEFAULT_DIGEST_BUDGET = 200_000;
+export const DEFAULT_DIGEST_BUDGET = 260_000;
 
 /**
  * What a desk keeps even when the budget bites. Trimming purely by size punishes the
  * biggest desk, and the biggest desk is the notes — the spine of the front page.
  */
-const FLOOR: Record<string, number> = { notes: 300 };
+const FLOOR: Record<string, number> = { notes: 400 };
 const DEFAULT_FLOOR = 20;
 
 function body(event: NostrEvent, cap: number): string {
