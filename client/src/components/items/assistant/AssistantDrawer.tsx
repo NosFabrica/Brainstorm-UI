@@ -109,6 +109,7 @@ import { turnEntries } from "@/components/items/assistant/entries";
 import { FIND_ICONS } from "./find/FoundCards";
 import { HeadMark } from "./HeadMark";
 import { Tile, Tiles } from "./opening/Tiles";
+import { SideMenu } from "./SideMenu";
 import { listedOf } from "./find/listed";
 import { ShownEntry } from "@/components/items/assistant/EntryCard";
 import { HealthCard } from "@/components/items/assistant/health/HealthCard";
@@ -2162,7 +2163,7 @@ function Conversation({
   const unpublished = waiting.length + answers.length + articles.length + created.length;
   const startNew = <HeadMark label="New chat" icon={SquarePen} onClick={newChat} testId="assistant-new-chat" />;
   /** The Account's other conversations, in place of this one: on the page they have a column of their own. */
-  const seeChats = (className?: string) => (
+  const seeChats = (
     <HeadMark
       label="Your chats"
       icon={History}
@@ -2171,10 +2172,14 @@ function Conversation({
         setTray(false);
         setBrowsing((was) => !was);
       }}
-      className={className}
       testId="assistant-chats"
     />
   );
+  const turnTray = () => {
+    setBrowsing(false);
+    setChoosing(false);
+    setTray((was) => !was);
+  };
   /** The drafts that wait, in every conversation: there while there are any. */
   const seeDrafts = (unpublished > 0 || tray) && (
     <HeadMark
@@ -2182,11 +2187,7 @@ function Conversation({
       icon={FilePen}
       count={unpublished}
       pressed={tray}
-      onClick={() => {
-        setBrowsing(false);
-        setChoosing(false);
-        setTray((was) => !was);
-      }}
+      onClick={turnTray}
       testId="assistant-drafts-open"
     />
   );
@@ -2979,7 +2980,7 @@ function Conversation({
             </h2>
             <div className="flex shrink-0 items-center sm:gap-0.5">
               {startNew}
-              {seeChats()}
+              {seeChats}
               <HeadMark label={`Close ${CHAT_NAME}`} icon={X} onClick={beside.close} testId="assistant-beside-close" />
             </div>
           </header>
@@ -2992,31 +2993,27 @@ function Conversation({
   // On its own page: the conversations beside the one that's open, which has the room to read in.
   if (slot)
     return createPortal(
-      <div className="flex h-full min-h-0 w-full" onMouseDown={keepTyping} data-testid="assistant-page">
-        <aside
-          className={`${browsing ? "flex" : "hidden"} min-h-0 w-full shrink-0 flex-col border-r border-border md:flex md:w-72`}
-          aria-label="Your conversations"
-        >
-          <div className="flex h-14 shrink-0 items-center justify-between border-b border-border pl-4 pr-1.5 sm:pr-2.5">
-            <h2 className="text-sm font-semibold">Chats</h2>
-            {seeChats("md:hidden")}
+      <div
+        className="flex h-full min-h-0 w-full flex-col md:flex-row"
+        onMouseDown={keepTyping}
+        data-testid="assistant-page"
+      >
+        {/* The bar over the page has the brand: this names the page for a screen reader. */}
+        <h1 className="sr-only">{CHAT_NAME}</h1>
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-border px-1.5 md:hidden">
+          <div className="flex min-w-0 items-center gap-1">
+            {seeChats}
+            {browsing && <span className="text-sm font-semibold">Chats</span>}
           </div>
+          <div className="flex shrink-0 items-center">
+            {seeDrafts}
+            {startNew}
+          </div>
+        </header>
+        <SideMenu browsing={browsing} waiting={unpublished} tray={tray} onNew={newChat} onDrafts={turnTray}>
           {history}
-        </aside>
+        </SideMenu>
         <section className={`${browsing ? "hidden" : "flex"} min-h-0 min-w-0 flex-1 flex-col md:flex`}>
-          <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border pl-4 pr-1.5 sm:pr-2.5">
-            <h1 className="flex items-center gap-2 text-base font-semibold">
-              <span aria-hidden className="flex">
-                <BrainLogo size={20} />
-              </span>
-              {CHAT_NAME}
-            </h1>
-            <div className="flex shrink-0 items-center sm:gap-0.5">
-              {startNew}
-              {seeChats("md:hidden")}
-              {seeDrafts}
-            </div>
-          </header>
           {/* A column to read in. The message box needs no rule over it here: the room around it sets it apart. */}
           <div
             className={cn(
@@ -3070,7 +3067,7 @@ function Conversation({
             </SheetTitle>
             <div className="flex shrink-0 items-center sm:gap-0.5">
               {startNew}
-              {seeChats()}
+              {seeChats}
               {seeDrafts}
               {/* The same conversation with room around it, and the others beside it. A phone's drawer has all the room there is. */}
               <HeadMark

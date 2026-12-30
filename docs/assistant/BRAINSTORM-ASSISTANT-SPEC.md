@@ -255,7 +255,11 @@ lists, importing and combining sources) arrive as more things it can do, not as 
     lists (they are named under "List", for whoever wants one). The line is under the message box
     and takes the model line in: "Brainstorm AI on your plan · You publish, never the AI" ("Your
     OpenRouter key", "Ollama on this computer"). A press on it also names the model and changes it. On a phone it steps aside with the line over it
-    while the keyboard is up. Every link from the chat to Settings closes the drawer: Settings is
+    while the keyboard is up. On its own page the chat has no header (2026-12-29): the bar over the
+    page has the brand, and a side menu has a new chat, the drafts that wait and the chats. From a
+    tablet up it folds to a strip of its icons and is found as it was left in that browser
+    (`assistant/SideMenu.tsx`); a phone has the same buttons in one bar. Every link from the chat to
+    Settings closes the drawer: Settings is
     what the person asked to see.
   - The same three rows, answered for the other runner, are in the confirmation that "Give to
     Assistant" raises in the AI model settings: "Pays: This key. Signs: Your Brainstorm Assistant,
