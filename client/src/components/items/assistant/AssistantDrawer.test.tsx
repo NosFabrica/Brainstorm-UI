@@ -3483,6 +3483,63 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
     );
   });
 
+  /** An outlet and its feed drafted in one turn, the feed first and nothing said of it but whose it is. */
+  async function feedThenOutlet() {
+    state.lists = {
+      "news-outlets": { header: outletsList, defs: defsOf(outletsList, OUTLETS) },
+      "news-feeds": { header: feedsList, defs: defsOf(feedsList, FEEDS) },
+    };
+    state.replies = [
+      {
+        text: null,
+        toolCalls: [
+          draftsOn(
+            "news-feeds",
+            { "feed-url": "https://www.eletrico.example/rss", "site-name": "O Elétrico" },
+            "call-1",
+          ),
+          draftsOn("news-outlets", { name: "o eletrico" }, "call-2"),
+        ],
+      },
+      says("A feed and its outlet, both drafted."),
+    ];
+    anywhere();
+    const user = await ask("add o eletrico, and its feed https://www.eletrico.example/rss");
+    await screen.findByTestId("outlet-draft-facts");
+    const cards = screen.getAllByTestId("add-by-asking-draft");
+    const card = (face: string) => cards.find((c) => within(c).queryByTestId(face))!;
+    return { user, feed: card("feed-draft-title"), outlet: card("outlet-draft-facts") };
+  }
+  const filedOnto = (list: string) =>
+    publish.mock.calls
+      .map((c) => c[0].tags as string[][])
+      .find((tags) => tags.some((t) => t[0] === "z" && t[1] === list))!;
+
+  it("fills a feed's draft from its outlet's draft, and publishes the outlet first so the feed links to it", async () => {
+    const { user, feed } = await feedThenOutlet();
+    expect(within(feed).getByTestId("feed-draft-facts")).toHaveTextContent("Portugal");
+    expect(feed).toHaveTextContent(/publish its draft first/i);
+
+    await user.click(screen.getByTestId("add-by-asking-publish-all"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+    expect(publish.mock.calls[0][0].tags).toContainEqual(["name", "O Elétrico"]);
+    expect(filedOnto(FEEDS)).toEqual(
+      expect.arrayContaining([
+        ["outlet", `39999:${ME}:eletrico-example`],
+        ["country", "Portugal"],
+        ["website", "https://www.eletrico.example"],
+      ]),
+    );
+  });
+
+  it("publishes a feed on its own without a link to an outlet that is still a draft", async () => {
+    const { user, feed } = await feedThenOutlet();
+    await user.click(within(feed).getByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+    expect(filedOnto(FEEDS)).toContainEqual(["country", "Portugal"]);
+    expect(filedOnto(FEEDS).map((t) => t[0])).not.toContain("outlet");
+  });
+
   it("adds a podcast by its name and a page by its link, each as the directory and the page have it", async () => {
     state.lists = {
       podcasts: { header: podcastsList, defs: defsOf(podcastsList, PODCASTS) },

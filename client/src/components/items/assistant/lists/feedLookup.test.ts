@@ -8,7 +8,7 @@ vi.mock("@/services/dictionary", () => ({ loadItemsAt, searchListItems }));
 
 import { conceptOfView } from "@/config/dictionary";
 import { parseCoordinate } from "@/lib/dlistFields";
-import { feedAddress, feedMarks, findFeed, resolveFeed, sameFeed } from "./feedLookup";
+import { feedAddress, feedMarks, findFeed, resolveFeed, sameFeed, takeOutlet } from "./feedLookup";
 
 const OUTLETS = conceptOfView("outlet")!;
 const CURATOR = parseCoordinate(OUTLETS)!.pubkey;
@@ -139,5 +139,46 @@ describe("a feed on the list", () => {
     loadItemsAt.mockResolvedValue([item("a", {})]);
     expect(await findFeed(["h"], values)).toHaveLength(1);
     expect(loadItemsAt.mock.calls[0][1]).toContain(FEED);
+  });
+});
+
+describe("takeOutlet", () => {
+  const drafted = {
+    values: { title: "Night Post", "feed-url": "https://nightpost.example/feed", "site-name": "Night Post" },
+    note: "Couldn't be opened. Night Post isn't on News Outlets yet: it can be added there too.",
+  };
+  const outlet = { name: "Night Post", website: "https://nightpost.example", country: "Norway", language: "no" };
+
+  it("takes what the outlet's draft says, and leaves the link until that is published", () => {
+    const beside = takeOutlet(drafted, [{ values: outlet, at: null }]);
+    expect(beside.values).toEqual({
+      ...drafted.values,
+      country: "Norway",
+      language: "no",
+      website: "https://nightpost.example",
+    });
+    expect(beside.note).toMatch(/publish its draft first/);
+    const at = "39999:abc:nightpost-example";
+    const after = takeOutlet(drafted, [{ values: outlet, at }]);
+    expect(after.values.outlet).toBe(at);
+    expect(after.note).toBe("Couldn't be opened.");
+  });
+
+  it("keeps what was said of the feed, and a field cleared by hand stays empty", () => {
+    const values = { ...drafted.values, language: "en", country: "" };
+    expect(takeOutlet({ values }, [{ values: outlet, at: null }]).values).toMatchObject({
+      language: "en",
+      country: "",
+    });
+  });
+
+  it("knows the outlet by its name before its site, and takes nothing from any other", () => {
+    const paper = { name: "Night Post Weekend", website: "https://nightpost.example", country: "Sweden" };
+    const named = { ...outlet, website: "https://np.example" };
+    const those = [paper, named].map((values) => ({ values, at: null }));
+    expect(takeOutlet(drafted, those).values.country).toBe("Norway");
+    expect(takeOutlet(drafted, those.slice(0, 1)).values.country).toBe("Sweden");
+    const other = { values: { name: "The Tram", website: "https://www.tram.example", country: "Portugal" }, at: null };
+    expect(takeOutlet(drafted, [other])).toBe(drafted);
   });
 });
