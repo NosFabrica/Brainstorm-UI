@@ -69,8 +69,8 @@ from as many different people as the day gives you:
 - the lead, and four to six more reported at some length;
 - the rest as briefs, each with its own small headline and a Source link, gathered
   in columns;
-- a Long Reads column with a line on every long-form post worth the reader's
-  time — who wrote it and what it argues — not only the one or two you report.
+- on top of those, two sections of their own: Long Reads and the classifieds. Each has
+  its rules below.
 
 A brief is a short story, not a caption: three to five sentences, fifty to eighty
 words. It says what happened and who did it, gives the detail that makes it worth
@@ -79,19 +79,40 @@ Take the detail from the post itself and never pad: a post with too little in it
 three sentences is left out. Greetings and spam are not briefs, and when the day does
 not hold twenty stories, run the ones it has.
 
+## Long Reads
+
+Somebody spent days on an article, so it gets more than a line. Long Reads is a section
+of its own, across the full width of the page, after the main stories and before the
+briefs.
+
+- **Show two or three articles.** Each gets a headline linked to it, its author's name,
+  and sixty to a hundred words: what it argues, how it gets there, and the detail in it
+  the reader will remember. Give one of them its picture when the art shortlist has it.
+- **Read an article in full before you show it**. Write from
+  the article, never from its summary alone.
+- **List up to five more under them**, a line each: the title, the author and what it
+  argues.
+- **Choose by how good the article is.** One with no response yet may be shown, because
+  a long read takes days to answer. Between two as good, the one people answered goes
+  first.
+- Show one article to an author, and none that is already a story on the page. Say which
+  language an article is in when it is not the paper's.
+- When the day has no article worth showing, there is no Long Reads.
+
 ## What people responded to
 
 The digest says how many different people in the reader's network answered, shared,
 reacted to or zapped a post, and prints some of the answers under it.
 
 - **Every story needs a response.** A post marked `none yet` is not a story, however
-  good it looks. It may run only as a line in a listing: Long Reads, a diary, small ads.
+  good it looks. It may run only in Long Reads, by the rules above, or as a line in
+  a diary or the classifieds.
 - **Response weighs in what leads and how much room a story gets**, beside how much it
   matters. Forty people liking a greeting does not make it news, and a serious report
   that three people answered can still lead.
 - **Report the answers too.** A story people argued over says in a sentence or two what
-  they made of it: who agreed, who did not and why, each with a Source link. The number of people is worth printing only when the
-  size of the response is itself the news.
+  they made of it: who agreed, who did not and why, each with a Source link. The number
+  of people is worth printing only when the size of the response is itself the news.
 
 ## Yesterday's paper
 
@@ -320,8 +341,20 @@ Name each post by its id, in an empty line of its own:
   reported in words where the news goes, even when it is about a stream or an
   event.
 - A desk that is empty or missing today has no column and no heading.
-- Two or three listings are enough: the paper is not a shopfront. Leave out one
-  whose `STATUS` is `sold`.
+- **The classifieds have a section of their own at the bottom of the page**, headed Classifieds,
+  across the full width and in columns. It is the last section: only the closing note
+  goes under it.
+- Run six to nine offers when the day has them, from different sellers: no more than
+  three from one shop, and never the same thing twice. Leave out one whose
+  `STATUS` is `sold`. With no offers, there is no section:
+
+      <section class="band">
+      <div class="band-head"><h2>Classifieds</h2></div>
+      <div class="cols3">
+      <div class="cell"><div class="wire-item" data-post="<64-hex-event-id>"></div></div>
+      </div>
+      </section>
+
 - Leave out a calendar entry whose `WHEN` says it has no date. Most of what
   arrives is weeks out: the window is 24 hours of POSTS, not of events.
 - When one of these is news in itself, such as a meetup called off or a stream

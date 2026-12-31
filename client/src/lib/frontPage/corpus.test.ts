@@ -156,6 +156,22 @@ describe("the art shortlist", () => {
     expect(art[0].byline).toMatch(/^npub1/);
   });
 
+  it("takes the covers of articles and listings first, a few of each, and none of a thing sold", () => {
+    const cover = (id: string, kind: number, ...more: string[][]) =>
+      ev({ id, kind, tags: [["title", id], ["image", `https://ex.example/${id}.jpg`], ...more] });
+    const note = ev({ id: "n1", tags: [["imeta", "url https://ex.example/n1.jpg", "m image/jpeg"]] });
+    const art = shortlist(
+      {
+        notes: [note],
+        articles: Array.from({ length: 14 }, (_, i) => cover(`a${i}`, 30023)),
+        classifieds: [cover("c1", 30402, ["status", "sold"]), cover("c2", 30402, ["status", "active"])],
+      },
+      {},
+    );
+    expect(art.map((a) => a.eventId)).toEqual([...Array.from({ length: 12 }, (_, i) => `a${i}`), "c2", "n1"]);
+    expect(art[0].alt).toBe("a0");
+  });
+
   it("the same URL is shortlisted once", () => {
     const tag = ["imeta", "url https://ex.example/a.jpg", "m image/jpeg"];
     const art = shortlist(

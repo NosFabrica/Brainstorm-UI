@@ -390,6 +390,13 @@ export function parseImeta(tag: string[]): Record<string, string> {
   return out;
 }
 
+/** The desks whose posts have a cover, and how many of each the shortlist takes. */
+const COVERS: [desk: string, most: number][] = [
+  ["kitchen", 40],
+  ["articles", 12],
+  ["classifieds", 6],
+];
+
 /**
  * The shortlist, from `imeta` tags alone. NOTHING IS FETCHED.
  *
@@ -406,6 +413,36 @@ export function parseImeta(tag: string[]): Record<string, string> {
 export function shortlist(byDesk: Record<string, NostrEvent[]>, profiles: Record<string, Profile>, max = 40): Art[] {
   const art: Art[] = [];
   const seen = new Set<string>();
+  // The covers first, so a busy day of notes can't fill the list before them. A recipe, an
+  // article and a listing have theirs in the NIP-23 `image`, or as the first picture in the text.
+  for (const [deskKey, most] of COVERS) {
+    let left = most;
+    for (const event of byDesk[deskKey] ?? []) {
+      if (left === 0) break;
+      if (tagValue(event, "status")?.toLowerCase() === "sold") continue;
+      const url = (tagValue(event, "image") ?? firstImageIn(event.content || ""))?.trim();
+      if (!url || !url.toLowerCase().startsWith("https://") || seen.has(url) || VIDEO_EXT.test(url)) continue;
+      seen.add(url);
+      art.push({
+        id: `art-${art.length + 1}`,
+        url,
+        mime: null,
+        width: null,
+        height: null,
+        alt: tagValue(event, "title") || null,
+        eventId: event.id,
+        pubkey: event.pubkey,
+        byline: profiles[event.pubkey]?.name || shortNpub(event.pubkey),
+        desk: deskKey,
+        caption: (tagValue(event, "summary") ?? tagValue(event, "title") ?? "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 160),
+      });
+      if (art.length >= max) return art;
+      left -= 1;
+    }
+  }
   for (const [deskKey, events] of Object.entries(byDesk)) {
     for (const event of events) {
       for (const tag of tagsNamed(event, "imeta")) {
@@ -437,30 +474,6 @@ export function shortlist(byDesk: Record<string, NostrEvent[]>, profiles: Record
             .slice(0, 160),
         });
         if (art.length >= max) return art;
-      }
-      // A recipe's picture is its NIP-23 `image`, or the first picture in its text.
-      if (deskKey === "kitchen" && !art.some((a) => a.eventId === event.id)) {
-        const url = (tagValue(event, "image") ?? firstImageIn(event.content || ""))?.trim();
-        if (url && url.toLowerCase().startsWith("https://") && !seen.has(url) && !VIDEO_EXT.test(url)) {
-          seen.add(url);
-          art.push({
-            id: `art-${art.length + 1}`,
-            url,
-            mime: null,
-            width: null,
-            height: null,
-            alt: tagValue(event, "title") || null,
-            eventId: event.id,
-            pubkey: event.pubkey,
-            byline: profiles[event.pubkey]?.name || shortNpub(event.pubkey),
-            desk: deskKey,
-            caption: (tagValue(event, "summary") ?? tagValue(event, "title") ?? "")
-              .replace(/\s+/g, " ")
-              .trim()
-              .slice(0, 160),
-          });
-          if (art.length >= max) return art;
-        }
       }
     }
   }
@@ -725,7 +738,7 @@ export function digest(corpus: Corpus, budget = DEFAULT_DIGEST_BUDGET, clock: Ed
     p('"response" is how many different people in the reader\'s web of trust answered,');
     p('shared, reacted to or zapped a post. "answer" lines are what some of them said:');
     p('report and cite those like any post, by their own id. A post with "none yet" is not a');
-    p("story: it may run only as a line in a listing, such as Long Reads.");
+    p("story: it may run only in Long Reads or as a line in a listing.");
     p("");
   }
 

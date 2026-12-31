@@ -9,7 +9,7 @@ import { PLAN_INSTRUCTION } from "./plan";
  * for "the thread" and "why it is on this page". It also leaves the facts of streams, listings
  * and events to the app (./columns).
  */
-const BRIEF_SHA256 = "7364ce7ec4baa8e64c092c8a391fe69c9dcccd23c19f51a823248564e5f1e421";
+const BRIEF_SHA256 = "2d5829a8e97b838ca5a9d3a49f056d46e070387a877e79237782d09bdcc59e2d";
 
 describe("the editorial brief", () => {
   it("changes only on purpose", () => {
