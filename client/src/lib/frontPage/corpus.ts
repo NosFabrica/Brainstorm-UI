@@ -62,6 +62,8 @@ export interface Corpus {
   picked?: PickedNotes;
   /** How many people responded to each post, by its id. Absent when it couldn't be read. */
   responses?: Record<string, Responses>;
+  /** Everything read for the paper, kept or not. The control run measures the network, so it isn't in it. */
+  read?: DayRead;
   /** Desks the relay didn't answer cleanly (timed out, closed): their sections may be thin. */
   unanswered?: string[];
   /** Where this app's citations and bylines point: what resolve writes and the boundary accepts. Brainstorm's when absent. */
@@ -260,6 +262,18 @@ function responder(event: NostrEvent): string | null {
   } catch {
     return null;
   }
+}
+
+/** The size of a day: how many different events were read for the paper, and the people behind them. */
+export interface DayRead {
+  events: number;
+  voices: number;
+}
+
+/** Counts `events`, everything the relay sent for the paper, before anything is dropped or picked. */
+export function dayRead(events: readonly NostrEvent[]): DayRead {
+  const unique = [...new Map(events.map((e) => [e.id, e])).values()];
+  return { events: unique.length, voices: new Set(unique.map(responder).filter((who) => who !== null)).size };
 }
 
 /**
@@ -806,6 +820,7 @@ export async function assemble(input: {
   context?: Record<string, NostrEvent>;
   picked?: PickedNotes;
   responses?: Record<string, Responses>;
+  read?: DayRead;
   /** The reader's topics and teams with the posts found about each; none of either leaves the corpus as it was. */
   interests?: InterestPosts[];
 }): Promise<Corpus> {

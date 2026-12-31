@@ -55,6 +55,7 @@ import {
   contextOf,
   corpusEvents,
   countResponses,
+  dayRead,
   isShortReply,
   pickAnswers,
   responseFilters,
@@ -270,7 +271,7 @@ async function searchInterest(
   floor: number,
   signal?: AbortSignal,
   idleMs?: number,
-): Promise<RelayAnswer> {
+): Promise<RelayAnswer & { arrived: NostrEvent[] }> {
   const lens = filterFor([1, 30023], since, until, INTEREST_FETCH, observer, floor);
   const { events: found, note } = await askRelay(
     relay,
@@ -278,7 +279,7 @@ async function searchInterest(
     { signal, ...(idleMs ? { idleMs } : {}) },
   );
   const about = (e: NostrEvent) => (sought.site ? linksTo(e, sought.site) : isAbout(e, sought.words));
-  return { events: firstOfCopies(found.filter((e) => e.pubkey !== observer && about(e))), note };
+  return { events: firstOfCopies(found.filter((e) => e.pubkey !== observer && about(e))), note, arrived: found };
 }
 
 /** What a print would find for a team or a topic, asked before the reader keeps it. */
@@ -386,7 +387,7 @@ export async function pullCorpus({
         { signal },
       );
       report(0);
-      return { key: "__control__", events: control, note: null };
+      return { key: "__control__", events: control, arrived: [], note: null };
     }
     // Every desk reads the fixed 24 hours but the Kitchen, which reads its own 30 days.
     const { events: found, note } = await askRelay(
@@ -399,7 +400,7 @@ export async function pullCorpus({
     const recipe = desk.key === "kitchen" ? pickRecipe(read, recentRecipes) : null;
     const kept = desk.key === "kitchen" ? (recipe ? [recipe] : []) : read;
     report(kept.length);
-    return { key: desk.key, events: kept, note };
+    return { key: desk.key, events: kept, arrived: found, note };
   });
   signal?.throwIfAborted();
 
@@ -454,10 +455,14 @@ export async function pullCorpus({
   // really about each is picked here (`isAbout`). One that didn't answer is named and left
   // out: it is never written up as a quiet day for it. These never stop a print.
   const searched = await pool([...interests], 3, async (interest) => {
-    const { events: about, note } = await searchInterest(relay, observer, interest, since, until, floor, signal);
+    const {
+      events: about,
+      note,
+      arrived,
+    } = await searchInterest(relay, observer, interest, since, until, floor, signal);
     const kept = about.slice(0, INTEREST_KEPT);
     report(kept.length);
-    return { interest, events: kept, note };
+    return { interest, events: kept, note, arrived };
   });
   signal?.throwIfAborted();
   const silent = searched.filter((r) => r.note !== null).map((r) => `${r.interest.kind}: ${r.interest.name}`);
@@ -477,7 +482,7 @@ export async function pullCorpus({
       return id && !held.has(id) ? [id] : [];
     }),
   );
-  const answeredPosts =
+  const parents =
     wanted.size === 0
       ? []
       : (
@@ -486,7 +491,8 @@ export async function pullCorpus({
             { ids: [...wanted], limit: wanted.size, search: `observer:${observer} filter:rank:gte:${floor}` },
             { signal },
           )
-        ).events.filter((e) => wanted.has(e.id));
+        ).events;
+  const answeredPosts = parents.filter((e) => wanted.has(e.id));
   signal?.throwIfAborted();
 
   // Bylines. Chunked: one REQ carrying every author of a busy day is the largest frame
@@ -528,6 +534,7 @@ export async function pullCorpus({
     context: Object.fromEntries(answeredPosts.map((e) => [e.id, e])),
     picked,
     ...(responses ? { responses } : {}),
+    read: dayRead([...results.flatMap((r) => r.arrived), ...said, ...parents, ...searched.flatMap((r) => r.arrived)]),
   });
   const missing = [...unanswered, ...silent];
   return missing.length ? { ...corpus, unanswered: missing } : corpus;
@@ -1169,12 +1176,12 @@ export async function printFrontPage({
     onCheckpoint?.({ context, corpus, losses });
   }
 
-  const events = corpusEvents(corpus);
+  const day = corpus.read ?? dayRead(corpusEvents(corpus));
   const language = readerLanguage();
   // Every time the writer is given is already in the form it prints.
   const clock = context.clock.writing(language);
   const text = digest(corpus, undefined, clock);
-  const size = { read: events.length, voices: new Set(events.map((e) => e.pubkey)).size, kept: keptInDigest(corpus) };
+  const size = { read: day.events, voices: day.voices, kept: keptInDigest(corpus) };
   // The system brief and this prefix are first, and the same, in every call of the print.
   const header = editionHeader(readerName, language, { ...context, clock }, corpus, size);
   const style = [STYLE_FLOOR, voiceText(context.voice ?? "plain")].filter(Boolean).join("\n\n");
