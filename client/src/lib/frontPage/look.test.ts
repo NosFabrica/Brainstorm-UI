@@ -37,6 +37,13 @@ describe("the pictures looked at for the top", () => {
     expect(ids(lookCandidates(corpus, plan(1, 5, 2, 3, 7)))).toEqual(["art-3", "art-2", "art-1", "art-5"]);
   });
 
+  it("have a story's photo post past the first four, still as its story's", () => {
+    const corpus = corpusOf(art(1, 1), art(2, 1), art(3, 2), art(4, 2), art(5, 3, "pictures"), art(6, 9, "pictures"));
+    const looked = lookCandidates(corpus, plan(1, 2, 3));
+    expect(ids(looked)).toEqual(["art-1", "art-2", "art-3", "art-4", "art-5", "art-6"]);
+    expect(looked.slice(4).map((c) => c.story)).toEqual(["about 3", null]);
+  });
+
   it("leave out what a model can't open, and the pictures of a loss", () => {
     const corpus = corpusOf(
       art(1, 1, "notes", { mime: "image/avif" }),

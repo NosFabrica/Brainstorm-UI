@@ -22,6 +22,7 @@ import { HouseError, houseBusyFor, houseBusyWithACall, houseCall, houseFailure, 
 import {
   LOOK_MAX_TOKENS,
   LOOK_TIMEOUT_MS,
+  LOOKS_AT_ONCE,
   lookCandidates,
   lookForPage,
   lookMessages,
@@ -79,6 +80,9 @@ import {
   profilesFrom,
   selectNotes,
   type Corpus,
+  addressIn,
+  payersToCheck,
+  UNREAD,
 } from "@/lib/frontPage/corpus";
 import { EditionClock, emptyContext, setNumber, type EditionContext } from "@/lib/frontPage/edition";
 import { BRAINSTORM_LINKS, type PaperLinkSet } from "@/lib/frontPage/links";
@@ -433,18 +437,93 @@ export async function pullCorpus({
     else desks[result.key] = result.events;
   }
 
+  // Bylines. Chunked: one REQ carrying every author of a busy day is the largest frame
+  // this builds, and going over the cap would drop it in silence. `include:spam`
+  // because a profile read names no observer and the relay closes it without one.
+  const perChunk = Math.max(1, Math.floor((MAX_REQ_BYTES * 0.8) / 70));
+  const namesOf = async (authors: string[]): Promise<NostrEvent[]> => {
+    const chunks: string[][] = [];
+    for (let at = 0; at < authors.length; at += perChunk) chunks.push(authors.slice(at, at + perChunk));
+    const found = await pool(
+      chunks,
+      3,
+      async (some) => (await askRelay(relay, { kinds: [0], authors: some, search: INCLUDE_SPAM }, { signal })).events,
+    );
+    return found.flat();
+  };
+  // A highlight's names include who wrote what it marked, and a stream's its host.
+  const authorsOf = (posts: NostrEvent[]) => [
+    ...new Set(posts.flatMap((e) => [e.pubkey, ...highlightAuthorKeys(e), streamHost(e) ?? e.pubkey])),
+  ];
+  // A read that didn't finish, asked once more.
+  const readTwice = async (filter: Record<string, unknown>) => {
+    const first = await askRelay(relay, filter, { signal });
+    return first.note === null || signal?.aborted ? first : askRelay(relay, filter, { signal });
+  };
+  const rankedOnly = `observer:${observer} filter:rank:gte:${floor}`;
+
   // Who responded to what. Through the lens like all else, over any time since. A read that
   // fails or finds nobody says nothing about the posts, so then none is dropped for having no
   // response.
+  const longNotes = (desks.notes ?? []).filter((e) => !isShortReply(e));
   const asked = [
-    ...(desks.notes ?? []).filter((e) => !isShortReply(e)),
+    ...longNotes,
     ...Object.entries(desks).flatMap(([key, posts]) => (key !== "notes" && showsResponse(key) ? posts : [])),
   ];
-  const reads = await pool(responseFilters(asked, observer, floor), 3, (filter) => askRelay(relay, filter, { signal }));
+  const ranked = new Map(results.flatMap((r) => r.arrived).map((e) => [e.id, e]));
+
+  // The posts short notes answer. Through the lens and its floor like all else, so nobody
+  // outside the reader's web of trust gets words in by being replied to, but from any day.
+  // A paper without them is a poorer one, never no paper.
+  const unread = [
+    ...new Set(
+      longNotes.flatMap((e) => {
+        const id = contextOf(e)?.id;
+        return id && !ranked.has(id) ? [id] : [];
+      }),
+    ),
+  ];
+  // The names of those who posted are read beside what was said of the posts.
+  const posters = authorsOf([
+    ...asked,
+    ...Object.entries(desks).flatMap(([key, posts]) => (showsResponse(key) ? [] : posts)),
+  ]);
+  const filters = responseFilters(asked, observer, floor);
+  const [reads, parents, posterNames] = await Promise.all([
+    pool(filters, 3, readTwice),
+    unread.length === 0
+      ? []
+      : askRelay(relay, { ids: unread, limit: unread.length, search: rankedOnly }, { signal }).then((r) => r.events),
+    namesOf(posters),
+  ]);
   signal?.throwIfAborted();
   const said = reads.flatMap((r) => r.events);
-  const counts = countResponses(asked, said);
-  const responses = Object.keys(counts).length > 0 && reads.every((r) => r.note === null) ? counts : null;
+
+  // A wallet the reader trusts takes anybody's money, so who paid a zap is ranked too: a
+  // profile read through the lens answers for those above the floor alone.
+  const known = new Set([...ranked.values(), ...said, ...parents].filter((e) => e.kind !== 9735).map((e) => e.pubkey));
+  const payers = payersToCheck(said, known);
+  const trusted =
+    payers.length === 0
+      ? null
+      : await readTwice({ kinds: [0], authors: payers, limit: payers.length, search: rankedOnly });
+  signal?.throwIfAborted();
+  const above = new Set(trusted?.events.map((e) => e.pubkey));
+  const strangers = new Set(trusted?.note === null ? payers.filter((who) => !above.has(who)) : []);
+
+  const counts = countResponses(asked, said, strangers);
+  // What was said of articles is one read, of the posts themselves two others: without the
+  // first, only the posts it was about are unread.
+  const failed = filters.filter((_, i) => reads[i].note !== null);
+  const responses =
+    Object.keys(counts).length > 0 && failed.every((f) => "#a" in f)
+      ? {
+          ...(failed.length > 0
+            ? Object.fromEntries(asked.filter((e) => addressIn(e) !== null).map((e) => [e.id, UNREAD]))
+            : {}),
+          ...counts,
+        }
+      : null;
 
   const { kept: pickedNotes, picked } = selectNotes(desks.notes ?? [], responses);
   desks.notes = pickedNotes;
@@ -480,9 +559,7 @@ export async function pullCorpus({
   const silent = searched.filter((r) => r.note !== null).map((r) => `${r.interest.kind}: ${r.interest.name}`);
   const answered = searched.filter((r) => r.note === null).map(({ interest, events }) => ({ interest, events }));
 
-  // The posts short notes answer. Through the lens and its floor like all else, so nobody
-  // outside the reader's web of trust gets words in by being replied to, but from any day.
-  // A paper without them is a poorer one, never no paper.
+  // What the kept notes answer, but for the posts the paper has already.
   const held = new Set(
     Object.values(desks)
       .flat()
@@ -494,42 +571,12 @@ export async function pullCorpus({
       return id && !held.has(id) ? [id] : [];
     }),
   );
-  const parents =
-    wanted.size === 0
-      ? []
-      : (
-          await askRelay(
-            relay,
-            { ids: [...wanted], limit: wanted.size, search: `observer:${observer} filter:rank:gte:${floor}` },
-            { signal },
-          )
-        ).events;
-  const answeredPosts = parents.filter((e) => wanted.has(e.id));
-  signal?.throwIfAborted();
+  const answeredPosts = [...parents, ...ranked.values()].filter((e) => wanted.has(e.id));
 
-  // Bylines. Chunked: one REQ carrying every author of a busy day is the largest frame
-  // this builds, and going over the cap would drop it in silence. `include:spam`
-  // because a profile read names no observer and the relay closes it without one.
-  // A highlight's names include who wrote what it marked, and a stream's its host.
-  const authors = [
-    ...new Set(
-      [...Object.values(desks).flat(), ...answered.flatMap((i) => i.events), ...answeredPosts].flatMap((e) => [
-        e.pubkey,
-        ...highlightAuthorKeys(e),
-        streamHost(e) ?? e.pubkey,
-      ]),
-    ),
-  ];
-  const perChunk = Math.max(1, Math.floor((MAX_REQ_BYTES * 0.8) / 70));
-  const chunks: string[][] = [];
-  for (let at = 0; at < authors.length; at += perChunk) chunks.push(authors.slice(at, at + perChunk));
-  const found = (
-    await pool(
-      chunks,
-      3,
-      async (some) => (await askRelay(relay, { kinds: [0], authors: some, search: INCLUDE_SPAM }, { signal })).events,
-    )
-  ).flat();
+  // The bylines still missing: of the replies, of what was searched for and of what the notes answer.
+  const named = new Set(posters);
+  const later = authorsOf([...(desks[ANSWERS_DESK] ?? []), ...answered.flatMap((i) => i.events), ...answeredPosts]);
+  const found = [...posterNames, ...(await namesOf(later.filter((who) => !named.has(who))))];
   signal?.throwIfAborted();
 
   const corpus = await assemble({
@@ -546,7 +593,7 @@ export async function pullCorpus({
     context: Object.fromEntries(answeredPosts.map((e) => [e.id, e])),
     picked,
     ...(responses ? { responses } : {}),
-    read: dayRead([...results.flatMap((r) => r.arrived), ...said, ...parents, ...searched.flatMap((r) => r.arrived)]),
+    read: dayRead([...ranked.values(), ...said, ...parents, ...searched.flatMap((r) => r.arrived)]),
   });
   const missing = [...unanswered, ...silent];
   return missing.length ? { ...corpus, unanswered: missing } : corpus;
@@ -657,6 +704,11 @@ async function reach(key: AgentKey, url: string, init: RequestInit): Promise<Res
   }
 }
 
+/** A Routstr node charged for a call and withheld its answer: nothing more is sent to it on its own. */
+const chargedForNothing = (err: unknown): boolean =>
+  err instanceof WriterError &&
+  (err.code === "payment_settlement_failed" || (err.status === 503 && /settle/i.test(err.message)));
+
 /**
  * Whether a failed plan call leaves the page to be written from the digest alone: a provider
  * error, a cut-off or empty answer, the network, a busy or down upstream. A refused or
@@ -666,11 +718,10 @@ async function reach(key: AgentKey, url: string, init: RequestInit): Promise<Res
  */
 export function planFailureFallsBack(err: WriterError): boolean {
   const code = err.code;
-  if (code === "insufficient_balance" || code === "key_not_found" || code === "payment_settlement_failed") return false;
+  if (chargedForNothing(err) || code === "insufficient_balance" || code === "key_not_found") return false;
   // Brainstorm AI's plan used up, or the reader's session in the way, refuses the page call as
   // it refused the plan's.
   if (code === "ai-token-quota" || code === HOUSE_SESSION) return false;
-  if (err.status === 503 && /settle/i.test(err.message)) return false;
   if (code === "upstream_unavailable" || code === "upstream_rate_limit") return true;
   return err.status === null || ![401, 402, 403, 404].includes(err.status);
 }
@@ -739,7 +790,8 @@ export interface Written {
  * provider refuses a stream (a 400/415/422 on the streaming request, or an answer that
  * is not an event stream). `options` (the output limit, the writing effort) go out as
  * `chatRequestBody` maps them; a provider that refuses the request outright (400 or 422)
- * while it carries them is asked once more without them, as before they existed.
+ * while it carries them is asked once more without them, as before they existed. A call with
+ * pictures is sent once.
  */
 export async function writePage({
   key,
@@ -780,7 +832,9 @@ export async function writePage({
     onEvent?.({ type: "whole" });
     return whole(completed(await response.json().catch(() => null)));
   }
-  if (![400, 415, 422].includes(response.status)) throw await failureOf(key, response);
+  // What is refused of a call with pictures is a picture, which the caller asks about apart.
+  if (![400, 415, 422].includes(response.status) || messages.some((m) => m.images))
+    throw await failureOf(key, response);
 
   const send = async (request: ReturnType<typeof chatRequest>) => {
     onEvent?.({ type: "sent", streamed: false });
@@ -1088,21 +1142,24 @@ async function planEdition({
 /**
  * Between the plan and the page: the pictures for the top shown to the writer's model
  * (lib/frontPage/look). One picture a provider can't fetch refuses them all, so a refused look is
- * asked again a picture at a time, until two in a row are refused: a model that can't see refuses
- * each. No failure ends the print here: the page call, right after, meets any that matters.
+ * asked again a picture at a time, unless the first two are refused as well: a model that can't see
+ * refuses each. One known to take no pictures isn't asked. No failure ends the print here, as the
+ * page call, right after, meets any that matters; but one that was charged for does.
  */
 export async function lookAtPictures({
   key,
   model,
   candidates,
+  limits = null,
   signal,
 }: {
   key: AgentKey;
   model: string;
   candidates: LookCandidate[];
+  limits?: ModelLimits | null;
   signal?: AbortSignal;
 }): Promise<{ look: Look | null; usage: Usage | null }> {
-  if (candidates.length === 0) return { look: null, usage: null };
+  if (candidates.length === 0 || limits?.seesPictures === false) return { look: null, usage: null };
   const controller = new AbortController();
   const stop = () => controller.abort();
   signal?.addEventListener("abort", stop, { once: true });
@@ -1124,27 +1181,35 @@ export async function lookAtPictures({
     return read?.best ?? null;
   };
   const refusal = (err: unknown) => err instanceof WriterError && [400, 413, 415, 422].includes(err.status ?? 0);
+  // Asks about each alone: how each failed, or null. Brainstorm AI takes one call of a reader's at a time.
+  const askEach = (some: LookCandidate[]) =>
+    pool(some, isHouse(key.url) ? 1 : LOOKS_AT_ONCE, (one) =>
+      ask([one]).then(
+        () => null,
+        (err: unknown) => {
+          if (chargedForNothing(err)) throw err;
+          return err;
+        },
+      ),
+    );
   try {
     try {
       best = await ask(candidates);
     } catch (err) {
       if (!refusal(err) || candidates.length === 1) throw err;
-      let refused = 0;
-      for (const one of candidates) {
-        try {
-          await ask([one]);
-          refused = 0;
-        } catch (again) {
-          if (!refusal(again)) throw again;
-          if (++refused === 2) break;
-        }
-      }
+      const firstTwo = await askEach(candidates.slice(0, 2));
+      // Anything but a refused picture would meet the others too.
+      const other = firstTwo.find((failed) => failed !== null && !refusal(failed));
+      if (other) throw other;
+      if (firstTwo.includes(null)) await askEach(candidates.slice(2));
     }
   } catch (err) {
-    if (signal?.aborted) throw err;
+    if (signal?.aborted || chargedForNothing(err)) throw err;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", stop);
+    // Whatever is still being asked when the look ends is given up on.
+    stop();
   }
   return { look: seen.length > 0 ? topOf(seen, best, candidates) : null, usage };
 }
@@ -1305,6 +1370,7 @@ export async function printFrontPage({
       key,
       model,
       candidates: plan ? lookCandidates(corpus, plan, lossIds) : [],
+      limits,
       signal,
     });
     signal?.throwIfAborted();

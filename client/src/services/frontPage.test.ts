@@ -89,7 +89,9 @@ function fakeRelay({
   searches = {} as Record<string, NostrEvent[]>,
   /** What was said about the posts, and whether that read is refused. */
   responses = [] as NostrEvent[],
-  refuseResponses = false,
+  refuseResponses = false as boolean | ((filter: Record<string, unknown>) => boolean),
+  /** The profiles of people above the floor, as a read through the ranking returns them. */
+  trusted = [] as NostrEvent[],
 } = {}) {
   const asked: Record<string, unknown>[] = [];
   return {
@@ -105,13 +107,13 @@ function fakeRelay({
           const search = String(filter.search ?? "");
           let events: NostrEvent[] = [];
           if (filter["#e"] || filter["#q"] || filter["#a"]) {
-            if (refuseResponses) {
+            if (typeof refuseResponses === "function" ? refuseResponses(filter) : refuseResponses) {
               sub.next({ type: "CLOSED", reason: "error: busy" });
               return;
             }
             events = filter["#e"] ? responses : [];
           } else if (filter.ids) events = posts;
-          else if (kinds.includes(0)) events = search.includes("include:spam") ? profiles : [];
+          else if (kinds.includes(0)) events = search.includes("include:spam") ? profiles : trusted;
           else if (search.startsWith("observer:")) {
             const words = /filter:rank:gte:\d+ (.+)$/.exec(search)?.[1];
             if (kinds.includes(1)) events = observedNotes;
@@ -134,6 +136,10 @@ function fakeRelay({
     },
   };
 }
+
+/** Everybody whose name was asked for. */
+const named = (asked: Record<string, unknown>[]) =>
+  asked.flatMap((f) => (f.search === "include:spam" && (f.kinds as number[])[0] === 0 ? (f.authors as string[]) : []));
 
 /** Whether a read asks who responded to posts, which every pull does once the desks are in. */
 const aboutPosts = (f: Record<string, unknown>) => !!(f["#e"] || f["#q"] || f["#a"]);
@@ -306,7 +312,7 @@ describe("pullCorpus and what a note answers", () => {
     expect(corpus.context).toEqual({ [parent.id]: parent });
     expect(corpus.desks.notes).toEqual([NOTE, reply]);
     // Its author's name is read with the rest.
-    expect(asked.find((f) => (f.kinds as number[])?.[0] === 0)?.authors).toContain(parent.pubkey);
+    expect(named(asked)).toContain(parent.pubkey);
   });
 });
 
@@ -331,6 +337,43 @@ describe("pullCorpus and who responded", () => {
     expect(corpus.responses?.[argued.id].people).toBe(2);
     // Everything read counts, kept or not: three notes, the picture and three responses.
     expect(corpus.read?.events).toBe(7);
+  });
+
+  it("asks a failed read once more, and one about articles leaves the notes picked by theirs", async () => {
+    const article = ev({ id: "e".repeat(64), kind: 30023, content: long, tags: [["d", "a"]] });
+    let busy = true;
+    const corpus = await read({
+      articles: [article],
+      responses: [said("b", 7, liked)],
+      refuseResponses: (f) => {
+        if (f["#a"]) return true;
+        const now = busy && !!f["#e"];
+        if (now) busy = false;
+        return now;
+      },
+    });
+    expect(corpus.desks.notes).toEqual([liked]);
+    expect(corpus.desks.articles).toEqual([article]);
+    expect(corpus.responses?.[article.id].people).toBe(0);
+  });
+
+  it("counts no zap paid by a stranger through a wallet that is trusted", async () => {
+    const zap = (n: string, about: NostrEvent, payer: string) =>
+      ev({
+        id: n.repeat(64),
+        pubkey: "99".repeat(32),
+        kind: 9735,
+        tags: [
+          ["e", about.id],
+          ["P", payer],
+        ],
+      });
+    const friend = "44".repeat(32);
+    const corpus = await read({
+      responses: [zap("a", liked, friend), zap("b", quiet, "55".repeat(32))],
+      trusted: [ev({ id: "f".repeat(64), kind: 0, pubkey: friend, content: "{}" })],
+    });
+    expect(corpus.desks.notes).toEqual([liked]);
   });
 
   it("drops nothing when the read fails or finds nobody at all", async () => {
@@ -378,8 +421,7 @@ describe("pullCorpus for a reader with topics and teams", () => {
     ]);
     expect(corpus.desks.interests.map((e) => e.id)).toEqual([SONG.id]);
     // Its author's name is read with the other bylines.
-    const bylines = asked.find((f) => (f.kinds as number[])[0] === 0)!;
-    expect(bylines.authors).toContain(SONG.pubkey);
+    expect(named(asked)).toContain(SONG.pubkey);
   });
 
   it("keeps at most eight posts for one", async () => {
@@ -809,8 +851,23 @@ describe("printFrontPage", () => {
       return refuse();
     });
     expect((await lookAtPictures({ key, model: "m", candidates })).look).toBeNull();
-    // Each is refused streamed, whole and plain: all three, then the first two alone, never the third.
-    expect([...new Set(asked)]).toEqual(["123", "1", "2"]);
+    // Each is sent once: all three, then the first two alone, never the third.
+    expect(asked).toEqual(["123", "1", "2"]);
+
+    asked.length = 0;
+    const blind = { seesPictures: false };
+    expect((await lookAtPictures({ key, model: "m", candidates, limits: blind })).look).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  it("ends the print when a look was charged for and its answer withheld", async () => {
+    const candidates = [1, 2, 3].map((n) => ({
+      art: { id: `art-${n}`, url: `https://ex.example/${n}.jpg`, caption: "" } as Art,
+      story: null,
+    }));
+    const withheld = JSON.stringify({ error: { code: "payment_settlement_failed", message: "Settlement failed" } });
+    stubWriter(provider(), undefined, () => Promise.resolve(new Response(withheld, { status: 503 })));
+    await expect(lookAtPictures({ key, model: "m", candidates })).rejects.toMatchObject({ status: 503 });
   });
 
   it("plans, then writes from the posts in full, with the brief and the digest first and the same in both", async () => {
