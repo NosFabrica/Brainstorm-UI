@@ -81,11 +81,14 @@ function piecesOf(event: NostrEvent): string[] {
   }
 }
 
-/** The day's posts, each once, as the questions that ask which tell of a loss or of harm. */
+/**
+ * The day's posts, each once, as the questions that ask which tell of a loss or of harm: the posts
+ * printed only as what a short note answers (`corpus.context`) too, since the writer reads them.
+ */
 export function lossBatches(corpus: Corpus, size = LOSS_BATCH): LossBatch[] {
   const seen = new Set<string>();
   const posts: { id: string; line: string }[] = [];
-  for (const event of corpusEvents(corpus)) {
+  for (const event of [...corpusEvents(corpus), ...Object.values(corpus.context ?? {})]) {
     if (seen.has(event.id)) continue;
     seen.add(event.id);
     // A stranger's text can't close the block it is in.
@@ -143,7 +146,7 @@ export function lossesKept(ids: readonly string[], own: readonly string[]): { id
   return { ids: kept, own: own.filter((id) => kept.includes(id)) };
 }
 
-/** The day without the posts `ids`: not in a desk, not under a topic, no picture from one. */
+/** The day without the posts `ids`: not in a desk, not under a topic, not as what a note answers, no picture from one. */
 export function withoutPosts(corpus: Corpus, ids: readonly string[]): Corpus {
   if (ids.length === 0) return corpus;
   const out = new Set(ids);
@@ -152,6 +155,9 @@ export function withoutPosts(corpus: Corpus, ids: readonly string[]): Corpus {
     ...corpus,
     desks: Object.fromEntries(Object.entries(corpus.desks).map(([desk, events]) => [desk, keep(events)])),
     art: corpus.art.filter((a) => !out.has(a.eventId)),
+    ...(corpus.context && {
+      context: Object.fromEntries(Object.entries(corpus.context).filter(([id]) => !out.has(id))),
+    }),
     ...(corpus.interests && { interests: corpus.interests.map((i) => ({ ...i, events: keep(i.events) })) }),
   };
 }
@@ -296,7 +302,7 @@ export function lossesForPage(
 ${named(corpus, ids)}${own.length > 0 ? `\nEach of these runs as a story: ${own.map((id) => `[${id}]`).join(", ")}` : ""}
 For a story built from one of them, these rules stand over the style and any voice above:
 - The headline names the person who told of it and says who died, fell ill or was hurt, in ordinary words, such as "died" and "her mother".
-- Under the headline comes the story at once, with no line between them: what the post says, in one or two sentences, and then one quote from it.
+- Under the headline comes the story at once, with no line between them: what the post says, in two or three sentences of your own. Quote it only when a sentence in it is perfect and has impact.
 - Every sentence is a fact from the post. None says what the loss means, does or feels like, and none repeats a play on words the post makes.
 - Another post's joke about the death stays out.
 - It is a story of its own, with nothing else in it, and it does not stand in a column of greetings, jokes, recipes or small items.${opens ? "\n- The page opens with the plan's lead. A story built from one of these posts comes after it." : ""}

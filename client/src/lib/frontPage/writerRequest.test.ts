@@ -16,6 +16,7 @@ import {
   DEFAULT_OUTPUT_TOKENS,
   EXPECTED_OUTPUT_TOKENS,
   MIN_PAGE_TOKENS,
+  LOOK_TOKENS,
   LOSS_TOKENS,
   approxTokens,
   chatRequestBody,
@@ -162,17 +163,17 @@ describe("the writing effort", () => {
     expect(effortOf(" Deep ")).toBe("deep");
   });
 
-  it("counts in the estimate: the reading for losses, both passes, the full block, and Deep's reasoning", () => {
+  it("counts in the estimate: the reading for losses, the look at the pictures, both passes, the full block, and Deep's reasoning", () => {
     const standard = editionTokens(200_000, 50_000);
     const prompt = approxTokens(250_000);
-    expect(standard.prompt).toBe(LOSS_TOKENS.prompt + 2 * prompt + approxTokens(60_000));
-    expect(standard.completion).toBe(LOSS_TOKENS.completion + 4_000 + EXPECTED_OUTPUT_TOKENS);
-    expect(standard.requests).toBe(LOSS_TOKENS.requests + 2);
+    expect(standard.prompt).toBe(LOSS_TOKENS.prompt + LOOK_TOKENS.prompt + 2 * prompt + approxTokens(60_000));
+    expect(standard.completion).toBe(LOSS_TOKENS.completion + LOOK_TOKENS.completion + 4_000 + EXPECTED_OUTPUT_TOKENS);
+    expect(standard.requests).toBe(LOSS_TOKENS.requests + LOOK_TOKENS.requests + 2);
     const deep = editionTokens(200_000, 50_000, "deep");
     expect(deep.completion - standard.completion).toBe(2 * DEEP_REASONING_TOKENS);
     // Each request pays a node's per-request fee.
     expect(estimateCost({ prompt: 0, completion: 0, request: 3, maxCost: null }, standard)).toBe(
-      3 * (LOSS_TOKENS.requests + 2),
+      3 * (LOSS_TOKENS.requests + LOOK_TOKENS.requests + 2),
     );
     expect(estimateCost({ prompt: 0, completion: 0, request: 3, maxCost: null }, { prompt: 0, completion: 0 })).toBe(3);
   });

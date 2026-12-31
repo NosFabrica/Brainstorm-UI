@@ -104,16 +104,20 @@ export function pickRecipe<T extends Pick<NostrEvent, "kind" | "pubkey" | "tags"
  * results land in the ranked notes and the overlap figure goes to ~100%.
  */
 export const DESKS: Desk[] = [
-  { key: "notes", kinds: [1], label: "Notes", limit: 400 },
+  // Read deep, then picked over: `selectNotes` drops the short replies and `fit` the
+  // lowest-ranked of the rest. Measured 2026-12-31: over half of the best 600 were replies,
+  // and the next 600 held as many substantial posts.
+  { key: "notes", kinds: [1], label: "Notes", limit: 1200 },
   { key: "pictures", kinds: [20], label: "Picture posts", limit: 60 },
   // A kind 30311 is replaceable and carries a `status`, so the record of a finished
-  // stream sits in the window looking exactly like a running one. Measured: of 18 in
-  // a 24-hour window, 11 were live and 7 had ended.
+  // stream sits in the window looking exactly like a running one. Measured
+  // 2026-12-30: of 33 in a 24-hour window, 23 had ended. They are dropped after the
+  // limit, so the limit has room for them.
   {
     key: "live",
     kinds: [30311],
     label: "Live now",
-    limit: 30,
+    limit: 60,
     keeps: (e) => (tagValue(e, "status") ?? "").toLowerCase() === "live",
   },
   { key: "polls", kinds: [1068], label: "Polls", limit: 20 },

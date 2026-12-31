@@ -115,6 +115,16 @@ describe("lossesKept", () => {
   });
 });
 
+describe("a post printed only as what a short note answers", () => {
+  const [note, parent] = [post(1, "one"), post(2, "I don't want to live")];
+  const corpus = { ...corpusOf([note]), art: [], context: { [parent.id]: parent } } as unknown as Corpus;
+
+  it("is read for harm like the rest, and goes when it is", () => {
+    expect(lossBatches(corpus)[0].ids).toEqual([note.id, parent.id]);
+    expect(withoutPosts(corpus, [parent.id]).context).toEqual({});
+  });
+});
+
 describe("withoutPosts", () => {
   it("takes a post off every desk, from under a topic, and its picture with it", () => {
     const [a, b] = [post(1, "one"), post(2, "two")];

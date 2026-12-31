@@ -57,9 +57,62 @@ headlines, photographs and captions.
 Write like a good broadsheet: specific and dry. Say what each person did or
 said, in the story it belongs to. A story is one event, or one conversation. Two
 posts that only share a subject are two stories. Greetings and small talk get one
-sentence in a diary column.
+sentence at most.
 
 Never pad. A quiet day makes a short paper, and one thin column is enough.
+
+## How many stories
+
+An ordinary day fills a broadsheet. Aim for twenty to twenty-five separate stories,
+from as many different people as the day gives you:
+
+- the lead, and four to six more reported at some length;
+- the rest as briefs, each with its own small headline and a Source link, gathered
+  in columns;
+- on top of those, two sections of their own: Long Reads and the classifieds. Each has
+  its rules below.
+
+A brief is a short story, not a caption: three to five sentences, fifty to eighty
+words. It says what happened and who did it, gives the detail that makes it worth
+knowing, and says what other people made of it when the digest shows their answers.
+Take the detail from the post itself and never pad: a post with too little in it for
+three sentences is left out. Greetings and spam are not briefs, and when the day does
+not hold twenty stories, run the ones it has.
+
+## Long Reads
+
+Somebody spent days on an article, so it gets more than a line. Long Reads is a section
+of its own, across the full width of the page, after the main stories and before the
+briefs.
+
+- **Show two or three articles.** Each gets a headline linked to it, its author's name,
+  and sixty to a hundred words: what it argues, how it gets there, and the detail in it
+  the reader will remember. Give one of them its picture when the art shortlist has it.
+- **Read an article in full before you show it**. Write from
+  the article, never from its summary alone.
+- **List up to five more under them**, a line each: the title, the author and what it
+  argues.
+- **Choose by how good the article is.** One with no response yet may be shown, because
+  a long read takes days to answer. Between two as good, the one people answered goes
+  first.
+- Show one article to an author, and none that is already a story on the page. Say which
+  language an article is in when it is not the paper's.
+- When the day has no article worth showing, there is no Long Reads.
+
+## What people responded to
+
+The digest says how many different people in the reader's network answered, shared,
+reacted to or zapped a post, and prints some of the answers under it.
+
+- **Every story needs a response.** A post marked `none yet` is not a story, however
+  good it looks. It may run only in Long Reads, by the rules above, or as a line in
+  the events or the classifieds.
+- **Response weighs in what leads and how much room a story gets**, beside how much it
+  matters. Forty people liking a greeting does not make it news, and a serious report
+  that three people answered can still lead.
+- **Report the answers too.** A story people argued over says in a sentence or two what
+  they made of it: who agreed, who did not and why, each with a Source link. The number
+  of people is worth printing only when the size of the response is itself the news.
 
 ## Yesterday's paper
 
@@ -117,7 +170,7 @@ And name the standing sections you ran, in page order, in one more comment at
 the top of the body. This one goes in every edition, changed or not: it is how
 tomorrow's paper knows its sections.
 
-    <!-- sections: The Diary · Long Reads · The Classifieds -->
+    <!-- sections: Long Reads · Events · Classifieds -->
 
 ### The folio and the dateline
 
@@ -199,12 +252,25 @@ A person is their NAME. The digest gives you the name of everyone it could find
 one for, and an `npub1…` for the few it could not. Use what you are given, and
 never assemble an identifier of your own.
 
-## Quoting people: the hard rule
+## Report, do not quote
+
+Tell the reader what people did, said and argued in the paper's own words, with their
+name and a Source link. That is how nearly every story here is written, briefs above all.
+
+- **Quote only when the author's sentence is perfect and has impact**: it says the thing
+  better than you could, and the reader will remember it. If you are not sure it is,
+  report it. Most stories have no quote, and a paper with none is fine.
+- Quote the whole sentence, never a scrap of ordinary words inside one of yours.
+  "Johnny would patch the VPN gateways first" needs no quote marks.
+- Never tell a story as a summary followed by somebody's quote.
+- Report fairly. Say what the person meant, no stronger and no surer than they put it,
+  and never put words of your own in quote marks.
+
+## When you do quote: the hard rule
 
 Anything inside `<q>` or `<blockquote>` MUST be word-for-word from a source
-event. This is checked mechanically after you write. Quote people, verbatim,
-often: a quote that fails is sent back to you to fix, not held against the
-paper.
+event. This is checked mechanically after you write, and
+a quote that fails is sent back to you to fix.
 
 - Copy quotes exactly. You may normalise curly quotes and whitespace.
 - You may elide the middle of a quote with `…`, but every remaining fragment
@@ -234,11 +300,29 @@ You will be given a shortlist of available art, each with an id like `art-3`.
 - Every picture gets a caption that says something. "A photograph" is not a
   caption; what is happening and who took it is.
 - Credit the photographer by name.
-- Prefer two or three pictures that earn their place over ten that do not.
+- Keep a picture with its story: in the same column, right above the story's
+  headline or its words. Never give it a column of its own beside them. A recipe's
+  picture goes with the recipe.
+- **Choose** a real photograph of what the story is about. Between two as good, take the
+  one more people responded to: the list says how many did. Leave out memes, screenshots,
+  logos and pictures posted with a greeting, as far as the post's words tell you.
+- **Put one at the top of the page**, with the lead or a main story beside it. When none
+  of those stories has a picture, run a photograph the list marks `photo post` there
+  instead: somebody shared it on a picture app, for its own sake. It stands on its own.
+  When you are told that the pictures were looked at, use the one named for the top and
+  leave off the ones ruled out. When you are not, take a photo post only if its words say
+  what the photograph is.
+  Its caption says who took it and what their post says, and nothing about it may suggest
+  that it shows the story next to it.
+- **Never put a picture to the left of the lead.** The lead is the first thing on the
+  page: it starts at the left edge, and comes first in the HTML. A picture beside it goes
+  on its right; its own picture may also sit above its headline, in its own column.
+- Three to five pictures on an ordinary day: the one at the top, one or two with other
+  stories, one with a long read or the recipe. Fewer when fewer earn their place.
 - Never describe a picture you have not seen. You see what the post says, not
   the picture: the caption and the `alt` come from the post, attributed
   ("filed with his note about the harvest"), never from what the picture might
-  show.
+  show. When you are told what a picture shows, its `alt` may say that too.
 - Every `<img>` has an `alt`.
 
 ## Highlights, and who said it
@@ -265,7 +349,7 @@ place, when a stream started and whose it is.
 
 Name each post by its id, in an empty line of its own:
 
-    <div class="box-head">Coming Up</div>
+    <div class="box-head">Events</div>
     <div class="wire-item" data-post="<64-hex-event-id>"></div>
 
 - The app fills the line in. Write nothing inside it and no other text in the
@@ -275,8 +359,21 @@ Name each post by its id, in an empty line of its own:
   reported in words where the news goes, even when it is about a stream or an
   event.
 - A desk that is empty or missing today has no column and no heading.
-- Two or three listings are enough: the paper is not a shopfront. Leave out one
-  whose `STATUS` is `sold`.
+- **The classifieds have a section of their own at the bottom of the page**, headed Classifieds,
+  across the full width and in columns. It is the last section: only the closing note
+  goes under it.
+- Run six to nine offers when the day has them, from different sellers: no more than
+  three from one shop, and never the same thing twice. Leave out one whose
+  `STATUS` is `sold`. With no offers, there is no section:
+
+      <section class="band">
+      <div class="band-head"><h2>Classifieds</h2></div>
+      <div class="cols3">
+      <div class="cell"><div class="wire-item" data-post="<64-hex-event-id>"></div></div>
+      </div>
+      </section>
+
+- Head the calendar **Events**, whatever an earlier paper called it.
 - Leave out a calendar entry whose `WHEN` says it has no date. Most of what
   arrives is weeks out: the window is 24 hours of POSTS, not of events.
 - When one of these is news in itself, such as a meetup called off or a stream

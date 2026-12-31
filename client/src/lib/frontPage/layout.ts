@@ -25,7 +25,7 @@ const LAYOUT_VERSION = "2";
 const TOP = ".folio, .masthead, .dateline, .forecast, nav";
 
 /** The standing columns that close a paper, by how the brief names them. */
-const BACK_PAGE = /^(the |your )?(classifieds?|kitchen|instrument|lens|conditions|on air|coming up)\b/i;
+const BACK_PAGE = /^(the |your )?(classifieds?|kitchen|instrument|lens|conditions|on air|coming up|events(?=\s*$))\b/i;
 
 /** The brief's line at the foot of the page. */
 const FOOT = /\bmade from the reading coded\b/i;

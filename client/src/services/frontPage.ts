@@ -20,6 +20,18 @@ import { isRoutstrModels, parseModels, readRoutstrError, routstrProblem, type Ro
 import { apiRoot, type AgentKey } from "@/lib/agentKeys";
 import { HouseError, houseBusyFor, houseBusyWithACall, houseCall, houseFailure, isHouse } from "@/lib/houseModel";
 import {
+  LOOK_MAX_TOKENS,
+  LOOK_TIMEOUT_MS,
+  lookCandidates,
+  lookForPage,
+  lookMessages,
+  readLook,
+  topOf,
+  type Look,
+  type LookCandidate,
+  type SeenPicture,
+} from "@/lib/frontPage/look";
+import {
   INTEREST_FETCH,
   INTEREST_KEPT,
   firstOfCopies,
@@ -49,13 +61,23 @@ import {
   recipeAddress,
 } from "@/lib/frontPage/desks";
 import {
+  ANSWERS_DESK,
+  NEEDS_RESPONSE,
   assemble,
+  contextOf,
   corpusEvents,
+  countResponses,
+  dayRead,
+  isShortReply,
+  pickAnswers,
+  responseFilters,
+  showsResponse,
   digest,
   highlightAuthorKeys,
   streamHost,
   keptInDigest,
   profilesFrom,
+  selectNotes,
   type Corpus,
 } from "@/lib/frontPage/corpus";
 import { EditionClock, emptyContext, setNumber, type EditionContext } from "@/lib/frontPage/edition";
@@ -261,7 +283,7 @@ async function searchInterest(
   floor: number,
   signal?: AbortSignal,
   idleMs?: number,
-): Promise<RelayAnswer> {
+): Promise<RelayAnswer & { arrived: NostrEvent[] }> {
   const lens = filterFor([1, 30023], since, until, INTEREST_FETCH, observer, floor);
   const { events: found, note } = await askRelay(
     relay,
@@ -269,7 +291,7 @@ async function searchInterest(
     { signal, ...(idleMs ? { idleMs } : {}) },
   );
   const about = (e: NostrEvent) => (sought.site ? linksTo(e, sought.site) : isAbout(e, sought.words));
-  return { events: firstOfCopies(found.filter((e) => e.pubkey !== observer && about(e))), note };
+  return { events: firstOfCopies(found.filter((e) => e.pubkey !== observer && about(e))), note, arrived: found };
 }
 
 /** What a print would find for a team or a topic, asked before the reader keeps it. */
@@ -377,7 +399,7 @@ export async function pullCorpus({
         { signal },
       );
       report(0);
-      return { key: "__control__", events: control, note: null };
+      return { key: "__control__", events: control, arrived: [], note: null };
     }
     // Every desk reads the fixed 24 hours but the Kitchen, which reads its own 30 days.
     const { events: found, note } = await askRelay(
@@ -390,7 +412,7 @@ export async function pullCorpus({
     const recipe = desk.key === "kitchen" ? pickRecipe(read, recentRecipes) : null;
     const kept = desk.key === "kitchen" ? (recipe ? [recipe] : []) : read;
     report(kept.length);
-    return { key: desk.key, events: kept, note };
+    return { key: desk.key, events: kept, arrived: found, note };
   });
   signal?.throwIfAborted();
 
@@ -411,19 +433,79 @@ export async function pullCorpus({
     else desks[result.key] = result.events;
   }
 
+  // Who responded to what. Through the lens like all else, over any time since. A read that
+  // fails or finds nobody says nothing about the posts, so then none is dropped for having no
+  // response.
+  const asked = [
+    ...(desks.notes ?? []).filter((e) => !isShortReply(e)),
+    ...Object.entries(desks).flatMap(([key, posts]) => (key !== "notes" && showsResponse(key) ? posts : [])),
+  ];
+  const reads = await pool(responseFilters(asked, observer, floor), 3, (filter) => askRelay(relay, filter, { signal }));
+  signal?.throwIfAborted();
+  const said = reads.flatMap((r) => r.events);
+  const counts = countResponses(asked, said);
+  const responses = Object.keys(counts).length > 0 && reads.every((r) => r.note === null) ? counts : null;
+
+  const { kept: pickedNotes, picked } = selectNotes(desks.notes ?? [], responses);
+  desks.notes = pickedNotes;
+  if (responses) {
+    for (const key of NEEDS_RESPONSE) {
+      if (key !== "notes" && desks[key]) desks[key] = desks[key].filter((e) => responses[e.id]);
+    }
+    const shown = Object.entries(desks).flatMap(([key, posts]) => (showsResponse(key) ? posts : []));
+    const all = new Set(
+      Object.values(desks)
+        .flat()
+        .map((e) => e.id),
+    );
+    const answers = pickAnswers(shown, said, observer, all);
+    if (answers.length > 0) desks[ANSWERS_DESK] = answers;
+  }
+
   // The reader's topics and teams: the same lens over the same window, the words added, so
   // the relay keeps only posts that match and ranks them. Its match is loose, so what is
   // really about each is picked here (`isAbout`). One that didn't answer is named and left
   // out: it is never written up as a quiet day for it. These never stop a print.
   const searched = await pool([...interests], 3, async (interest) => {
-    const { events: about, note } = await searchInterest(relay, observer, interest, since, until, floor, signal);
+    const {
+      events: about,
+      note,
+      arrived,
+    } = await searchInterest(relay, observer, interest, since, until, floor, signal);
     const kept = about.slice(0, INTEREST_KEPT);
     report(kept.length);
-    return { interest, events: kept, note };
+    return { interest, events: kept, note, arrived };
   });
   signal?.throwIfAborted();
   const silent = searched.filter((r) => r.note !== null).map((r) => `${r.interest.kind}: ${r.interest.name}`);
   const answered = searched.filter((r) => r.note === null).map(({ interest, events }) => ({ interest, events }));
+
+  // The posts short notes answer. Through the lens and its floor like all else, so nobody
+  // outside the reader's web of trust gets words in by being replied to, but from any day.
+  // A paper without them is a poorer one, never no paper.
+  const held = new Set(
+    Object.values(desks)
+      .flat()
+      .map((e) => e.id),
+  );
+  const wanted = new Set(
+    pickedNotes.flatMap((e) => {
+      const id = contextOf(e)?.id;
+      return id && !held.has(id) ? [id] : [];
+    }),
+  );
+  const parents =
+    wanted.size === 0
+      ? []
+      : (
+          await askRelay(
+            relay,
+            { ids: [...wanted], limit: wanted.size, search: `observer:${observer} filter:rank:gte:${floor}` },
+            { signal },
+          )
+        ).events;
+  const answeredPosts = parents.filter((e) => wanted.has(e.id));
+  signal?.throwIfAborted();
 
   // Bylines. Chunked: one REQ carrying every author of a busy day is the largest frame
   // this builds, and going over the cap would drop it in silence. `include:spam`
@@ -431,7 +513,7 @@ export async function pullCorpus({
   // A highlight's names include who wrote what it marked, and a stream's its host.
   const authors = [
     ...new Set(
-      [...Object.values(desks).flat(), ...answered.flatMap((i) => i.events)].flatMap((e) => [
+      [...Object.values(desks).flat(), ...answered.flatMap((i) => i.events), ...answeredPosts].flatMap((e) => [
         e.pubkey,
         ...highlightAuthorKeys(e),
         streamHost(e) ?? e.pubkey,
@@ -461,6 +543,10 @@ export async function pullCorpus({
     profiles: profilesFrom(found),
     links,
     interests: answered,
+    context: Object.fromEntries(answeredPosts.map((e) => [e.id, e])),
+    picked,
+    ...(responses ? { responses } : {}),
+    read: dayRead([...results.flatMap((r) => r.arrived), ...said, ...parents, ...searched.flatMap((r) => r.arrived)]),
   });
   const missing = [...unanswered, ...silent];
   return missing.length ? { ...corpus, unanswered: missing } : corpus;
@@ -828,6 +914,8 @@ export interface PrintCheckpoint {
   losses?: { ids: string[]; own: string[]; usage: Usage | null };
   /** Pass 1's answer once it is in (`plan` null when none came back); absent until then. */
   planned?: { plan: EditionPlan | null; usage: Usage | null };
+  /** The look at the pictures for the top (`look` null when it told nothing); absent until it is done. */
+  looked?: { look: Look | null; usage: Usage | null };
   /**
    * The page of the latest round the check refused, with what to fix in it and what the
    * rounds so far cost; absent until a round is refused. The next round repairs it.
@@ -928,7 +1016,9 @@ async function findLosses({
     const [first, ...rest] = lossBatches(corpus);
     const found = first ? [await read(first), ...(await pool(rest, isHouse(key.url) ? 1 : 3, read))] : [];
     const { losses, harm } = mergeReads(found);
-    const some = losses.slice(0, LOSS_ASKED_MAX);
+    // A post that is only what a note answers can be harm to take out, never a story to run.
+    const posts = new Set(corpusEvents(corpus).map((e) => e.id));
+    const some = losses.filter((id) => posts.has(id)).slice(0, LOSS_ASKED_MAX);
     // Whose loss each is, before any is left out for number.
     const own = some.length > 0 ? ownIn(await ask(ownQuestion(corpus, some)), some) : [];
     onEvent?.({ type: "screened", read: answered, of: asked });
@@ -993,6 +1083,70 @@ async function planEdition({
     clearTimeout(timer);
     signal?.removeEventListener("abort", stop);
   }
+}
+
+/**
+ * Between the plan and the page: the pictures for the top shown to the writer's model
+ * (lib/frontPage/look). One picture a provider can't fetch refuses them all, so a refused look is
+ * asked again a picture at a time, until two in a row are refused: a model that can't see refuses
+ * each. No failure ends the print here: the page call, right after, meets any that matters.
+ */
+export async function lookAtPictures({
+  key,
+  model,
+  candidates,
+  signal,
+}: {
+  key: AgentKey;
+  model: string;
+  candidates: LookCandidate[];
+  signal?: AbortSignal;
+}): Promise<{ look: Look | null; usage: Usage | null }> {
+  if (candidates.length === 0) return { look: null, usage: null };
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  signal?.addEventListener("abort", stop, { once: true });
+  const timer = setTimeout(stop, LOOK_TIMEOUT_MS);
+  let usage: Usage | null = null;
+  const seen: SeenPicture[] = [];
+  let best: string | null = null;
+  const ask = async (some: LookCandidate[]) => {
+    const written = await writePage({
+      key,
+      model,
+      messages: lookMessages(some),
+      options: { maxTokens: LOOK_MAX_TOKENS },
+      signal: controller.signal,
+    });
+    usage = addUsage(usage, written.usage);
+    const read = readLook(written.text, some);
+    if (read) seen.push(...read.seen);
+    return read?.best ?? null;
+  };
+  const refusal = (err: unknown) => err instanceof WriterError && [400, 413, 415, 422].includes(err.status ?? 0);
+  try {
+    try {
+      best = await ask(candidates);
+    } catch (err) {
+      if (!refusal(err) || candidates.length === 1) throw err;
+      let refused = 0;
+      for (const one of candidates) {
+        try {
+          await ask([one]);
+          refused = 0;
+        } catch (again) {
+          if (!refusal(again)) throw again;
+          if (++refused === 2) break;
+        }
+      }
+    }
+  } catch (err) {
+    if (signal?.aborted) throw err;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
+  return { look: seen.length > 0 ? topOf(seen, best, candidates) : null, usage };
 }
 
 /**
@@ -1100,12 +1254,12 @@ export async function printFrontPage({
     onCheckpoint?.({ context, corpus, losses });
   }
 
-  const events = corpusEvents(corpus);
+  const day = corpus.read ?? dayRead(corpusEvents(corpus));
   const language = readerLanguage();
   // Every time the writer is given is already in the form it prints.
   const clock = context.clock.writing(language);
   const text = digest(corpus, undefined, clock);
-  const size = { read: events.length, voices: new Set(events.map((e) => e.pubkey)).size, kept: keptInDigest(corpus) };
+  const size = { read: day.events, voices: day.voices, kept: keptInDigest(corpus) };
   // The system brief and this prefix are first, and the same, in every call of the print.
   const header = editionHeader(readerName, language, { ...context, clock }, corpus, size);
   const style = [STYLE_FLOOR, voiceText(context.voice ?? "plain")].filter(Boolean).join("\n\n");
@@ -1144,12 +1298,26 @@ export async function printFrontPage({
     );
   }
 
+  // The pictures that could stand at the top, seen before the page is written.
+  let looked = resume?.looked;
+  if (!looked && !resume?.refused) {
+    looked = await lookAtPictures({
+      key,
+      model,
+      candidates: plan ? lookCandidates(corpus, plan, lossIds) : [],
+      signal,
+    });
+    signal?.throwIfAborted();
+    onCheckpoint?.({ context, corpus, losses, planned, looked });
+  }
+  usage = addUsage(usage, looked?.usage ?? null);
+
   // Pass 2: the page, then up to MAX_REPAIR_ROUNDS repairs.
   const first: ChatMessage[] = [
     system,
     {
       role: "user",
-      content: `\n\n${writeMessage(plan, full, lossesForPage(corpus, lossIds, own, plan?.lead))}`,
+      content: `\n\n${writeMessage(plan, full, lossesForPage(corpus, lossIds, own, plan?.lead), lookForPage(looked?.look ?? null))}`,
       prefix,
     },
   ];
@@ -1301,7 +1469,7 @@ export async function printFrontPage({
     // The writer's own page (without the inserted stylesheet) and what to fix in it; the
     // pages of earlier rounds are not sent again.
     refused = { round, page, violations: verdict.violations, usage: rounds, whole };
-    onCheckpoint?.({ context, corpus, losses, planned, refused });
+    onCheckpoint?.({ context, corpus, losses, planned, looked, refused });
   }
   // Unreachable: the last round always returns.
   throw new WriterError("The page could not be checked.");

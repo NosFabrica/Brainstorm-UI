@@ -106,6 +106,14 @@ describe("the order of the page", () => {
     expect(doc.querySelector("#lead .box")).toBeNull();
   });
 
+  it("sets the events after the news, and leaves a story about events where it was", () => {
+    const doc = paper(
+      HEADER + lead() + band("events", "Events") + band("abroad", "Events in Caracas") + band("news", "In Brief"),
+    );
+    setLayout(doc);
+    expect(order(doc).slice(-4)).toEqual(["lead", "abroad", "news", "events"]);
+  });
+
   it("leaves a story alone that only quotes a post of the reader's", () => {
     const story = `<article class="story"><h3 class="sub-head">Ferries</h3><p data-personal="teams">${words(200)}</p></article>`;
     const doc = paper(HEADER + lead(story) + band("diary", "The Diary"));

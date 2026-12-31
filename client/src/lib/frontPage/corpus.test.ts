@@ -10,6 +10,7 @@ import type { NostrEvent } from "nostr-tools";
 import { DESKS, DEFAULT_TRUST_FLOOR, belongs, filterFor, rankedProbe } from "./desks";
 import {
   DEFAULT_DIGEST_BUDGET,
+  NOTES_PER_AUTHOR,
   assemble,
   corpusEvents,
   digest,
@@ -18,6 +19,10 @@ import {
   fit,
   parseImeta,
   profilesFrom,
+  ANSWERS_DESK,
+  countResponses,
+  pickAnswers,
+  selectNotes,
   shortlist,
 } from "./corpus";
 import { EditionClock } from "./edition";
@@ -151,6 +156,42 @@ describe("the art shortlist", () => {
     expect(art[0].byline).toMatch(/^npub1/);
   });
 
+  it("takes the covers of articles and listings first, a few of each, and none of a thing sold", () => {
+    const cover = (id: string, kind: number, ...more: string[][]) =>
+      ev({ id, kind, tags: [["title", id], ["image", `https://ex.example/${id}.jpg`], ...more] });
+    const note = ev({ id: "n1", tags: [["imeta", "url https://ex.example/n1.jpg", "m image/jpeg"]] });
+    const art = shortlist(
+      {
+        notes: [note],
+        articles: Array.from({ length: 14 }, (_, i) => cover(`a${i}`, 30023)),
+        classifieds: [cover("c1", 30402, ["status", "sold"]), cover("c2", 30402, ["status", "active"])],
+      },
+      {},
+    );
+    expect(art.map((a) => a.eventId)).toEqual([...Array.from({ length: 6 }, (_, i) => `a${i}`), "c2", "n1"]);
+    expect(art[0].alt).toBe("a0");
+  });
+
+  it("takes photo posts before notes, the most answered first, two pictures at most from one post", () => {
+    const pics = (id: string, count: number) =>
+      ev({
+        id,
+        tags: Array.from({ length: count }, (_, i) => [
+          "imeta",
+          `url https://ex.example/${id}-${i}.jpg`,
+          "m image/jpeg",
+        ]),
+      });
+    const said = (people: number) => ({ people, replied: people, shared: 0, reacted: 0, zapped: 0 });
+    const art = shortlist({ notes: [pics("n1", 1), pics("n2", 4)], pictures: [pics("p1", 1), pics("p2", 1)] }, {}, 60, {
+      n1: said(3),
+      n2: said(9),
+      p1: said(1),
+      p2: said(2),
+    });
+    expect(art.map((a) => a.eventId)).toEqual(["p2", "p1", "n2", "n2", "n1"]);
+  });
+
   it("the same URL is shortlisted once", () => {
     const tag = ["imeta", "url https://ex.example/a.jpg", "m image/jpeg"];
     const art = shortlist(
@@ -174,7 +215,7 @@ describe("the digest", () => {
     );
 
   it("is bounded, and says what it held back", () => {
-    const desks = { notes: mk(400, 1, 280), articles: mk(100, 30023, 5000), calendar: mk(100, 31923, 300) };
+    const desks = { notes: mk(600, 1, 400), articles: mk(100, 30023, 5000), calendar: mk(100, 31923, 300) };
     const { kept, trimmed } = fit(desks);
     expect(Object.keys(trimmed).length).toBeGreaterThan(0);
     expect(kept.notes.length).toBeGreaterThanOrEqual(300);
@@ -482,7 +523,7 @@ describe("the reader's topics and teams", () => {
   it("their posts are never the ones a tight budget holds back", () => {
     const many = (n: number, from: number) =>
       Array.from({ length: n }, (_, i) => ev({ id: String(from + i).padStart(64, "0"), content: "x".repeat(700) }));
-    const { kept, trimmed } = fit({ notes: many(400, 0), interests: many(40, 1000) }, 60_000);
+    const { kept, trimmed } = fit({ notes: many(600, 0), interests: many(40, 1000) }, 60_000);
     expect(trimmed.notes).toBeGreaterThan(0);
     expect(trimmed.interests).toBeUndefined();
     expect(kept.interests).toHaveLength(40);
@@ -519,5 +560,149 @@ describe("the edition code and bylines", () => {
     ]);
     expect(profiles[SOMEBODY]).toEqual({ name: "New Name", nip05: "n@x.example" });
     expect(profiles[OBSERVER]).toEqual({ name: null, nip05: null });
+  });
+});
+
+describe("which notes the writer reads", () => {
+  const hex = (n: number) => n.toString(16).padStart(64, "0");
+  const LONG = "A post with something in it, said at enough length that it would stand up in a newspaper column.....";
+  const note = (n: number, content: string, tags: string[][] = [], pubkey = hex(1000 + n)) =>
+    ev({ id: hex(n), pubkey, content, tags });
+
+  it("drops short replies, and keeps short posts of their own", () => {
+    const { kept, picked } = selectNotes([
+      note(1, "GM"),
+      note(2, "Haha 💯", [["e", hex(90), "", "root"]]),
+      note(3, `nostr:nevent1${"q".repeat(120)} https://img.example/${"x".repeat(120)}.jpg`, [["e", hex(90)]]),
+      note(4, LONG, [["e", hex(90), "", "reply"]]),
+      note(5, "This one.", [
+        ["q", hex(91)],
+        ["e", hex(91)],
+      ]),
+      note(6, "See this", [["e", hex(92), "", "mention"]]),
+      note(7, "中継サーバーが止まった理由は電源ではなく設定の誤りだったと運営者が説明しています", [["e", hex(90)]]),
+    ]);
+    expect(kept.map((e) => e.id)).toEqual([1, 4, 5, 6, 7].map(hex));
+    expect(picked).toEqual({ read: [1, 2, 3, 4, 5, 6, 7].map(hex), shortReplies: 2, noResponse: 0, overLimit: 0 });
+  });
+
+  it("counts who a response is from, once each, and never the author", () => {
+    const post = note(1, LONG);
+    const article = ev({ id: hex(2), kind: 30023, content: LONG, tags: [["d", "a"]] });
+    const quiet = note(3, LONG);
+    const said = (n: number, kind: number, who: string, tags: string[][]) =>
+      ev({ id: hex(100 + n), pubkey: who, kind, tags });
+    const zap = JSON.stringify({ pubkey: hex(15) });
+    const counts = countResponses(
+      [post, article, quiet],
+      [
+        said(1, 7, hex(11), [["e", post.id]]),
+        said(2, 1, hex(11), [["e", post.id, "", "root"]]),
+        said(3, 6, hex(12), [["e", post.id]]),
+        said(4, 1, hex(13), [["q", post.id]]),
+        said(5, 9735, hex(99), [
+          ["e", post.id],
+          ["P", hex(14)],
+        ]),
+        said(6, 9735, hex(99), [
+          ["e", post.id],
+          ["description", zap],
+        ]),
+        said(7, 7, post.pubkey, [["e", post.id]]),
+        said(8, 7, quiet.pubkey, [["e", quiet.id]]),
+        said(9, 1111, hex(11), [["a", `30023:${article.pubkey}:a`]]),
+      ],
+    );
+    expect(counts).toEqual({
+      [post.id]: { people: 5, replied: 1, shared: 2, reacted: 1, zapped: 2 },
+      [article.id]: { people: 1, replied: 1, shared: 0, reacted: 0, zapped: 0 },
+    });
+  });
+
+  it("drops a note nobody responded to, and puts the most discussed first", () => {
+    const reacted = (people: number) => ({ people, replied: 0, shared: 0, reacted: people, zapped: 0 });
+    const ranked = [1, 2, 3, 4].map((n) => note(n, LONG, [], hex(50 + n)));
+    const { kept, picked } = selectNotes(ranked, { [hex(2)]: reacted(1), [hex(3)]: reacted(9), [hex(4)]: reacted(1) });
+    expect(kept.map((e) => e.id)).toEqual([3, 2, 4].map(hex));
+    expect(picked.noResponse).toBe(1);
+  });
+
+  it("prints the best straight answers under their post, with ids to cite", async () => {
+    const post = note(1, LONG);
+    const to = ["e", post.id, "", "root"];
+    const answers = pickAnswers(
+      [post],
+      [
+        note(9, "GM", [to], hex(60)),
+        note(10, LONG, [to], hex(61)),
+        note(11, LONG, [to, ["e", hex(10), "", "reply"]], hex(62)),
+        note(12, LONG, [to], post.pubkey),
+        note(13, LONG, [to], OBSERVER),
+        note(14, LONG, [to], hex(63)),
+        note(15, LONG, [to], hex(64)),
+        note(16, LONG, [to], hex(65)),
+      ],
+      OBSERVER,
+      new Set([hex(14)]),
+    );
+    expect(answers.map((e) => e.id)).toEqual([10, 15, 16].map(hex));
+    const printed = async (notes: NostrEvent[]) =>
+      digest(
+        await assemble({
+          observer: OBSERVER,
+          relay: "r",
+          floor: 20,
+          since: SINCE,
+          until: UNTIL,
+          desks: { notes, [ANSWERS_DESK]: answers },
+          control: [],
+          profiles: {},
+          responses: { [post.id]: { people: 2, replied: 2, shared: 0, reacted: 1, zapped: 0 } },
+        }),
+      );
+    expect(await printed([post])).toContain("  response: 2 people (2 replied, 1 reacted)");
+    expect(await printed([post])).toContain(`  answer [${hex(10)}] `);
+    // An answer goes with its post.
+    expect(await printed([])).not.toContain("  answer [");
+  });
+
+  it("keeps one person's best-ranked five", () => {
+    const ranked = Array.from({ length: 8 }, (_, i) => note(i + 1, LONG, [], SOMEBODY));
+    const { kept, picked } = selectNotes(ranked);
+    expect(kept).toEqual(ranked.slice(0, NOTES_PER_AUTHOR));
+    expect(picked.overLimit).toBe(3);
+  });
+
+  it("prints a short note with what it answers, with no id to cite unless it is in the digest", async () => {
+    const parent = note(90, "nostr:npub1qqqq Is the relay down\nfor anyone else?");
+    const own = note(2, LONG);
+    const { kept, picked } = selectNotes([
+      note(1, LONG, [["e", parent.id, "", "reply"]]),
+      own,
+      note(3, LONG, [["e", own.id, "", "root"]]),
+      note(4, "GM", [["e", own.id]]),
+    ]);
+    const corpus = await assemble({
+      observer: OBSERVER,
+      relay: "r",
+      floor: 20,
+      since: SINCE,
+      until: UNTIL,
+      desks: { notes: kept },
+      control: [note(4, "GM")],
+      profiles: { [parent.pubkey]: { name: "Bea", nip05: null } },
+      context: { [parent.id]: parent },
+      picked,
+    });
+    // The lens is measured on every note read, not on what was picked.
+    expect(corpus.overlap).toBe(1);
+    expect(corpusEvents(corpus).map((e) => e.id)).not.toContain(parent.id);
+    const text = digest(corpus);
+    expect(text).toContain("  replying to Bea: Is the relay down for anyone else?");
+    expect(text).not.toContain(parent.id);
+    expect(text).toContain(`  replying to [${own.id}], in this digest`);
+    expect(text).toContain(
+      "Picked from the 4 best-ranked: left out are 1 very short replies, 0 posts nobody responded to",
+    );
   });
 });
