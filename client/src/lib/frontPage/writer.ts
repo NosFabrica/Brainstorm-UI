@@ -162,7 +162,7 @@ function interestLines(interests: readonly InterestPosts[]): string[] {
   lines.push(
     `These are what the reader asked this paper to watch. Run ${asks.join(", and ")}, ` +
       "below the day's news and above the back page: the lead story opens the paper. " +
-      `Each item quotes and cites its posts from "${title}" in the corpus the usual way. ` +
+      `Each item reports and cites its posts from "${title}" in the corpus the usual way. ` +
       "Report only what the posts say: never give a fixture, a score, a result or a date that is not in a post." +
       (topics.length > 0 || teams.length > 0
         ? " The posts were found by their words, so check each is about what the reader means: " +
