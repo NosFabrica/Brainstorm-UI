@@ -242,6 +242,9 @@ export const DEEP_REASONING_TOKENS = 12_000;
  */
 export const LOSS_TOKENS = { prompt: 120_000, completion: 9_000, requests: 10 };
 
+/** The look at the pictures for the top (./look), for the estimate: up to eight pictures and a short answer. */
+export const LOOK_TOKENS = { prompt: 16_000, completion: 1_000, requests: 1 };
+
 /** A rough token count: about four characters a token, for English-heavy text. */
 export const approxTokens = (chars: number) => Math.ceil(chars / 4);
 
@@ -249,7 +252,7 @@ export const approxTokens = (chars: number) => Math.ceil(chars / 4);
  * The tokens one print sends and gets back, before it runs (Amethyst's `editionTokens`):
  * the reading for losses (`LOSS_TOKENS`), then two calls, the plan reading the brief and the digest and writing about
  * `PLAN_OUTPUT_TOKENS`, the page reading them again with the posts in full and writing a
- * page; Deep adds `DEEP_REASONING_TOKENS` of reasoning to each. Brainstorm keeps no last
+ * page, and the look at the pictures between them (`LOOK_TOKENS`); Deep adds `DEEP_REASONING_TOKENS` of reasoning to each. Brainstorm keeps no last
  * digest size, so the digest's budget stands in: the most a day sends, which is the right
  * way to be off when the question is whether a balance covers it.
  */
@@ -261,9 +264,10 @@ export function editionTokens(
   const prompt = approxTokens(digestChars + briefChars);
   const reasoning = effort === "deep" ? 2 * DEEP_REASONING_TOKENS : 0;
   return {
-    prompt: LOSS_TOKENS.prompt + prompt + prompt + approxTokens(EXPECTED_FULL_CHARS),
-    completion: LOSS_TOKENS.completion + PLAN_OUTPUT_TOKENS + EXPECTED_OUTPUT_TOKENS + reasoning,
-    requests: LOSS_TOKENS.requests + 2,
+    prompt: LOSS_TOKENS.prompt + LOOK_TOKENS.prompt + prompt + prompt + approxTokens(EXPECTED_FULL_CHARS),
+    completion:
+      LOSS_TOKENS.completion + LOOK_TOKENS.completion + PLAN_OUTPUT_TOKENS + EXPECTED_OUTPUT_TOKENS + reasoning,
+    requests: LOSS_TOKENS.requests + LOOK_TOKENS.requests + 2,
   };
 }
 
@@ -272,7 +276,13 @@ export function editionTokens(
  * and the digest, the same in every call of a print): sent first, marked where the provider
  * takes a mark (`cachesPrefixes`), else simply joined to `content`.
  */
-export type ChatMessage = { role: "system" | "user" | "assistant"; content: string; prefix?: string };
+export type ChatMessage = {
+  role: "system" | "user" | "assistant";
+  content: string;
+  prefix?: string;
+  /** Pictures sent after the text, by address, each under a line of its own (./look). */
+  images?: { label: string; url: string }[];
+};
 
 /** The whole text of a message, as a provider without caching reads it. */
 export const messageText = (m: ChatMessage) => (m.prefix === undefined ? m.content : m.prefix + m.content);
@@ -389,8 +399,21 @@ export function chatRequestBody(
   const whole = (text: string) => text.replace(/\p{Surrogate}/gu, "\ufffd");
   const body: Record<string, unknown> = {
     model,
-    messages: messages.map((m) =>
-      marks && m.prefix !== undefined
+    messages: messages.map((m) => {
+      if (m.images) {
+        return {
+          role: m.role,
+          content: [
+            { type: "text", text: whole(messageText(m)) },
+            ...m.images.flatMap(({ label, url }) => [
+              { type: "text", text: whole(label) },
+              // Enough to tell a photograph from a joke, and the cheapest look where a provider reads it.
+              { type: "image_url", image_url: { url, detail: "low" } },
+            ]),
+          ],
+        };
+      }
+      return marks && m.prefix !== undefined
         ? {
             role: m.role,
             // OpenRouter's explicit breakpoint: everything through this block is the cached prefix.
@@ -399,8 +422,8 @@ export function chatRequestBody(
               { type: "text", text: whole(m.content) },
             ],
           }
-        : { role: m.role, content: whole(messageText(m)) },
-    ),
+        : { role: m.role, content: whole(messageText(m)) };
+    }),
     stream,
   };
   if (stream) body.stream_options = { include_usage: true };

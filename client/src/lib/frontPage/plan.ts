@@ -277,9 +277,9 @@ export function fullBlock(
 /**
  * Pass 2's last message part: the posts in full, the plan as guidance, the instruction. With
  * no plan (pass 1 failed) it is the instruction alone: today's single pass. `losses` says how to
- * tell the posts about a loss (./losses), when there are any.
+ * tell the posts about a loss (./losses), and `look` which picture goes on top (./look), when there are any.
  */
-export function writeMessage(plan: EditionPlan | null, full: FullBlock | null, losses = ""): string {
+export function writeMessage(plan: EditionPlan | null, full: FullBlock | null, losses = "", look = ""): string {
   const parts: string[] = [];
   if (full) parts.push(full.text);
   if (plan) {
@@ -290,6 +290,7 @@ export function writeMessage(plan: EditionPlan | null, full: FullBlock | null, l
     );
   }
   if (losses) parts.push(losses);
+  if (look) parts.push(look);
   parts.push(WRITE_INSTRUCTION);
   return parts.join("\n\n");
 }

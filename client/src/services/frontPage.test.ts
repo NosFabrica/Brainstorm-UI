@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { Art } from "@/lib/frontPage/corpus";
 import { readSeason, teamFor } from "@/lib/scores/season";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Observable } from "rxjs";
@@ -13,6 +14,7 @@ import {
   checkInterest,
   citedRecipe,
   planFailureFallsBack,
+  lookAtPictures,
   printFrontPage,
   type PrintCheckpoint,
   pullCorpus,
@@ -665,7 +667,9 @@ describe("writePage", () => {
 /** The request a fetch call sent. */
 const bodyOf = (call: unknown[]) => JSON.parse((call[1] as RequestInit).body as string);
 const textOf = (m: { content: string | { text: string }[] }) =>
-  typeof m.content === "string" ? m.content : m.content.map((c) => c.text).join("");
+  typeof m.content === "string" ? m.content : m.content.map((c) => c.text ?? "").join("");
+/** Whether a request shows pictures (lib/frontPage/look): the one call that carries any. */
+const isLookCall = (call: unknown[]) => /"type":"image_url"/.test((call[1] as RequestInit).body as string);
 /** Whether a request is the plan call: its last message ends with the planning instruction. */
 const isPlanCall = (call: unknown[]) => textOf(bodyOf(call).messages.at(-1)).endsWith(PLAN_INSTRUCTION);
 
@@ -704,15 +708,17 @@ const isLossCall = (call: unknown[]) =>
 
 /**
  * Stands in for the provider. The question about losses, asked before the plan, is answered here
- * and never reaches `fetch`, so a test counts and reads only the calls that write the paper.
+ * and so is the look at the pictures; neither reaches `fetch`, so a test counts and reads only the calls that write the paper.
  */
 function stubWriter(
   fetch: (url: string, init: RequestInit) => unknown,
   losses: (init: RequestInit) => Promise<Response> = () =>
     Promise.resolve(sse(["1. no\n2. no"], { prompt_tokens: 0, completion_tokens: 0 })),
+  look: (init: RequestInit) => Promise<Response> = () =>
+    Promise.resolve(sse(['{"pictures": []}'], { prompt_tokens: 0, completion_tokens: 0 })),
 ) {
   vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
-    isLossCall([url, init]) ? losses(init) : fetch(url, init),
+    isLookCall([url, init]) ? look(init) : isLossCall([url, init]) ? losses(init) : fetch(url, init),
   );
 }
 
@@ -743,6 +749,68 @@ describe("printFrontPage", () => {
     // Both calls' usage.
     expect(result.usage?.completionTokens).toBe(1600);
     expect([...new Set(steps)]).toEqual(["probe", "pull", "plan", "write", "check"]);
+  });
+
+  it("shows the model the pictures for the top, tells the page what it saw, and prints without them when it can't see", async () => {
+    const run = async (look: (init: RequestInit) => Promise<Response>) => {
+      const fetch = provider();
+      stubWriter(fetch, undefined, look);
+      const result = await printFrontPage({
+        key,
+        model: "m",
+        observer: OBSERVER,
+        readerName: "R",
+        relay: fakeRelay().relay as never,
+      });
+      return { result, page: textOf(bodyOf(pageCalls(fetch)[0]).messages.at(-1)) };
+    };
+    const asked: RequestInit[] = [];
+    const saw = await run((init) => {
+      asked.push(init);
+      return Promise.resolve(
+        sse(['{"pictures":[{"id":"art-1","fit":true,"shows":"the sun over a field"}],"best":"art-1"}']),
+      );
+    });
+    expect(asked).toHaveLength(1);
+    // Only the question and the pictures: no brief, no digest.
+    const { messages } = bodyOf(["", asked[0]]);
+    expect(messages).toHaveLength(1);
+    expect(messages[0].content.at(-1)).toEqual({
+      type: "image_url",
+      image_url: { url: "https://blossom.example/sunrise.jpg", detail: "low" },
+    });
+    expect(saw.page).toContain("art-1 goes at the top of the page, with its story. It shows: the sun over a field");
+    expect(saw.result.status === "printed" && saw.result.usage?.completionTokens).toBe(2400);
+
+    for (const status of [400, 404, 500]) {
+      const blind = await run(() => Promise.resolve(new Response("no image input", { status })));
+      expect(blind.result.status).toBe("printed");
+      expect(blind.page).not.toContain("were looked at");
+    }
+  });
+
+  it("looks at the pictures one at a time when one of them spoils the call, and stops at a model that can't see", async () => {
+    const art = (n: number) => ({ id: `art-${n}`, url: `https://ex.example/${n}.jpg`, caption: "" }) as Art;
+    const candidates = [1, 2, 3].map((n) => ({ art: art(n), story: null }));
+    const shown = (init: RequestInit) => [...new Set(String(init.body).match(/ex\.example\/\d/g))].map((u) => u.at(-1));
+    const refuse = () => Promise.resolve(new Response("bad image", { status: 400 }));
+    // Picture 1 can't be fetched.
+    stubWriter(provider(), undefined, (init) => {
+      const [n, ...rest] = shown(init);
+      if (rest.length > 0 || n === "1") return refuse();
+      return Promise.resolve(sse([`{"pictures":[{"id":"art-${n}","fit":${n === "3"},"shows":"x"}]}`]));
+    });
+    const { look } = await lookAtPictures({ key, model: "m", candidates });
+    expect(look).toEqual({ top: { id: "art-3", shows: "x", story: false }, unfit: ["art-2"] });
+
+    const asked: string[] = [];
+    stubWriter(provider(), undefined, (init) => {
+      asked.push(shown(init).join(""));
+      return refuse();
+    });
+    expect((await lookAtPictures({ key, model: "m", candidates })).look).toBeNull();
+    // Each is refused streamed, whole and plain: all three, then the first two alone, never the third.
+    expect([...new Set(asked)]).toEqual(["123", "1", "2"]);
   });
 
   it("plans, then writes from the posts in full, with the brief and the digest first and the same in both", async () => {
@@ -1738,11 +1806,12 @@ describe("printFrontPage", () => {
       }),
     ).rejects.toThrow();
     expect(first.asked.length).toBeGreaterThan(0);
-    // Kept each time something was read or paid for: the posts, what they tell of a loss, the plan.
-    expect(kept.map((k) => [k.losses !== undefined, k.planned !== undefined])).toEqual([
-      [false, false],
-      [true, false],
-      [true, true],
+    // Kept each time something was read or paid for: the posts, what they tell of a loss, the plan, the look at the pictures.
+    expect(kept.map((k) => [k.losses !== undefined, k.planned !== undefined, k.looked !== undefined])).toEqual([
+      [false, false, false],
+      [true, false, false],
+      [true, true, false],
+      [true, true, true],
     ]);
 
     cut = false;

@@ -20,6 +20,18 @@ import { isRoutstrModels, parseModels, readRoutstrError, routstrProblem, type Ro
 import { apiRoot, type AgentKey } from "@/lib/agentKeys";
 import { HouseError, houseBusyFor, houseBusyWithACall, houseCall, houseFailure, isHouse } from "@/lib/houseModel";
 import {
+  LOOK_MAX_TOKENS,
+  LOOK_TIMEOUT_MS,
+  lookCandidates,
+  lookForPage,
+  lookMessages,
+  readLook,
+  topOf,
+  type Look,
+  type LookCandidate,
+  type SeenPicture,
+} from "@/lib/frontPage/look";
+import {
   INTEREST_FETCH,
   INTEREST_KEPT,
   firstOfCopies,
@@ -902,6 +914,8 @@ export interface PrintCheckpoint {
   losses?: { ids: string[]; own: string[]; usage: Usage | null };
   /** Pass 1's answer once it is in (`plan` null when none came back); absent until then. */
   planned?: { plan: EditionPlan | null; usage: Usage | null };
+  /** The look at the pictures for the top (`look` null when it told nothing); absent until it is done. */
+  looked?: { look: Look | null; usage: Usage | null };
   /**
    * The page of the latest round the check refused, with what to fix in it and what the
    * rounds so far cost; absent until a round is refused. The next round repairs it.
@@ -1072,6 +1086,70 @@ async function planEdition({
 }
 
 /**
+ * Between the plan and the page: the pictures for the top shown to the writer's model
+ * (lib/frontPage/look). One picture a provider can't fetch refuses them all, so a refused look is
+ * asked again a picture at a time, until two in a row are refused: a model that can't see refuses
+ * each. No failure ends the print here: the page call, right after, meets any that matters.
+ */
+export async function lookAtPictures({
+  key,
+  model,
+  candidates,
+  signal,
+}: {
+  key: AgentKey;
+  model: string;
+  candidates: LookCandidate[];
+  signal?: AbortSignal;
+}): Promise<{ look: Look | null; usage: Usage | null }> {
+  if (candidates.length === 0) return { look: null, usage: null };
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  signal?.addEventListener("abort", stop, { once: true });
+  const timer = setTimeout(stop, LOOK_TIMEOUT_MS);
+  let usage: Usage | null = null;
+  const seen: SeenPicture[] = [];
+  let best: string | null = null;
+  const ask = async (some: LookCandidate[]) => {
+    const written = await writePage({
+      key,
+      model,
+      messages: lookMessages(some),
+      options: { maxTokens: LOOK_MAX_TOKENS },
+      signal: controller.signal,
+    });
+    usage = addUsage(usage, written.usage);
+    const read = readLook(written.text, some);
+    if (read) seen.push(...read.seen);
+    return read?.best ?? null;
+  };
+  const refusal = (err: unknown) => err instanceof WriterError && [400, 413, 415, 422].includes(err.status ?? 0);
+  try {
+    try {
+      best = await ask(candidates);
+    } catch (err) {
+      if (!refusal(err) || candidates.length === 1) throw err;
+      let refused = 0;
+      for (const one of candidates) {
+        try {
+          await ask([one]);
+          refused = 0;
+        } catch (again) {
+          if (!refusal(again)) throw again;
+          if (++refused === 2) break;
+        }
+      }
+    }
+  } catch (err) {
+    if (signal?.aborted) throw err;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
+  return { look: seen.length > 0 ? topOf(seen, best, candidates) : null, usage };
+}
+
+/**
  * The run, start to finish: a plan, then the page from the digest, the posts in full and the
  * plan. The validator is not negotiable: a page still refused after `MAX_REPAIR_ROUNDS`
  * repairs is never returned as a page.
@@ -1220,12 +1298,26 @@ export async function printFrontPage({
     );
   }
 
+  // The pictures that could stand at the top, seen before the page is written.
+  let looked = resume?.looked;
+  if (!looked && !resume?.refused) {
+    looked = await lookAtPictures({
+      key,
+      model,
+      candidates: plan ? lookCandidates(corpus, plan, lossIds) : [],
+      signal,
+    });
+    signal?.throwIfAborted();
+    onCheckpoint?.({ context, corpus, losses, planned, looked });
+  }
+  usage = addUsage(usage, looked?.usage ?? null);
+
   // Pass 2: the page, then up to MAX_REPAIR_ROUNDS repairs.
   const first: ChatMessage[] = [
     system,
     {
       role: "user",
-      content: `\n\n${writeMessage(plan, full, lossesForPage(corpus, lossIds, own, plan?.lead))}`,
+      content: `\n\n${writeMessage(plan, full, lossesForPage(corpus, lossIds, own, plan?.lead), lookForPage(looked?.look ?? null))}`,
       prefix,
     },
   ];
@@ -1377,7 +1469,7 @@ export async function printFrontPage({
     // The writer's own page (without the inserted stylesheet) and what to fix in it; the
     // pages of earlier rounds are not sent again.
     refused = { round, page, violations: verdict.violations, usage: rounds, whole };
-    onCheckpoint?.({ context, corpus, losses, planned, refused });
+    onCheckpoint?.({ context, corpus, losses, planned, looked, refused });
   }
   // Unreachable: the last round always returns.
   throw new WriterError("The page could not be checked.");
