@@ -3,13 +3,15 @@ import { Card } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { useAiUsage } from "@/hooks/useAiUsage";
+import { AiUsageActivity, AiUsageParts, AiUsageSplitBar } from "@/components/billing/AiUsageSplit";
+import { useAiActivity, useAiUsage } from "@/hooks/useAiUsage";
 import {
   aiUsagePercent,
   aiUsageState,
   formatAiReset,
   formatAiWindow,
   formatTokens,
+  papersLeft,
   type AiUsageState,
 } from "@/lib/aiUsage";
 import { tone, type Tone } from "@/lib/tones";
@@ -24,11 +26,13 @@ const BAR: Record<"under" | "near" | "over", Tone> = { under: "brand", near: "wa
 
 /**
  * The AI usage meter, under the plan in Settings › Billing: the tokens the AI
- * features (the Observer's writing, today) have used for this reader in their
+ * features (the Observer's writing, the chat, help with a post) have used for this reader in their
  * Policy's rolling window, against the Policy's limit.
  *
  * Everything shown is the server's (`GET /user/aiUsage`): used, limit, window
- * and, at the limit, when enough has aged out to allow more. The card is not
+ * and, at the limit, when enough has aged out to allow more. Where the server
+ * also says what they went on (brainstorm_server#228), the meter is split by it
+ * and recent activity is a press away; until then it is the total alone. The card is not
  * shown at all on a server without the AI gateway, nor without a Session (the
  * billing card above already offers to reconnect).
  */
@@ -93,6 +97,8 @@ function AiUsageBody({ usage }: { usage: NonNullable<ReturnType<typeof useAiUsag
   const windowLabel = formatAiWindow(usage.windowSeconds);
   const reset = formatAiReset(usage.resetsAt);
   const plan = usage.policy ?? "your plan";
+  const { split } = usage;
+  const activity = useAiActivity(!!split?.length);
 
   if (state === "none") {
     return (
@@ -102,35 +108,56 @@ function AiUsageBody({ usage }: { usage: NonNullable<ReturnType<typeof useAiUsag
     );
   }
 
+  const more = papersLeft(usage, activity.lines);
+  const room =
+    more === null
+      ? ""
+      : more === 0
+        ? "There may not be enough left for another paper. "
+        : `Enough left for about ${formatTokens(more)} more paper${more === 1 ? "" : "s"}. `;
+
   return (
-    <div className="space-y-3 px-5 py-5 text-sm sm:px-6">
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="tabular-nums text-slate-900 dark:text-slate-100" data-testid="ai-usage-used">
-          <span className="font-semibold">{formatTokens(usage.usedTokens)}</span>
-          {usage.limitTokens === null ? " tokens" : ` of ${formatTokens(usage.limitTokens)} tokens`}
-        </span>
-        <span className="text-slate-500 dark:text-slate-400" data-testid="ai-usage-window">
-          last {windowLabel}
-        </span>
+    <>
+      <div className="space-y-3 px-5 py-5 text-sm sm:px-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <span className="tabular-nums text-slate-900 dark:text-slate-100" data-testid="ai-usage-used">
+            <span className="font-semibold">{formatTokens(usage.usedTokens)}</span>
+            {usage.limitTokens === null ? " tokens" : ` of ${formatTokens(usage.limitTokens)} tokens`}
+          </span>
+          <span className="text-slate-500 dark:text-slate-400" data-testid="ai-usage-window">
+            last {windowLabel}
+          </span>
+        </div>
+        {split ? (
+          <>
+            <AiUsageSplitBar split={split} limit={usage.limitTokens} />
+            <AiUsageParts split={split} />
+          </>
+        ) : (
+          percent !== null &&
+          state !== "uncapped" && (
+            <Progress
+              value={percent}
+              className="h-2 bg-slate-100 dark:bg-slate-800"
+              indicatorClassName={tone(BAR[state]).dot}
+              aria-label="AI tokens used"
+              data-testid="ai-usage-meter"
+            />
+          )
+        )}
+        <p className="text-[13px] leading-relaxed text-slate-500 dark:text-slate-400" data-testid="ai-usage-note">
+          {state === "uncapped"
+            ? `No limit on ${plan}.`
+            : state === "over"
+              ? reset
+                ? `You've used ${plan}'s AI allowance. You'll get more from ${reset}.`
+                : `You've used ${plan}'s AI allowance.`
+              : split && !split.length
+                ? "Printing a paper or chatting with Brainstorm uses tokens. You'll see where they go here."
+                : `${room}Tokens you use count for ${windowLabel}, then you get them back.`}
+        </p>
       </div>
-      {percent !== null && state !== "uncapped" && (
-        <Progress
-          value={percent}
-          className="h-2 bg-slate-100 dark:bg-slate-800"
-          indicatorClassName={tone(BAR[state]).dot}
-          aria-label="AI tokens used"
-          data-testid="ai-usage-meter"
-        />
-      )}
-      <p className="text-[13px] leading-relaxed text-slate-500 dark:text-slate-400" data-testid="ai-usage-note">
-        {state === "uncapped"
-          ? `No limit on ${plan}.`
-          : state === "over"
-            ? reset
-              ? `You've used ${plan}'s AI allowance. You'll get more from ${reset}.`
-              : `You've used ${plan}'s AI allowance.`
-            : `Tokens you use count for ${windowLabel}, then you get them back.`}
-      </p>
-    </div>
+      {!!split?.length && <AiUsageActivity {...activity} />}
+    </>
   );
 }

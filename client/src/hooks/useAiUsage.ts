@@ -1,9 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useHasSession } from "@/hooks/useHasSession";
 // Imported directly, not through the `@/services/api` barrel: only lazy pages
 // (Settings, the front page) need it, and the barrel ships in the entry chunk (LAZY_ONLY).
 import { aiUsageApi } from "@/services/api/aiUsage";
-import { normalizeAiUsage, type AiUsage } from "@/lib/aiUsage";
+import { normalizeAiActivity, normalizeAiUsage, type AiActivity, type AiUsage } from "@/lib/aiUsage";
 
 /**
  * The signed-in reader's AI usage, for the meter in Settings › Billing and the front page's schedule.
@@ -45,5 +45,35 @@ export function useAiUsage(): {
     isError: signedIn && query.isError && query.data === undefined,
     isFetching: signedIn && query.isFetching,
     refetch: () => void query.refetch(),
+  };
+}
+
+/**
+ * What the reader's tokens were spent on lately, newest first. Asked for only where the server says
+ * what they were spent on at all (`on`: the usage has a split). `lines` is empty while nothing is
+ * known, on a server that keeps no such list, and when the read failed: the split stands without it.
+ */
+export function useAiActivity(on: boolean): {
+  lines: AiActivity[];
+  hasOlder: boolean;
+  isFetchingOlder: boolean;
+  fetchOlder: () => void;
+} {
+  const signedIn = useHasSession();
+  const query = useInfiniteQuery({
+    queryKey: ["/user/aiUsage/activity"],
+    queryFn: ({ pageParam }) => aiUsageApi.getAiActivity(pageParam),
+    initialPageParam: 1,
+    getNextPageParam: (last) => last?.older ?? undefined,
+    select: (data) => normalizeAiActivity(data.pages.flatMap((page) => page?.lines ?? [])),
+    enabled: signedIn && on,
+    staleTime: 60_000,
+    retry: 1,
+  });
+  return {
+    lines: query.data ?? [],
+    hasOlder: query.hasNextPage,
+    isFetchingOlder: query.isFetchingNextPage,
+    fetchOlder: () => void query.fetchNextPage(),
   };
 }
