@@ -10,6 +10,7 @@ import type { NostrEvent } from "nostr-tools";
 import { DESKS, DEFAULT_TRUST_FLOOR, belongs, filterFor, rankedProbe } from "./desks";
 import {
   DEFAULT_DIGEST_BUDGET,
+  NOTES_PER_AUTHOR,
   assemble,
   corpusEvents,
   digest,
@@ -18,6 +19,7 @@ import {
   fit,
   parseImeta,
   profilesFrom,
+  selectNotes,
   shortlist,
 } from "./corpus";
 import { EditionClock } from "./edition";
@@ -519,5 +521,67 @@ describe("the edition code and bylines", () => {
     ]);
     expect(profiles[SOMEBODY]).toEqual({ name: "New Name", nip05: "n@x.example" });
     expect(profiles[OBSERVER]).toEqual({ name: null, nip05: null });
+  });
+});
+
+describe("which notes the writer reads", () => {
+  const hex = (n: number) => n.toString(16).padStart(64, "0");
+  const LONG = "A post with something in it, said at enough length that it would stand up in a newspaper column.....";
+  const note = (n: number, content: string, tags: string[][] = [], pubkey = hex(1000 + n)) =>
+    ev({ id: hex(n), pubkey, content, tags });
+
+  it("drops short replies, and keeps short posts of their own", () => {
+    const { kept, picked } = selectNotes([
+      note(1, "GM"),
+      note(2, "Haha 💯", [["e", hex(90), "", "root"]]),
+      note(3, `nostr:nevent1${"q".repeat(120)} https://img.example/${"x".repeat(120)}.jpg`, [["e", hex(90)]]),
+      note(4, LONG, [["e", hex(90), "", "reply"]]),
+      note(5, "This one.", [
+        ["q", hex(91)],
+        ["e", hex(91)],
+      ]),
+      note(6, "See this", [["e", hex(92), "", "mention"]]),
+      note(7, "中継サーバーが止まった理由は電源ではなく設定の誤りだったと運営者が説明しています", [["e", hex(90)]]),
+    ]);
+    expect(kept.map((e) => e.id)).toEqual([1, 4, 5, 6, 7].map(hex));
+    expect(picked).toEqual({ read: [1, 2, 3, 4, 5, 6, 7].map(hex), shortReplies: 2, overLimit: 0 });
+  });
+
+  it("keeps one person's best-ranked five", () => {
+    const ranked = Array.from({ length: 8 }, (_, i) => note(i + 1, LONG, [], SOMEBODY));
+    const { kept, picked } = selectNotes(ranked);
+    expect(kept).toEqual(ranked.slice(0, NOTES_PER_AUTHOR));
+    expect(picked.overLimit).toBe(3);
+  });
+
+  it("prints a short note with what it answers, with no id to cite unless it is in the digest", async () => {
+    const parent = note(90, "nostr:npub1qqqq Is the relay down\nfor anyone else?");
+    const own = note(2, LONG);
+    const { kept, picked } = selectNotes([
+      note(1, LONG, [["e", parent.id, "", "reply"]]),
+      own,
+      note(3, LONG, [["e", own.id, "", "root"]]),
+      note(4, "GM", [["e", own.id]]),
+    ]);
+    const corpus = await assemble({
+      observer: OBSERVER,
+      relay: "r",
+      floor: 20,
+      since: SINCE,
+      until: UNTIL,
+      desks: { notes: kept },
+      control: [note(4, "GM")],
+      profiles: { [parent.pubkey]: { name: "Bea", nip05: null } },
+      context: { [parent.id]: parent },
+      picked,
+    });
+    // The lens is measured on every note read, not on what was picked.
+    expect(corpus.overlap).toBe(1);
+    expect(corpusEvents(corpus).map((e) => e.id)).not.toContain(parent.id);
+    const text = digest(corpus);
+    expect(text).toContain("  replying to Bea: Is the relay down for anyone else?");
+    expect(text).not.toContain(parent.id);
+    expect(text).toContain(`  replying to [${own.id}], in this digest`);
+    expect(text).toContain("Picked from the 4 best-ranked: 1 very short replies left out");
   });
 });

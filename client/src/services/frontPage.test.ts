@@ -78,6 +78,8 @@ function fakeRelay({
   anonymousNotes = [CONTROL],
   silentFor = [] as number[][],
   recipes = [] as NostrEvent[],
+  /** What a read by id returns. */
+  posts = [] as NostrEvent[],
   articles = [] as NostrEvent[],
   highlights = [] as NostrEvent[],
   profiles = [PROFILE],
@@ -93,11 +95,12 @@ function fakeRelay({
         const filter = filters[0];
         asked.push(filter);
         return new Observable<Msg>((sub) => {
-          const kinds = filter.kinds as number[];
+          const kinds = (filter.kinds ?? []) as number[];
           if (silentFor.some((k) => k.join() === kinds.join())) return; // never answers
           const search = String(filter.search ?? "");
           let events: NostrEvent[] = [];
-          if (kinds.includes(0)) events = search.includes("include:spam") ? profiles : [];
+          if (filter.ids) events = posts;
+          else if (kinds.includes(0)) events = search.includes("include:spam") ? profiles : [];
           else if (search.startsWith("observer:")) {
             const words = /filter:rank:gte:\d+ (.+)$/.exec(search)?.[1];
             if (kinds.includes(1)) events = observedNotes;
@@ -275,6 +278,21 @@ describe("pullCorpus", () => {
     expect(corpus.art.map((a) => a.id)).toEqual(["art-1"]);
     expect(corpus.profiles[AUTHOR].name).toBe("Alice");
     expect(corpus.until - corpus.since).toBe(24 * 60 * 60);
+  });
+});
+
+describe("pullCorpus and what a note answers", () => {
+  it("reads it by id through the reader's ranking, apart from the desks", async () => {
+    const parent = ev({ id: "6".repeat(64), pubkey: "cc".repeat(32), content: "Is it down?" });
+    const reply = ev({ id: "7".repeat(64), content: `${QUOTE}. `.repeat(3), tags: [["e", parent.id, "", "reply"]] });
+    const { relay, asked } = fakeRelay({ observedNotes: [NOTE, reply], posts: [parent] });
+    const corpus = await pullCorpus({ relay: relay as never, observer: OBSERVER, until: 1_786_900_000 });
+    const byId = asked.filter((f) => f.ids);
+    expect(byId).toEqual([{ ids: [parent.id], limit: 1, search: `observer:${OBSERVER} filter:rank:gte:20` }]);
+    expect(corpus.context).toEqual({ [parent.id]: parent });
+    expect(corpus.desks.notes).toEqual([NOTE, reply]);
+    // Its author's name is read with the rest.
+    expect(asked.find((f) => (f.kinds as number[])?.[0] === 0)?.authors).toContain(parent.pubkey);
   });
 });
 

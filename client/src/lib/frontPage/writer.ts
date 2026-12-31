@@ -236,10 +236,11 @@ export const DEEP_REASONING_TOKENS = 12_000;
 /**
  * The reading for losses (./losses), for the estimate: five or six calls over the day and a short one.
  * The average of 37 days of about 530 posts, read on 2026-12-22 by Qwen3.8-27B: 5.6 calls, 64,700 tokens
- * in and 4,900 out, and room for the short call. Scaled up (not measured) for the 200 more notes the
- * desk reads since 2026-12-30, at that average's 122 tokens in and 9 out a post.
+ * in and 4,900 out, and room for the short call. Scaled up (not measured in tokens) for a desk that reads
+ * 1,200 notes and keeps the longer ones: on 2026-12-31 that day's questions came to eight and 379,000
+ * characters, a third more than the 282,000 of the 600 notes read before.
  */
-export const LOSS_TOKENS = { prompt: 90_000, completion: 7_000, requests: 9 };
+export const LOSS_TOKENS = { prompt: 120_000, completion: 9_000, requests: 10 };
 
 /** A rough token count: about four characters a token, for English-heavy text. */
 export const approxTokens = (chars: number) => Math.ceil(chars / 4);

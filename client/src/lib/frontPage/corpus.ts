@@ -46,6 +46,10 @@ export interface Corpus {
   overlap: number;
   profiles: Record<string, Profile>;
   art: Art[];
+  /** The posts short notes answer or quote, by id: for understanding them only. Not in `desks`, so never quotable. */
+  context?: Record<string, NostrEvent>;
+  /** How the notes desk was picked from what was read (`selectNotes`). */
+  picked?: PickedNotes;
   /** Desks the relay didn't answer cleanly (timed out, closed): their sections may be thin. */
   unanswered?: string[];
   /** Where this app's citations and bylines point: what resolve writes and the boundary accepts. Brainstorm's when absent. */
@@ -80,6 +84,94 @@ export function interestsTitle(interests: readonly InterestPosts[]): string {
 /** Every desk event, never the control run: that measures the network, it is not the paper. */
 export function corpusEvents(corpus: Pick<Corpus, "desks">): NostrEvent[] {
   return Object.values(corpus.desks).flat();
+}
+
+// --- which notes -----------------------------------------------------------
+
+/** A reply with fewer bytes of its own words than this is left out: "GM", "Haha", "💯". */
+export const SHORT_REPLY_BYTES = 100;
+
+/** The most notes one person has in the paper's reading: their best-ranked. */
+export const NOTES_PER_AUTHOR = 5;
+
+/** A note with fewer characters of its own words than this is printed with the post it answers. */
+const NEEDS_CONTEXT_CHARS = 280;
+
+/** How much of that post is printed. */
+const CONTEXT_CHARS = 200;
+
+export interface PickedNotes {
+  /** The ids of every ranked note read: what the overlap with the control run is counted on. */
+  read: string[];
+  shortReplies: number;
+  overLimit: number;
+}
+
+/** A note's own words: no links, no nostr: references. */
+const ownWords = (event: NostrEvent) =>
+  (event.content || "")
+    .replace(/nostr:[0-9a-z]+|https?:\/\/\S+/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const idsQuoted = (event: NostrEvent) =>
+  tagsNamed(event, "q")
+    .map((t) => String(t[1] ?? "").toLowerCase())
+    .filter(isEventIdHex);
+
+/**
+ * The post `event` replies to, or null: NIP-10's `reply`, else its `root`, else the last
+ * unmarked `e`. An `e` that only mentions or quotes is not a reply.
+ */
+export function repliesTo(event: NostrEvent): string | null {
+  const quoted = idsQuoted(event);
+  const tags = tagsNamed(event, "e")
+    .map((t) => ({ id: String(t[1] ?? "").toLowerCase(), marker: t[3] }))
+    .filter((t) => isEventIdHex(t.id) && t.marker !== "mention" && !quoted.includes(t.id));
+  const parent = tags.find((t) => t.marker === "reply") ?? tags.find((t) => t.marker === "root") ?? tags.at(-1);
+  return parent?.id ?? null;
+}
+
+/**
+ * The notes worth the writer's reading, of `ranked` (best first): no short replies, and at
+ * most `NOTES_PER_AUTHOR` of anyone's. A short post of its own is kept. Bytes, not
+ * characters: 40 characters of Japanese is a sentence.
+ */
+export function selectNotes(ranked: readonly NostrEvent[]): { kept: NostrEvent[]; picked: PickedNotes } {
+  const bytes = new TextEncoder();
+  const perAuthor = new Map<string, number>();
+  const kept: NostrEvent[] = [];
+  let shortReplies = 0;
+  let overLimit = 0;
+  for (const event of ranked) {
+    if (repliesTo(event) && bytes.encode(ownWords(event)).length < SHORT_REPLY_BYTES) {
+      shortReplies++;
+      continue;
+    }
+    const count = perAuthor.get(event.pubkey) ?? 0;
+    if (count >= NOTES_PER_AUTHOR) {
+      overLimit++;
+      continue;
+    }
+    perAuthor.set(event.pubkey, count + 1);
+    kept.push(event);
+  }
+  return { kept, picked: { read: ranked.map((e) => e.id), shortReplies, overLimit } };
+}
+
+/** The post a short note answers or quotes, without which it may not make sense, or null. */
+export function contextOf(event: NostrEvent): { id: string; how: string } | null {
+  if (event.kind !== 1 || ownWords(event).length >= NEEDS_CONTEXT_CHARS) return null;
+  const reply = repliesTo(event);
+  if (reply) return { id: reply, how: "replying to" };
+  const [quote] = idsQuoted(event);
+  return quote ? { id: quote, how: "quoting" } : null;
+}
+
+/** The start of a post's own words; empty for one that is only a picture or a link. */
+function snippet(event: NostrEvent): string {
+  const text = ownWords(event);
+  return text.length <= CONTEXT_CHARS ? text : text.slice(0, CONTEXT_CHARS) + " […]";
 }
 
 // --- art -------------------------------------------------------------------
@@ -239,7 +331,7 @@ export async function editionCode(
 const KITCHEN_TEXT_CHARS = 20_000;
 
 const EXCERPT: Record<string, number> = {
-  notes: 700,
+  notes: 500,
   articles: 400,
   wiki: 300,
   classifieds: 300,
@@ -253,8 +345,8 @@ const excerptOf = (key: string) => EXCERPT[key] ?? DEFAULT_EXCERPT;
 
 /**
  * Characters of digest to aim for; roughly a quarter of this in tokens. The point of
- * the budget is to stop a runaway window, not to ration a normal one: an ordinary day with
- * 600 notes comes to about 253,000 (measured 2026-12-30). Much more and the brief, the digest
+ * the budget is to stop a runaway window, not to ration a normal one: an ordinary day
+ * reaches it, and gives up its lowest-ranked notes (450 of 619 kept, measured 2026-12-31). Much more and the brief, the digest
  * and the posts in full leave a 128k-context model no room for the page.
  */
 export const DEFAULT_DIGEST_BUDGET = 260_000;
@@ -278,17 +370,26 @@ function body(event: NostrEvent, cap: number): string {
  * NO SILENT CAPS. Whatever comes off is named in the digest, because a digest that
  * quietly drops half the long-form reads as a quiet day for long-form.
  */
-export function fit(desks: Record<string, NostrEvent[]>, budget = DEFAULT_DIGEST_BUDGET) {
+export function fit(
+  desks: Record<string, NostrEvent[]>,
+  budget = DEFAULT_DIGEST_BUDGET,
+  context: Record<string, NostrEvent> = {},
+) {
+  // A context line is its post's text and about 40 characters of "replying to …".
+  const around = (key: string, e: NostrEvent) => {
+    const post = key === "notes" ? context[contextOf(e)?.id ?? ""] : undefined;
+    return post ? Math.min((post.content || "").length, CONTEXT_CHARS) + 40 : 0;
+  };
   const cost = (key: string, events: NostrEvent[]) =>
-    events.reduce((n, e) => n + Math.min((e.content || "").length, excerptOf(key)) + 120, 0);
+    events.reduce((n, e) => n + Math.min((e.content || "").length, excerptOf(key)) + 120 + around(key, e), 0);
   const kept: Record<string, NostrEvent[]> = Object.fromEntries(Object.entries(desks).map(([k, v]) => [k, [...v]]));
   const trimmed: Record<string, number> = {};
   const total = () => Object.entries(kept).reduce((n, [k, v]) => n + cost(k, v), 0);
   let size = total();
 
   while (size > budget) {
-    // The desk costing the most gives up its tail first: the desks are delivered
-    // newest-first, so what goes is the oldest of the biggest.
+    // The desk costing the most gives up its tail first: the relay delivers best-ranked
+    // first, so what goes is the lowest-ranked of the biggest.
     // What the reader asked for by name is never what gives way.
     const trimmable = Object.entries(kept).filter(
       ([k, v]) => k !== INTERESTS_DESK && v.length > (FLOOR[k] ?? DEFAULT_FLOOR),
@@ -316,8 +417,8 @@ function recipeLines(content: string): string[] {
 }
 
 /** How many events the digest keeps within `budget`: the `N` of the dateline's `N of M events`. */
-export function keptInDigest(corpus: Pick<Corpus, "desks">, budget = DEFAULT_DIGEST_BUDGET): number {
-  return Object.values(fit(corpus.desks, budget).kept).reduce((n, list) => n + list.length, 0);
+export function keptInDigest(corpus: Pick<Corpus, "desks" | "context">, budget = DEFAULT_DIGEST_BUDGET): number {
+  return Object.values(fit(corpus.desks, budget, corpus.context).kept).reduce((n, list) => n + list.length, 0);
 }
 
 /**
@@ -325,7 +426,8 @@ export function keptInDigest(corpus: Pick<Corpus, "desks">, budget = DEFAULT_DIG
  * default, UTC, is labelled so.
  */
 export function digest(corpus: Corpus, budget = DEFAULT_DIGEST_BUDGET, clock: EditionClock = EditionClock.UTC): string {
-  const { kept, trimmed } = fit(corpus.desks, budget);
+  const context = corpus.context ?? {};
+  const { kept, trimmed } = fit(corpus.desks, budget, context);
   const lines: string[] = [];
   const p = (s = "") => lines.push(s);
 
@@ -345,7 +447,9 @@ export function digest(corpus: Corpus, budget = DEFAULT_DIGEST_BUDGET, clock: Ed
   p("## Instrument");
   p("");
   p(`The same window read WITHOUT the lens returned ${corpus.control.length} notes.`);
-  p(`Of those, ${corpus.overlap} also appear in the ${corpus.desks.notes?.length ?? 0} ranked notes.`);
+  p(
+    `Of those, ${corpus.overlap} also appear in the ${corpus.picked?.read.length ?? corpus.desks.notes?.length ?? 0} ranked notes.`,
+  );
   p("If you print these figures, print the two counts alone, in The Instrument.");
   p("");
 
@@ -357,7 +461,9 @@ export function digest(corpus: Corpus, budget = DEFAULT_DIGEST_BUDGET, clock: Ed
     p("against, so nothing here limits what you may quote.");
     p("");
     for (const [key, n] of dropped) {
-      p(`- ${key}: showing ${kept[key]?.length ?? 0} of ${corpus.desks[key]?.length ?? 0} (${n} older ones held back)`);
+      p(
+        `- ${key}: showing ${kept[key]?.length ?? 0} of ${corpus.desks[key]?.length ?? 0} (the ${n} lowest-ranked held back)`,
+      );
     }
     p("");
   }
@@ -390,11 +496,28 @@ export function digest(corpus: Corpus, budget = DEFAULT_DIGEST_BUDGET, clock: Ed
     }
   }
 
+  // What a short note answers, from the corpus itself or read for it alone.
+  const inCorpus = new Map(corpusEvents(corpus).map((e) => [e.id, e]));
+  const printed = new Set(
+    Object.values(kept)
+      .flat()
+      .map((e) => e.id),
+  );
+
   for (const desk of DESKS) {
     const events = kept[desk.key] || [];
     if (events.length === 0) continue;
     p(`## ${desk.label} (${events.length})`);
     p("");
+    if (desk.key === "notes" && corpus.picked) {
+      const { read, shortReplies, overLimit } = corpus.picked;
+      p(
+        `Picked from the ${read.length} best-ranked: ${shortReplies} very short replies left out, and ${overLimit} beyond any one person's best ${NOTES_PER_AUTHOR}.`,
+      );
+      p('"replying to" and "quoting" lines are there only so a short note makes sense. Never');
+      p("quote or cite the post on such a line, or build a story on it: the note under it is the source.");
+      p("");
+    }
     // The one desk that bends the 24-hour window (KITCHEN_LOOKBACK_SECONDS).
     if (lookbackOf(desk) !== WINDOW_SECONDS) {
       p(
@@ -407,6 +530,11 @@ export function digest(corpus: Corpus, budget = DEFAULT_DIGEST_BUDGET, clock: Ed
       const author = corpus.profiles[event.pubkey]?.name || shortNpub(event.pubkey);
       p(`- [${event.id}] kind ${event.kind} · ${author} · ${madeAt(event, clock)}`);
       if (title) p(`  title: ${title}`);
+      const about = desk.key === "notes" ? contextOf(event) : null;
+      const post = about ? (context[about.id] ?? inCorpus.get(about.id)) : undefined;
+      if (about && printed.has(about.id)) p(`  ${about.how} [${about.id}], in this digest`);
+      else if (about && post && snippet(post))
+        p(`  ${about.how} ${corpus.profiles[post.pubkey]?.name || shortNpub(post.pubkey)}: ${snippet(post)}`);
       for (const fact of tagFacts(desk.key, event, corpus.profiles, excerptOf(desk.key), clock)) p(`  ${fact}`);
       if (desk.key === "kitchen") {
         const picture = corpus.art.find((a) => a.eventId === event.id);
@@ -454,6 +582,8 @@ export async function assemble(input: {
   control: NostrEvent[];
   profiles: Record<string, Profile>;
   links?: PaperLinkSet;
+  context?: Record<string, NostrEvent>;
+  picked?: PickedNotes;
   /** The reader's topics and teams with the posts found about each; none of either leaves the corpus as it was. */
   interests?: InterestPosts[];
 }): Promise<Corpus> {
@@ -472,7 +602,8 @@ export async function assemble(input: {
   const found = (interests ?? []).flatMap((i) => i.events).filter((e) => !held.has(e.id) && held.add(e.id));
   const desks = found.length > 0 ? { ...read, [INTERESTS_DESK]: found } : read;
   const all = Object.values(desks).flat();
-  const rankedNoteIds = new Set((read.notes || []).map((e) => e.id));
+  // Against every ranked note read, not only the ones picked: it measures the lens.
+  const rankedNoteIds = new Set(input.picked?.read ?? (read.notes || []).map((e) => e.id));
   const overlap = input.control.filter((e) => rankedNoteIds.has(e.id)).length;
   const code = await editionCode(
     input.observer,

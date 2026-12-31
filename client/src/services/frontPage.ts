@@ -50,12 +50,14 @@ import {
 } from "@/lib/frontPage/desks";
 import {
   assemble,
+  contextOf,
   corpusEvents,
   digest,
   highlightAuthorKeys,
   streamHost,
   keptInDigest,
   profilesFrom,
+  selectNotes,
   type Corpus,
 } from "@/lib/frontPage/corpus";
 import { EditionClock, emptyContext, setNumber, type EditionContext } from "@/lib/frontPage/edition";
@@ -410,6 +412,8 @@ export async function pullCorpus({
     if (result.key === "__control__") control = result.events;
     else desks[result.key] = result.events;
   }
+  const { kept: pickedNotes, picked } = selectNotes(desks.notes ?? []);
+  desks.notes = pickedNotes;
 
   // The reader's topics and teams: the same lens over the same window, the words added, so
   // the relay keeps only posts that match and ranks them. Its match is loose, so what is
@@ -425,13 +429,39 @@ export async function pullCorpus({
   const silent = searched.filter((r) => r.note !== null).map((r) => `${r.interest.kind}: ${r.interest.name}`);
   const answered = searched.filter((r) => r.note === null).map(({ interest, events }) => ({ interest, events }));
 
+  // The posts short notes answer. Through the lens and its floor like all else, so nobody
+  // outside the reader's web of trust gets words in by being replied to, but from any day.
+  // A paper without them is a poorer one, never no paper.
+  const held = new Set(
+    Object.values(desks)
+      .flat()
+      .map((e) => e.id),
+  );
+  const wanted = new Set(
+    pickedNotes.flatMap((e) => {
+      const id = contextOf(e)?.id;
+      return id && !held.has(id) ? [id] : [];
+    }),
+  );
+  const answeredPosts =
+    wanted.size === 0
+      ? []
+      : (
+          await askRelay(
+            relay,
+            { ids: [...wanted], limit: wanted.size, search: `observer:${observer} filter:rank:gte:${floor}` },
+            { signal },
+          )
+        ).events.filter((e) => wanted.has(e.id));
+  signal?.throwIfAborted();
+
   // Bylines. Chunked: one REQ carrying every author of a busy day is the largest frame
   // this builds, and going over the cap would drop it in silence. `include:spam`
   // because a profile read names no observer and the relay closes it without one.
   // A highlight's names include who wrote what it marked, and a stream's its host.
   const authors = [
     ...new Set(
-      [...Object.values(desks).flat(), ...answered.flatMap((i) => i.events)].flatMap((e) => [
+      [...Object.values(desks).flat(), ...answered.flatMap((i) => i.events), ...answeredPosts].flatMap((e) => [
         e.pubkey,
         ...highlightAuthorKeys(e),
         streamHost(e) ?? e.pubkey,
@@ -461,6 +491,8 @@ export async function pullCorpus({
     profiles: profilesFrom(found),
     links,
     interests: answered,
+    context: Object.fromEntries(answeredPosts.map((e) => [e.id, e])),
+    picked,
   });
   const missing = [...unanswered, ...silent];
   return missing.length ? { ...corpus, unanswered: missing } : corpus;
@@ -928,7 +960,9 @@ async function findLosses({
     const [first, ...rest] = lossBatches(corpus);
     const found = first ? [await read(first), ...(await pool(rest, isHouse(key.url) ? 1 : 3, read))] : [];
     const { losses, harm } = mergeReads(found);
-    const some = losses.slice(0, LOSS_ASKED_MAX);
+    // A post that is only what a note answers can be harm to take out, never a story to run.
+    const posts = new Set(corpusEvents(corpus).map((e) => e.id));
+    const some = losses.filter((id) => posts.has(id)).slice(0, LOSS_ASKED_MAX);
     // Whose loss each is, before any is left out for number.
     const own = some.length > 0 ? ownIn(await ask(ownQuestion(corpus, some)), some) : [];
     onEvent?.({ type: "screened", read: answered, of: asked });
