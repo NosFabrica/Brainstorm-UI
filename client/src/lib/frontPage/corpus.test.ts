@@ -19,6 +19,9 @@ import {
   fit,
   parseImeta,
   profilesFrom,
+  ANSWERS_DESK,
+  countResponses,
+  pickAnswers,
   selectNotes,
   shortlist,
 } from "./corpus";
@@ -179,7 +182,7 @@ describe("the digest", () => {
     const desks = { notes: mk(600, 1, 400), articles: mk(100, 30023, 5000), calendar: mk(100, 31923, 300) };
     const { kept, trimmed } = fit(desks);
     expect(Object.keys(trimmed).length).toBeGreaterThan(0);
-    expect(kept.notes.length).toBeGreaterThanOrEqual(400);
+    expect(kept.notes.length).toBeGreaterThanOrEqual(300);
     expect(kept.articles.length).toBeLessThan(100);
 
     const text = digest({
@@ -544,7 +547,87 @@ describe("which notes the writer reads", () => {
       note(7, "中継サーバーが止まった理由は電源ではなく設定の誤りだったと運営者が説明しています", [["e", hex(90)]]),
     ]);
     expect(kept.map((e) => e.id)).toEqual([1, 4, 5, 6, 7].map(hex));
-    expect(picked).toEqual({ read: [1, 2, 3, 4, 5, 6, 7].map(hex), shortReplies: 2, overLimit: 0 });
+    expect(picked).toEqual({ read: [1, 2, 3, 4, 5, 6, 7].map(hex), shortReplies: 2, noResponse: 0, overLimit: 0 });
+  });
+
+  it("counts who a response is from, once each, and never the author", () => {
+    const post = note(1, LONG);
+    const article = ev({ id: hex(2), kind: 30023, content: LONG, tags: [["d", "a"]] });
+    const quiet = note(3, LONG);
+    const said = (n: number, kind: number, who: string, tags: string[][]) =>
+      ev({ id: hex(100 + n), pubkey: who, kind, tags });
+    const zap = JSON.stringify({ pubkey: hex(15) });
+    const counts = countResponses(
+      [post, article, quiet],
+      [
+        said(1, 7, hex(11), [["e", post.id]]),
+        said(2, 1, hex(11), [["e", post.id, "", "root"]]),
+        said(3, 6, hex(12), [["e", post.id]]),
+        said(4, 1, hex(13), [["q", post.id]]),
+        said(5, 9735, hex(99), [
+          ["e", post.id],
+          ["P", hex(14)],
+        ]),
+        said(6, 9735, hex(99), [
+          ["e", post.id],
+          ["description", zap],
+        ]),
+        said(7, 7, post.pubkey, [["e", post.id]]),
+        said(8, 7, quiet.pubkey, [["e", quiet.id]]),
+        said(9, 1111, hex(11), [["a", `30023:${article.pubkey}:a`]]),
+      ],
+    );
+    expect(counts).toEqual({
+      [post.id]: { people: 5, replied: 1, shared: 2, reacted: 1, zapped: 2 },
+      [article.id]: { people: 1, replied: 1, shared: 0, reacted: 0, zapped: 0 },
+    });
+  });
+
+  it("drops a note nobody responded to, and puts the most discussed first", () => {
+    const reacted = (people: number) => ({ people, replied: 0, shared: 0, reacted: people, zapped: 0 });
+    const ranked = [1, 2, 3, 4].map((n) => note(n, LONG, [], hex(50 + n)));
+    const { kept, picked } = selectNotes(ranked, { [hex(2)]: reacted(1), [hex(3)]: reacted(9), [hex(4)]: reacted(1) });
+    expect(kept.map((e) => e.id)).toEqual([3, 2, 4].map(hex));
+    expect(picked.noResponse).toBe(1);
+  });
+
+  it("prints the best straight answers under their post, with ids to cite", async () => {
+    const post = note(1, LONG);
+    const to = ["e", post.id, "", "root"];
+    const answers = pickAnswers(
+      [post],
+      [
+        note(9, "GM", [to], hex(60)),
+        note(10, LONG, [to], hex(61)),
+        note(11, LONG, [to, ["e", hex(10), "", "reply"]], hex(62)),
+        note(12, LONG, [to], post.pubkey),
+        note(13, LONG, [to], OBSERVER),
+        note(14, LONG, [to], hex(63)),
+        note(15, LONG, [to], hex(64)),
+        note(16, LONG, [to], hex(65)),
+      ],
+      OBSERVER,
+      new Set([hex(14)]),
+    );
+    expect(answers.map((e) => e.id)).toEqual([10, 15, 16].map(hex));
+    const printed = async (notes: NostrEvent[]) =>
+      digest(
+        await assemble({
+          observer: OBSERVER,
+          relay: "r",
+          floor: 20,
+          since: SINCE,
+          until: UNTIL,
+          desks: { notes, [ANSWERS_DESK]: answers },
+          control: [],
+          profiles: {},
+          responses: { [post.id]: { people: 2, replied: 2, shared: 0, reacted: 1, zapped: 0 } },
+        }),
+      );
+    expect(await printed([post])).toContain("  response: 2 people (2 replied, 1 reacted)");
+    expect(await printed([post])).toContain(`  answer [${hex(10)}] `);
+    // An answer goes with its post.
+    expect(await printed([])).not.toContain("  answer [");
   });
 
   it("keeps one person's best-ranked five", () => {
@@ -582,6 +665,8 @@ describe("which notes the writer reads", () => {
     expect(text).toContain("  replying to Bea: Is the relay down for anyone else?");
     expect(text).not.toContain(parent.id);
     expect(text).toContain(`  replying to [${own.id}], in this digest`);
-    expect(text).toContain("Picked from the 4 best-ranked: 1 very short replies left out");
+    expect(text).toContain(
+      "Picked from the 4 best-ranked: left out are 1 very short replies, 0 posts nobody responded to",
+    );
   });
 });

@@ -49,9 +49,16 @@ import {
   recipeAddress,
 } from "@/lib/frontPage/desks";
 import {
+  ANSWERS_DESK,
+  NEEDS_RESPONSE,
   assemble,
   contextOf,
   corpusEvents,
+  countResponses,
+  isShortReply,
+  pickAnswers,
+  responseFilters,
+  showsResponse,
   digest,
   highlightAuthorKeys,
   streamHost,
@@ -412,8 +419,35 @@ export async function pullCorpus({
     if (result.key === "__control__") control = result.events;
     else desks[result.key] = result.events;
   }
-  const { kept: pickedNotes, picked } = selectNotes(desks.notes ?? []);
+
+  // Who responded to what. Through the lens like all else, over any time since. A read that
+  // fails or finds nobody says nothing about the posts, so then none is dropped for having no
+  // response.
+  const asked = [
+    ...(desks.notes ?? []).filter((e) => !isShortReply(e)),
+    ...Object.entries(desks).flatMap(([key, posts]) => (key !== "notes" && showsResponse(key) ? posts : [])),
+  ];
+  const reads = await pool(responseFilters(asked, observer, floor), 3, (filter) => askRelay(relay, filter, { signal }));
+  signal?.throwIfAborted();
+  const said = reads.flatMap((r) => r.events);
+  const counts = countResponses(asked, said);
+  const responses = Object.keys(counts).length > 0 && reads.every((r) => r.note === null) ? counts : null;
+
+  const { kept: pickedNotes, picked } = selectNotes(desks.notes ?? [], responses);
   desks.notes = pickedNotes;
+  if (responses) {
+    for (const key of NEEDS_RESPONSE) {
+      if (key !== "notes" && desks[key]) desks[key] = desks[key].filter((e) => responses[e.id]);
+    }
+    const shown = Object.entries(desks).flatMap(([key, posts]) => (showsResponse(key) ? posts : []));
+    const all = new Set(
+      Object.values(desks)
+        .flat()
+        .map((e) => e.id),
+    );
+    const answers = pickAnswers(shown, said, observer, all);
+    if (answers.length > 0) desks[ANSWERS_DESK] = answers;
+  }
 
   // The reader's topics and teams: the same lens over the same window, the words added, so
   // the relay keeps only posts that match and ranks them. Its match is loose, so what is
@@ -493,6 +527,7 @@ export async function pullCorpus({
     interests: answered,
     context: Object.fromEntries(answeredPosts.map((e) => [e.id, e])),
     picked,
+    ...(responses ? { responses } : {}),
   });
   const missing = [...unanswered, ...silent];
   return missing.length ? { ...corpus, unanswered: missing } : corpus;

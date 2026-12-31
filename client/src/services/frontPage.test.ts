@@ -85,6 +85,9 @@ function fakeRelay({
   profiles = [PROFILE],
   /** What a ranked search with words added returns, by those words. */
   searches = {} as Record<string, NostrEvent[]>,
+  /** What was said about the posts, and whether that read is refused. */
+  responses = [] as NostrEvent[],
+  refuseResponses = false,
 } = {}) {
   const asked: Record<string, unknown>[] = [];
   return {
@@ -99,7 +102,13 @@ function fakeRelay({
           if (silentFor.some((k) => k.join() === kinds.join())) return; // never answers
           const search = String(filter.search ?? "");
           let events: NostrEvent[] = [];
-          if (filter.ids) events = posts;
+          if (filter["#e"] || filter["#q"] || filter["#a"]) {
+            if (refuseResponses) {
+              sub.next({ type: "CLOSED", reason: "error: busy" });
+              return;
+            }
+            events = filter["#e"] ? responses : [];
+          } else if (filter.ids) events = posts;
           else if (kinds.includes(0)) events = search.includes("include:spam") ? profiles : [];
           else if (search.startsWith("observer:")) {
             const words = /filter:rank:gte:\d+ (.+)$/.exec(search)?.[1];
@@ -123,6 +132,9 @@ function fakeRelay({
     },
   };
 }
+
+/** Whether a read asks who responded to posts, which every pull does once the desks are in. */
+const aboutPosts = (f: Record<string, unknown>) => !!(f["#e"] || f["#q"] || f["#a"]);
 
 const sse = (chunks: string[], usage = { prompt_tokens: 1200, completion_tokens: 800 }) => {
   const lines = [
@@ -259,7 +271,7 @@ describe("pullCorpus", () => {
       onProgress: (p) => progress.push(p.desksDone),
     });
 
-    const desks = asked.filter((f) => String(f.search).startsWith("observer:"));
+    const desks = asked.filter((f) => !aboutPosts(f) && String(f.search).startsWith("observer:"));
     expect(desks).toHaveLength(15);
     for (const f of desks) expect(f.search).toBe(`observer:${OBSERVER} sort:rank filter:rank:gte:20`);
     expect(asked.filter((f) => f.search === "include:spam sort:rank")).toHaveLength(1);
@@ -296,6 +308,36 @@ describe("pullCorpus and what a note answers", () => {
   });
 });
 
+describe("pullCorpus and who responded", () => {
+  const long = `${QUOTE}. `.repeat(3);
+  const quiet = ev({ id: "6".repeat(64), pubkey: "c1".repeat(32), content: long });
+  const liked = ev({ id: "7".repeat(64), pubkey: "c2".repeat(32), content: long });
+  const argued = ev({ id: "8".repeat(64), pubkey: "c3".repeat(32), content: long });
+  const said = (n: string, kind: number, about: NostrEvent) =>
+    ev({ id: n.repeat(64), pubkey: `d${n}`.repeat(32), kind, content: long, tags: [["e", about.id, "", "root"]] });
+  const answer = said("9", 1, argued);
+  const read = (over: Parameters<typeof fakeRelay>[0]) => {
+    const { relay } = fakeRelay({ observedNotes: [quiet, liked, argued], ...over });
+    return pullCorpus({ relay: relay as never, observer: OBSERVER, until: 1_786_900_000 });
+  };
+
+  it("drops what nobody responded to, and keeps the answers", async () => {
+    const corpus = await read({ responses: [answer, said("a", 7, argued), said("b", 7, liked)] });
+    expect(corpus.desks.notes).toEqual([argued, liked]);
+    expect(corpus.desks.pictures).toEqual([]);
+    expect(corpus.desks.answers).toEqual([answer]);
+    expect(corpus.responses?.[argued.id].people).toBe(2);
+  });
+
+  it("drops nothing when the read fails or finds nobody at all", async () => {
+    for (const over of [{ responses: [answer], refuseResponses: true }, {}]) {
+      const corpus = await read(over);
+      expect(corpus.desks.notes).toEqual([quiet, liked, argued]);
+      expect(corpus.responses).toBeUndefined();
+    }
+  });
+});
+
 describe("pullCorpus for a reader with topics and teams", () => {
   const SONG = ev({ id: "6".repeat(64), pubkey: "cc".repeat(32), content: "Music is back on the radio" });
   const CHAIRS = ev({ id: "7".repeat(64), content: "Musical chairs at the office" });
@@ -323,7 +365,7 @@ describe("pullCorpus for a reader with topics and teams", () => {
       expect((f.until as number) - (f.since as number)).toBe(86_400);
     }
     // The fifteen desks are asked exactly as before.
-    expect(asked.filter((f) => f.search === lens)).toHaveLength(15);
+    expect(asked.filter((f) => f.search === lens && !aboutPosts(f))).toHaveLength(15);
     expect(progress.at(-1)).toBe(18);
 
     expect(corpus.interests?.map((i) => [i.interest.name, i.events.map((e) => e.id)])).toEqual([
@@ -355,7 +397,7 @@ describe("pullCorpus for a reader with topics and teams", () => {
   it("a reader with neither is asked nothing more", async () => {
     const { relay, asked } = fakeRelay();
     const corpus = await pullCorpus({ relay: relay as never, observer: OBSERVER, until: 1_786_900_000, interests: [] });
-    expect(asked).toHaveLength(17);
+    expect(asked.filter((f) => !aboutPosts(f))).toHaveLength(17);
     expect(corpus.interests).toBeUndefined();
   });
 });
