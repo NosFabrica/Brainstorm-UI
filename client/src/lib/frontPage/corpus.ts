@@ -392,10 +392,17 @@ export function parseImeta(tag: string[]): Record<string, string> {
 
 /** The desks whose posts have a cover, and how many of each the shortlist takes. */
 const COVERS: [desk: string, most: number][] = [
-  ["kitchen", 40],
-  ["articles", 12],
-  ["classifieds", 6],
+  ["kitchen", 3],
+  ["articles", 6],
+  ["classifieds", 3],
 ];
+
+/** The desk of posts made to share a picture, and how many of its pictures the shortlist takes. */
+const PHOTO_DESK = "pictures";
+const PHOTO_POSTS = 20;
+
+/** How many pictures one post may put on the shortlist. */
+const ART_PER_POST = 2;
 
 /**
  * The shortlist, from `imeta` tags alone. NOTHING IS FETCHED.
@@ -410,14 +417,22 @@ const COVERS: [desk: string, most: number][] = [
  * rots, and alt text is the difference between a missing image degrading to a caption
  * and degrading to a gap.
  */
-export function shortlist(byDesk: Record<string, NostrEvent[]>, profiles: Record<string, Profile>, max = 40): Art[] {
+export function shortlist(
+  byDesk: Record<string, NostrEvent[]>,
+  profiles: Record<string, Profile>,
+  max = 60,
+  responses?: Record<string, Responses>,
+): Art[] {
   const art: Art[] = [];
   const seen = new Set<string>();
-  // The covers first, so a busy day of notes can't fill the list before them. A recipe, an
+  type Posted = { deskKey: string; event: NostrEvent };
+  const people = ({ event }: Posted) => responses?.[event.id]?.people ?? 0;
+  const byAnswers = (a: Posted, b: Posted) => people(b) - people(a);
+  // The covers first, the most answered of each desk, so a busy day of notes can't fill the list before them. A recipe, an
   // article and a listing have theirs in the NIP-23 `image`, or as the first picture in the text.
   for (const [deskKey, most] of COVERS) {
     let left = most;
-    for (const event of byDesk[deskKey] ?? []) {
+    for (const { event } of (byDesk[deskKey] ?? []).map((event) => ({ deskKey, event })).sort(byAnswers)) {
       if (left === 0) break;
       if (tagValue(event, "status")?.toLowerCase() === "sold") continue;
       const url = (tagValue(event, "image") ?? firstImageIn(event.content || ""))?.trim();
@@ -443,9 +458,21 @@ export function shortlist(byDesk: Record<string, NostrEvent[]>, profiles: Record
       left -= 1;
     }
   }
-  for (const [deskKey, events] of Object.entries(byDesk)) {
-    for (const event of events) {
+  // Then the posts made to share a picture, then every other post, the most answered first.
+  const photos = (byDesk[PHOTO_DESK] ?? []).map((event) => ({ deskKey: PHOTO_DESK, event })).sort(byAnswers);
+  const others = Object.entries(byDesk)
+    .filter(([key]) => key !== PHOTO_DESK)
+    .flatMap(([deskKey, events]) => events.map((event) => ({ deskKey, event })))
+    .sort(byAnswers);
+  for (const { from, most } of [
+    { from: photos, most: PHOTO_POSTS },
+    { from: others, most: max },
+  ]) {
+    const before = art.length;
+    for (const { deskKey, event } of from) {
+      let ofPost = 0;
       for (const tag of tagsNamed(event, "imeta")) {
+        if (ofPost === ART_PER_POST || art.length - before === most) break;
         const meta = parseImeta(tag);
         const url = meta.url;
         if (!url || seen.has(url) || !url.toLowerCase().startsWith("https://")) continue;
@@ -473,6 +500,7 @@ export function shortlist(byDesk: Record<string, NostrEvent[]>, profiles: Record
             .trim()
             .slice(0, 160),
         });
+        ofPost += 1;
         if (art.length >= max) return art;
       }
     }
@@ -807,7 +835,9 @@ export function digest(corpus: Corpus, budget = DEFAULT_DIGEST_BUDGET, clock: Ed
     p("");
     for (const item of corpus.art) {
       p(
-        `- ${item.id} · ${item.byline} · ${item.width || "?"}x${item.height || "?"} · ${item.mime || "no declared type"}`,
+        `- ${item.id} · ${item.byline} · ${item.width || "?"}x${item.height || "?"} · ${item.mime || "no declared type"}` +
+          (item.desk === PHOTO_DESK ? " · photo post" : "") +
+          (corpus.responses?.[item.eventId] ? ` · ${corpus.responses[item.eventId].people} responded` : ""),
       );
       if (item.alt) p(`  alt: ${item.alt}`);
       if (item.caption) p(`  from: ${item.caption}`);
@@ -869,7 +899,7 @@ export async function assemble(input: {
     links: input.links ?? BRAINSTORM_LINKS,
     code,
     overlap,
-    art: shortlist(desks, input.profiles),
+    art: shortlist(desks, input.profiles, undefined, input.responses),
   };
 }
 

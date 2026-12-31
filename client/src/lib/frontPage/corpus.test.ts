@@ -168,8 +168,28 @@ describe("the art shortlist", () => {
       },
       {},
     );
-    expect(art.map((a) => a.eventId)).toEqual([...Array.from({ length: 12 }, (_, i) => `a${i}`), "c2", "n1"]);
+    expect(art.map((a) => a.eventId)).toEqual([...Array.from({ length: 6 }, (_, i) => `a${i}`), "c2", "n1"]);
     expect(art[0].alt).toBe("a0");
+  });
+
+  it("takes photo posts before notes, the most answered first, two pictures at most from one post", () => {
+    const pics = (id: string, count: number) =>
+      ev({
+        id,
+        tags: Array.from({ length: count }, (_, i) => [
+          "imeta",
+          `url https://ex.example/${id}-${i}.jpg`,
+          "m image/jpeg",
+        ]),
+      });
+    const said = (people: number) => ({ people, replied: people, shared: 0, reacted: 0, zapped: 0 });
+    const art = shortlist({ notes: [pics("n1", 1), pics("n2", 4)], pictures: [pics("p1", 1), pics("p2", 1)] }, {}, 60, {
+      n1: said(3),
+      n2: said(9),
+      p1: said(1),
+      p2: said(2),
+    });
+    expect(art.map((a) => a.eventId)).toEqual(["p2", "p1", "n2", "n2", "n1"]);
   });
 
   it("the same URL is shortlisted once", () => {
