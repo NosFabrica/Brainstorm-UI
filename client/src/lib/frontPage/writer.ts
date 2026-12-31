@@ -225,7 +225,7 @@ export function repairMessage(violations: Violation[]): string {
 // --- what a print costs -------------------------------------------------------
 
 /** What a page usually takes to write: a full HTML document. A repair round is not counted. */
-export const EXPECTED_OUTPUT_TOKENS = 16_000;
+export const EXPECTED_OUTPUT_TOKENS = 17_000;
 
 /** What the posts in full usually come to, for the estimate: half the block's cap. */
 export const EXPECTED_FULL_CHARS = FULL_BLOCK_CHARS / 2;
