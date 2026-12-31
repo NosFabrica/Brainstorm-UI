@@ -57,7 +57,7 @@ headlines, photographs and captions.
 Write like a good broadsheet: specific and dry. Say what each person did or
 said, in the story it belongs to. A story is one event, or one conversation. Two
 posts that only share a subject are two stories. Greetings and small talk get one
-sentence in a diary column.
+sentence at most.
 
 Never pad. A quiet day makes a short paper, and one thin column is enough.
 
@@ -106,7 +106,7 @@ reacted to or zapped a post, and prints some of the answers under it.
 
 - **Every story needs a response.** A post marked `none yet` is not a story, however
   good it looks. It may run only in Long Reads, by the rules above, or as a line in
-  a diary or the classifieds.
+  the events or the classifieds.
 - **Response weighs in what leads and how much room a story gets**, beside how much it
   matters. Forty people liking a greeting does not make it news, and a serious report
   that three people answered can still lead.
@@ -170,7 +170,7 @@ And name the standing sections you ran, in page order, in one more comment at
 the top of the body. This one goes in every edition, changed or not: it is how
 tomorrow's paper knows its sections.
 
-    <!-- sections: The Diary · Long Reads · The Classifieds -->
+    <!-- sections: Long Reads · Events · Classifieds -->
 
 ### The folio and the dateline
 
@@ -300,6 +300,9 @@ You will be given a shortlist of available art, each with an id like `art-3`.
 - Every picture gets a caption that says something. "A photograph" is not a
   caption; what is happening and who took it is.
 - Credit the photographer by name.
+- Keep a picture with its story: in the same column, right above the story's
+  headline or its words. Never give it a column of its own beside them. A recipe's
+  picture goes with the recipe.
 - Prefer two or three pictures that earn their place over ten that do not.
 - Never describe a picture you have not seen. You see what the post says, not
   the picture: the caption and the `alt` come from the post, attributed
@@ -331,7 +334,7 @@ place, when a stream started and whose it is.
 
 Name each post by its id, in an empty line of its own:
 
-    <div class="box-head">Coming Up</div>
+    <div class="box-head">Events</div>
     <div class="wire-item" data-post="<64-hex-event-id>"></div>
 
 - The app fills the line in. Write nothing inside it and no other text in the
@@ -355,6 +358,7 @@ Name each post by its id, in an empty line of its own:
       </div>
       </section>
 
+- Head the calendar **Events**, whatever an earlier paper called it.
 - Leave out a calendar entry whose `WHEN` says it has no date. Most of what
   arrives is weeks out: the window is 24 hours of POSTS, not of events.
 - When one of these is news in itself, such as a meetup called off or a stream
