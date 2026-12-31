@@ -302,7 +302,7 @@ export function lossesForPage(
 ${named(corpus, ids)}${own.length > 0 ? `\nEach of these runs as a story: ${own.map((id) => `[${id}]`).join(", ")}` : ""}
 For a story built from one of them, these rules stand over the style and any voice above:
 - The headline names the person who told of it and says who died, fell ill or was hurt, in ordinary words, such as "died" and "her mother".
-- Under the headline comes the story at once, with no line between them: what the post says, in one or two sentences, and then one quote from it.
+- Under the headline comes the story at once, with no line between them: what the post says, in two or three sentences of your own. Quote it only when a sentence in it is perfect and has impact.
 - Every sentence is a fact from the post. None says what the loss means, does or feels like, and none repeats a play on words the post makes.
 - Another post's joke about the death stays out.
 - It is a story of its own, with nothing else in it, and it does not stand in a column of greetings, jokes, recipes or small items.${opens ? "\n- The page opens with the plan's lead. A story built from one of these posts comes after it." : ""}
