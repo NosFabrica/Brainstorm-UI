@@ -24,6 +24,7 @@ import {
   pickAnswers,
   selectNotes,
   shortlist,
+  payersToCheck,
 } from "./corpus";
 import { EditionClock } from "./edition";
 
@@ -704,5 +705,73 @@ describe("which notes the writer reads", () => {
     expect(text).toContain(
       "Picked from the 4 best-ranked: left out are 1 very short replies, 0 posts nobody responded to",
     );
+  });
+});
+
+describe("who counts, and what is printed of them", () => {
+  const long = "A considered answer that says a good deal more than a hundred bytes of text would ever need to say it.";
+  const n = (i: number) => i.toString(16).padStart(64, "0");
+
+  it("a zap counts only from somebody known and trusted", () => {
+    const post = ev({ id: n(1), kind: 1, content: long });
+    const [friend, stranger] = [n(4), n(5)];
+    const zap = (i: number, pubkey: string, ...tags: string[][]) =>
+      ev({
+        id: n(100 + i),
+        pubkey: n(99),
+        kind: 9735,
+        tags: [
+          ["e", post.id],
+          ["description", JSON.stringify({ pubkey, tags })],
+        ],
+      });
+    const zaps = [
+      zap(1, friend),
+      zap(2, stranger),
+      zap(3, n(6), ["anon"]),
+      zap(4, n(7), ["anon", "x"]),
+      zap(5, "junk"),
+    ];
+    expect(payersToCheck(zaps)).toEqual([friend, stranger]);
+    expect(payersToCheck(zaps, new Set([friend]))).toEqual([stranger]);
+    expect(countResponses([post], zaps, new Set([stranger]))[post.id].people).toBe(1);
+    expect(countResponses([post], zaps)[post.id].zapped).toBe(2);
+    expect(countResponses([post], zaps.slice(2))).toEqual({});
+  });
+
+  it("a comment on an article is shown under it by its address", () => {
+    const article = ev({ id: n(1), pubkey: SOMEBODY, kind: 30023, content: long, tags: [["d", "a"]] });
+    const said = (i: number, ...tags: string[][]) =>
+      ev({ id: n(i), pubkey: n(50 + i), kind: 1111, content: long, tags: [["a", `30023:${SOMEBODY}:a`], ...tags] });
+    const comments = [
+      said(2, ["k", "30023"]),
+      // On an earlier version of it.
+      said(3, ["e", n(77)], ["k", "30023"]),
+      // On a comment.
+      said(4, ["e", n(2)], ["k", "1111"]),
+    ];
+    const answers = pickAnswers([article], comments, OBSERVER, new Set([article.id]));
+    expect(answers).toEqual(comments.slice(0, 2));
+    expect(fit({ articles: [article], [ANSWERS_DESK]: answers }).kept[ANSWERS_DESK]).toEqual(answers);
+  });
+
+  it("answers give way so the digest stays in its budget", () => {
+    const post = (i: number, tags: string[][] = []) => ev({ id: n(i), kind: 1, content: "x".repeat(400), tags });
+    const notes = Array.from({ length: 350 }, (_, i) => post(i + 1));
+    const answers = Array.from({ length: 900 }, (_, i) => post(1001 + i, [["e", n(1 + (i % 350))]]));
+    const { kept, trimmed, size } = fit({ notes, [ANSWERS_DESK]: answers });
+    expect(size).toBeLessThanOrEqual(DEFAULT_DIGEST_BUDGET);
+    expect(kept.notes.length).toBeGreaterThanOrEqual(300);
+    expect(kept[ANSWERS_DESK][0]).toBe(answers[0]);
+    expect(trimmed[ANSWERS_DESK]).toBe(900 - kept[ANSWERS_DESK].length);
+  });
+
+  it("a cover is the first picture that can be shown, and nothing sold has one", () => {
+    const tags = [["image", "http://ex.example/h.jpg"]];
+    const article = ev({ id: n(1), kind: 30023, content: "![c](https://ex.example/c.jpg)", tags });
+    const imeta = ["imeta", "url https://ex.example/s.jpg", "m image/jpeg"];
+    const sold = ev({ id: n(2), kind: 30402, tags: [["status", "sold"], imeta] });
+    const art = shortlist({ articles: [article], classifieds: [sold] }, {});
+    expect(art.map((a) => a.url)).toEqual(["https://ex.example/c.jpg"]);
   });
 });

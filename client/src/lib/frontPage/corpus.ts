@@ -197,6 +197,9 @@ export interface Responses {
   zapped: number;
 }
 
+/** A post whose responses couldn't be read, when the others' could: nobody else has an entry with no people. */
+export const UNREAD: Responses = { people: 0, replied: 0, shared: 0, reacted: 0, zapped: 0 };
+
 /** Replies and comments, reposts, reactions and zaps. */
 const RESPONSE_KINDS = [1, 1111, 6, 16, 7, 9735];
 
@@ -225,12 +228,14 @@ export const ANSWERS_DESK = "answers";
 /** The most replies shown under one post: the best-ranked that say something. */
 export const ANSWERS_PER_POST = 3;
 
-const addressIn = (event: NostrEvent) => (event.kind >= 30_000 && event.kind < 40_000 ? recipeAddress(event) : null);
+export const addressIn = (event: NostrEvent) =>
+  event.kind >= 30_000 && event.kind < 40_000 ? recipeAddress(event) : null;
 
 /**
  * The reads for everything said about `posts`. Through the reader's ranking and floor, so a
  * crowd of bots is nobody. A zap receipt is signed by the wallet that took the payment, so
- * there the floor is on the wallet: one nobody trusts can't invent a zap.
+ * there the floor is on the wallet: one nobody trusts can't invent a zap. Who paid is
+ * checked apart (`payersToCheck`).
  */
 export function responseFilters(
   posts: readonly NostrEvent[],
@@ -251,17 +256,28 @@ export function responseFilters(
   ];
 }
 
-/** Who a response is from: for a zap, whoever paid it. */
+/**
+ * Who a response is from: for a zap, whoever paid it, or null when it was paid anonymously, with
+ * a key made for it alone.
+ */
 function responder(event: NostrEvent): string | null {
   if (event.kind !== 9735) return event.pubkey;
-  const payer = tagValue(event, "P");
-  if (payer) return payer.toLowerCase();
+  let request: { pubkey?: unknown; tags?: unknown } | null = null;
   try {
-    const request = JSON.parse(tagValue(event, "description") ?? "") as { pubkey?: unknown } | null;
-    return typeof request?.pubkey === "string" ? request.pubkey : null;
+    request = JSON.parse(tagValue(event, "description") ?? "");
   } catch {
-    return null;
+    // A receipt without its request.
   }
+  if (Array.isArray(request?.tags) && request.tags.some((t: unknown) => Array.isArray(t) && t[0] === "anon"))
+    return null;
+  const payer = String(tagValue(event, "P") || request?.pubkey || "").toLowerCase();
+  return isEventIdHex(payer) ? payer : null;
+}
+
+/** Who paid the zaps in `responses` and isn't in `known`, people the reader's ranking already let through. */
+export function payersToCheck(responses: readonly NostrEvent[], known: ReadonlySet<string> = new Set()): string[] {
+  const payers = responses.filter((e) => e.kind === 9735).map(responder);
+  return [...new Set(payers.filter((who) => who !== null))].filter((who) => !known.has(who));
 }
 
 /** The size of a day: how many different events were read for the paper, and the people behind them. */
@@ -278,11 +294,14 @@ export function dayRead(events: readonly NostrEvent[]): DayRead {
 
 /**
  * How many different people responded to each of `posts`, by post id. People, not events, so
- * nobody counts twice for reacting and replying. A post nobody responded to has no entry.
+ * nobody counts twice for reacting and replying. A post nobody responded to has no entry. A zap
+ * paid anonymously is nobody's, and one paid by any of `strangers`, outside the reader's web of
+ * trust, doesn't count.
  */
 export function countResponses(
   posts: readonly NostrEvent[],
   responses: readonly NostrEvent[],
+  strangers: ReadonlySet<string> = new Set(),
 ): Record<string, Responses> {
   type How = Exclude<keyof Responses, "people">;
   const byId = new Map(posts.map((e) => [e.id, e]));
@@ -290,9 +309,10 @@ export function countResponses(
   const found = new Map<string, Record<How, Set<string>>>();
   for (const event of new Map(responses.map((e) => [e.id, e])).values()) {
     const who = responder(event);
-    if (!who) continue;
+    if (!who || (event.kind === 9735 && strangers.has(who))) continue;
     for (const [name, value, , marker] of event.tags) {
-      const post = name === "e" || name === "q" ? byId.get(value) : name === "a" ? byAddress.get(value) : undefined;
+      const post =
+        name === "e" || name === "q" ? byId.get(value?.toLowerCase()) : name === "a" ? byAddress.get(value) : undefined;
       if (!post || post.pubkey === who || post.id === event.id) continue;
       const how: How =
         event.kind === 7
@@ -327,6 +347,29 @@ export function countResponses(
 }
 
 /**
+ * Finds which of `posts` a reply answers: by the post's id, or by the address of one that has it.
+ * A comment on an earlier version of an article has that version's id, so its `k` says what the
+ * address is of.
+ */
+function answeredAmong(posts: readonly NostrEvent[]): (reply: NostrEvent) => NostrEvent | undefined {
+  const byId = new Map(posts.map((e) => [e.id, e]));
+  const byAddress = new Map<string | null | undefined, NostrEvent>();
+  for (const post of posts) {
+    const address = addressIn(post);
+    if (address) byAddress.set(address, post);
+  }
+  return (reply) => {
+    const id = repliesTo(reply);
+    const direct = byId.get(id ?? "");
+    if (direct) return direct;
+    const post = tagsNamed(reply, "a")
+      .map((t) => byAddress.get(t[1]))
+      .find(Boolean);
+    return post && (!id || tagValue(reply, "k") === String(post.kind)) ? post : undefined;
+  };
+}
+
+/**
  * The replies shown under `posts`: at most `ANSWERS_PER_POST` each, best-ranked first, straight
  * answers only (one deeper in the thread answers somebody else), long enough to say something,
  * and by neither the post's author nor the reader. `held` are the posts the paper has already.
@@ -337,12 +380,12 @@ export function pickAnswers(
   observer: string,
   held: ReadonlySet<string>,
 ): NostrEvent[] {
-  const byId = new Map(posts.map((e) => [e.id, e]));
+  const answered = answeredAmong(posts);
   const counts = new Map<string, number>();
   return [...new Map(responses.map((e) => [e.id, e])).values()].filter((event) => {
     if ((event.kind !== 1 && event.kind !== 1111) || held.has(event.id)) return false;
     if (event.pubkey === observer || isShort(event)) return false;
-    const post = byId.get(repliesTo(event) ?? "");
+    const post = answered(event);
     const count = counts.get(post?.id ?? "") ?? 0;
     if (!post || post.pubkey === event.pubkey || count >= ANSWERS_PER_POST) return false;
     counts.set(post.id, count + 1);
@@ -350,9 +393,10 @@ export function pickAnswers(
   });
 }
 
-/** "12 people (5 replied, 3 shared, 8 reacted, 2 zapped)", or "none yet". */
+/** "12 people (5 replied, 3 shared, 8 reacted, 2 zapped)", or "none yet"; `UNREAD`'s when nobody could tell. */
 function responseLine(counts: Responses | undefined): string {
   if (!counts) return "none yet";
+  if (counts.people === 0) return "couldn't be read";
   const how = (["replied", "shared", "reacted", "zapped"] as const)
     .filter((k) => counts[k] > 0)
     .map((k) => `${counts[k]} ${k}`);
@@ -397,6 +441,14 @@ const COVERS: [desk: string, most: number][] = [
   ["classifieds", 3],
 ];
 
+/** Its NIP-23 `image`, or the first picture in its text when that is none a page can show. */
+const coverOf = (event: NostrEvent): string | undefined =>
+  [tagValue(event, "image"), firstImageIn(event.content || "")]
+    .map((url) => url?.trim())
+    .find((url) => url && url.toLowerCase().startsWith("https://") && !VIDEO_EXT.test(url));
+
+const isSold = (event: NostrEvent) => tagValue(event, "status")?.toLowerCase() === "sold";
+
 /** The desk of posts made to share a picture, and how many of its pictures the shortlist takes. */
 const PHOTO_DESK = "pictures";
 const PHOTO_POSTS = 20;
@@ -434,9 +486,9 @@ export function shortlist(
     let left = most;
     for (const { event } of (byDesk[deskKey] ?? []).map((event) => ({ deskKey, event })).sort(byAnswers)) {
       if (left === 0) break;
-      if (tagValue(event, "status")?.toLowerCase() === "sold") continue;
-      const url = (tagValue(event, "image") ?? firstImageIn(event.content || ""))?.trim();
-      if (!url || !url.toLowerCase().startsWith("https://") || seen.has(url) || VIDEO_EXT.test(url)) continue;
+      if (isSold(event)) continue;
+      const url = coverOf(event);
+      if (!url || seen.has(url)) continue;
       seen.add(url);
       art.push({
         id: `art-${art.length + 1}`,
@@ -463,6 +515,7 @@ export function shortlist(
   const others = Object.entries(byDesk)
     .filter(([key]) => key !== PHOTO_DESK)
     .flatMap(([deskKey, events]) => events.map((event) => ({ deskKey, event })))
+    .filter(({ deskKey, event }) => deskKey !== "classifieds" || !isSold(event))
     .sort(byAnswers);
   for (const { from, most } of [
     { from: photos, most: PHOTO_POSTS },
@@ -597,7 +650,7 @@ export const DEFAULT_DIGEST_BUDGET = 260_000;
  * What a desk keeps even when the budget bites. Trimming purely by size punishes the
  * biggest desk, and the biggest desk is the notes — the spine of the front page.
  */
-const FLOOR: Record<string, number> = { notes: 300 };
+const FLOOR: Record<string, number> = { notes: 300, [ANSWERS_DESK]: 0 };
 const DEFAULT_FLOOR = 20;
 
 function body(event: NostrEvent, cap: number): string {
@@ -622,37 +675,52 @@ export function fit(
     const post = key === "notes" ? context[contextOf(e)?.id ?? ""] : undefined;
     return post ? Math.min((post.content || "").length, CONTEXT_CHARS) + 40 : 0;
   };
-  const cost = (key: string, events: NostrEvent[]) =>
-    events.reduce((n, e) => n + Math.min((e.content || "").length, excerptOf(key)) + 160 + around(key, e), 0);
+  // What each post costs is worked out once: it reads the whole post.
+  const besides = (lists: Record<string, NostrEvent[]>) =>
+    Object.entries(lists).flatMap(([k, v]) => (k === ANSWERS_DESK ? [] : v));
+  const answered = answeredAmong(besides(desks));
+  const under = new Map((desks[ANSWERS_DESK] ?? []).map((e) => [e, answered(e)?.id ?? ""]));
+  const cost = (key: string, e: NostrEvent) =>
+    Math.min((e.content || "").length, excerptOf(key)) + 160 + around(key, e);
+  const priced = Object.fromEntries(
+    Object.entries(desks).map(([k, v]) => [k, new Map(v.map((e) => [e, cost(k, e)]))] as const),
+  );
   const kept: Record<string, NostrEvent[]> = Object.fromEntries(Object.entries(desks).map(([k, v]) => [k, [...v]]));
+  const spent: Record<string, number> = {};
+  const spend = (key: string) => {
+    spent[key] = kept[key].reduce((n, e) => n + (priced[key].get(e) ?? 0), 0);
+  };
+  Object.keys(kept).forEach(spend);
   const trimmed: Record<string, number> = {};
   // An answer is printed under its post, so it goes when that goes.
   const dropOrphans = () => {
     if (!kept[ANSWERS_DESK]) return;
-    const posts = new Set(Object.entries(kept).flatMap(([k, v]) => (k === ANSWERS_DESK ? [] : v.map((e) => e.id))));
-    kept[ANSWERS_DESK] = kept[ANSWERS_DESK].filter((e) => posts.has(repliesTo(e) ?? ""));
+    const posts = new Set(besides(kept).map((e) => e.id));
+    kept[ANSWERS_DESK] = kept[ANSWERS_DESK].filter((e) => posts.has(under.get(e) ?? ""));
+    spend(ANSWERS_DESK);
   };
   dropOrphans();
-  const total = () => Object.entries(kept).reduce((n, [k, v]) => n + cost(k, v), 0);
-  let size = total();
+  const total = () => Object.values(spent).reduce((n, size) => n + size, 0);
 
-  while (size > budget) {
+  while (total() > budget) {
     // The desk costing the most gives up its tail first: the notes the fewest people
     // responded to, and the lowest-ranked of any other desk.
     // What the reader asked for by name is never what gives way.
-    const trimmable = Object.entries(kept).filter(
-      ([k, v]) => k !== INTERESTS_DESK && k !== ANSWERS_DESK && v.length > (FLOOR[k] ?? DEFAULT_FLOOR),
+    const trimmable = Object.keys(kept).filter(
+      (k) => k !== INTERESTS_DESK && kept[k].length > (FLOOR[k] ?? DEFAULT_FLOOR),
     );
     if (trimmable.length === 0) break;
-    const [key] = trimmable.sort((a, b) => cost(b[0], b[1]) - cost(a[0], a[1]))[0];
+    const key = trimmable.reduce((a, b) => (spent[b] > spent[a] ? b : a));
     const floor = FLOOR[key] ?? DEFAULT_FLOOR;
     const drop = Math.min(Math.max(1, Math.ceil(kept[key].length * 0.1)), kept[key].length - floor);
     kept[key] = kept[key].slice(0, -drop);
+    spend(key);
     trimmed[key] = (trimmed[key] || 0) + drop;
-    dropOrphans();
-    size = total();
+    if (key !== ANSWERS_DESK) dropOrphans();
   }
-  return { kept, trimmed, size };
+  // With the ones that went with their posts.
+  if (trimmed[ANSWERS_DESK]) trimmed[ANSWERS_DESK] = desks[ANSWERS_DESK].length - kept[ANSWERS_DESK].length;
+  return { kept, trimmed, size: total() };
 }
 
 /** A recipe's text as lines, blank runs closed up, at most `KITCHEN_TEXT_CHARS`. */
@@ -754,9 +822,10 @@ export function digest(corpus: Corpus, budget = DEFAULT_DIGEST_BUDGET, clock: Ed
       .flat()
       .map((e) => e.id),
   );
+  const answered = answeredAmong(Object.entries(kept).flatMap(([k, v]) => (k === ANSWERS_DESK ? [] : v)));
   const answers = new Map<string, NostrEvent[]>();
   for (const e of kept[ANSWERS_DESK] ?? []) {
-    const post = repliesTo(e) ?? "";
+    const post = answered(e)?.id ?? "";
     answers.set(post, [...(answers.get(post) ?? []), e]);
   }
 

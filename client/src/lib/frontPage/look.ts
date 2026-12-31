@@ -20,6 +20,9 @@ export const LOOK_FROM_STORIES = 4;
 export const LOOK_PHOTO_POSTS = 4;
 /** The answer's limit: a few lines, with room for a model that reasons first. */
 export const LOOK_MAX_TOKENS = 4_000;
+/** How many pictures are asked about at a time when each is asked about alone. */
+export const LOOKS_AT_ONCE = 3;
+
 /** A look that isn't back in this long is given up on. */
 export const LOOK_TIMEOUT_MS = 90 * 1000;
 
@@ -65,10 +68,11 @@ export function lookCandidates(corpus: Corpus, plan: EditionPlan, losses: readon
     }
   }
   const kept = own.slice(0, LOOK_FROM_STORIES);
+  // A story's photo post past the most from the stories is looked at with the photo posts, still as its story's.
   const posts = pictures
-    .filter((art) => art.desk === "pictures" && !own.some((c) => c.art.id === art.id))
+    .filter((art) => art.desk === "pictures" && !kept.some((c) => c.art.id === art.id))
     .slice(0, LOOK_PHOTO_POSTS)
-    .map((art) => ({ art, story: null }));
+    .map((art) => own.find((c) => c.art.id === art.id) ?? { art, story: null });
   return [...kept, ...posts];
 }
 

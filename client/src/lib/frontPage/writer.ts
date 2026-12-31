@@ -334,6 +334,8 @@ export interface ModelLimits {
   maxOutputTokens?: number | null;
   /** Its context window, prompt and answer together: `context_length` (OpenRouter, Routstr). */
   contextLength?: number | null;
+  /** Whether it takes pictures: OpenRouter's `architecture.input_modalities`. Null when the endpoint doesn't say. */
+  seesPictures?: boolean | null;
 }
 
 const positive = (n: number | null | undefined): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
@@ -707,13 +709,16 @@ export function readModelLimits(json: unknown): Map<string, ModelLimits> {
   const out = new Map<string, ModelLimits>();
   for (const m of list as unknown[]) {
     if (!m || typeof m !== "object") continue;
-    const entry = m as { id?: unknown; name?: unknown; top_provider?: unknown };
+    const entry = m as { id?: unknown; name?: unknown; top_provider?: unknown; architecture?: unknown };
     const raw = typeof entry.id === "string" ? entry.id : typeof entry.name === "string" ? entry.name : "";
     const id = raw.replace(/^models\//, "");
     if (!id) continue;
     const maxOutputTokens = count(entry.top_provider, "max_completion_tokens") ?? count(entry, "max_tokens");
     const contextLength = count(entry, "context_length") ?? count(entry.top_provider, "context_length");
-    if (maxOutputTokens !== null || contextLength !== null) out.set(id, { maxOutputTokens, contextLength });
+    const reads = (entry.architecture as { input_modalities?: unknown } | null | undefined)?.input_modalities;
+    const seesPictures = Array.isArray(reads) ? reads.includes("image") : null;
+    if (maxOutputTokens !== null || contextLength !== null || seesPictures !== null)
+      out.set(id, { maxOutputTokens, contextLength, ...(seesPictures === null ? {} : { seesPictures }) });
   }
   return out;
 }
