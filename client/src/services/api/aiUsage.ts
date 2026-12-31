@@ -16,6 +16,18 @@ export interface AiUsageView {
   resets_at: string | null;
   /** The Policy's name. */
   policy: string | null;
+  /** What `used_tokens` went on, adding up to it. Not sent before brainstorm_server#228. */
+  by_use?: { use: string; tokens: number }[];
+}
+
+/** One line of `GET /user/aiUsage/activity`: the calls of one paper, or of one chat (brainstorm_server#228). */
+export interface AiActivityView {
+  /** `paper`, `chat`, `words`, `photo` or `other`. */
+  use: string;
+  scheduled: boolean;
+  started_at: string;
+  tokens: number;
+  calls: number;
 }
 
 export const aiUsageApi = {
@@ -40,5 +52,26 @@ export const aiUsageApi = {
     // Not a usage summary at all: the profile an older server answers with.
     if (!data || typeof data !== "object" || !("used_tokens" in data)) return null;
     return data as AiUsageView;
+  },
+
+  /**
+   * A page of what the tokens were spent on, newest first, and the number of the next older page.
+   * Null where the server keeps no such list: a 404, or an answer that isn't one.
+   */
+  async getAiActivity(
+    page: number = 1,
+    timeoutMs: number = 15000,
+  ): Promise<{ lines: AiActivityView[]; older: number | null } | null> {
+    const response = await authenticatedFetch(`${getBrainstormApi()}/user/aiUsage/activity?page=${page}&size=50`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      throw new Error(`Failed to fetch AI activity (${response.status})`);
+    }
+    const json = await response.json();
+    const data = json?.data;
+    if (!Array.isArray(data?.items)) return null;
+    return { lines: data.items as AiActivityView[], older: Number(data.pages) > page ? page + 1 : null };
   },
 };

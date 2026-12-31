@@ -61,3 +61,34 @@ describe("getAiUsage", () => {
     await expect(apiClient.getAiUsage()).rejects.toThrow("503");
   });
 });
+
+describe("getAiActivity", () => {
+  beforeEach(() => {
+    active.account = stubAccount("test-token");
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const LINE = { use: "paper", scheduled: true, started_at: "2026-12-31T08:02:11Z", tokens: 412300, calls: 8 };
+
+  it("reads a page of the reader's own activity, and whether there is an older one", async () => {
+    const page = (n: number, pages: number) => ({ code: 200, data: { items: [LINE], page: n, pages }, message: "ok" });
+    const fetchMock = mockFetchOnce(page(1, 2));
+    expect(await apiClient.getAiActivity()).toEqual({ lines: [LINE], older: 2 });
+    expect(fetchMock.mock.calls[0][0]).toBe("http://test.invalid/user/aiUsage/activity?page=1&size=50");
+    mockFetchOnce(page(2, 2));
+    expect(await apiClient.getAiActivity(2)).toEqual({ lines: [LINE], older: null });
+  });
+
+  it("answers null on a server that keeps no such list", async () => {
+    mockFetchOnce({ detail: "Not Found" }, 404);
+    expect(await apiClient.getAiActivity()).toBeNull();
+    mockFetchOnce({ code: 200, data: { followed_by: [] }, message: "ok" });
+    expect(await apiClient.getAiActivity()).toBeNull();
+  });
+
+  it("throws on any other failure", async () => {
+    mockFetchOnce({ detail: "no" }, 503);
+    await expect(apiClient.getAiActivity()).rejects.toThrow("503");
+  });
+});
