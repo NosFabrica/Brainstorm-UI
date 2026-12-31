@@ -21,6 +21,7 @@ as the code does.
   ([docs/agents/assistant-capabilities.md](../docs/agents/assistant-capabilities.md)). A skill can't do more than its tools can.
 - **Something a person picks to do has a line in the `/` menu**: `slash`, `title`, `hint`, and `prompt` or `says` in
   its front matter. Picked, it is a tag in the message box, and is told whole. The menu is made from these files.
+  Give it a picture of its own in `SlashMenu.tsx`: what the app already draws for the same thing, never a sparkle.
 - **Ships with the questions that find it** (`asks`), and with an eval case that names it.
 
 ## Where this is going

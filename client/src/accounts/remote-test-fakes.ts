@@ -51,7 +51,7 @@ export type FakeRemoteSigner = {
    * defaults and rewrites the stored connection. Unset, the method is refused
    * with "Unrecognized method", which is nsec.app's behaviour.
    */
-  wantsRelays(relays: string[]): void;
+  wantsRelays(relays: string[], as?: "array" | "json"): void;
   /** Requests we've been sent, in order. */
   received: { method: string; params: string[] }[];
 };
@@ -88,6 +88,8 @@ export function createFakeRemoteSigner(): FakeRemoteSigner {
 
   /** Set to make the signer ask us to move; unset, `switch_relays` is refused. */
   let preferredRelays: string[] | null = null;
+  /** Amber answers the list as a JSON string, as every NIP-46 result is one. */
+  let relaysAs: "array" | "json" = "array";
   const swallowed = new Set<string>();
 
   /**
@@ -153,7 +155,10 @@ export function createFakeRemoteSigner(): FakeRemoteSigner {
           });
           break;
         }
-        await send(event.pubkey, { id: request.id, result: preferredRelays });
+        await send(event.pubkey, {
+          id: request.id,
+          result: relaysAs === "json" ? JSON.stringify(preferredRelays) : preferredRelays,
+        });
         break;
       case "nip44_encrypt":
       case "nip44_decrypt":
@@ -210,8 +215,9 @@ export function createFakeRemoteSigner(): FakeRemoteSigner {
     swallow(method) {
       swallowed.add(method);
     },
-    wantsRelays(relays) {
+    wantsRelays(relays, as = "array") {
       preferredRelays = relays;
+      relaysAs = as;
     },
     received,
   };

@@ -30,6 +30,7 @@ import {
 } from "@/lib/frontPage/interests";
 import { siteOf } from "@/lib/frontPage/readerSettings";
 import { markPersonal } from "@/lib/frontPage/personal";
+import { setScores } from "@/lib/frontPage/scores";
 import { setForecast } from "@/lib/frontPage/weather";
 import { setGrid } from "@/lib/frontPage/grid";
 import { setLayout } from "@/lib/frontPage/layout";
@@ -86,7 +87,7 @@ import {
   type EditionPlan,
 } from "@/lib/frontPage/plan";
 import { noteworthy, resolve, type ResolveChange } from "@/lib/frontPage/resolve";
-import { mendQuotes } from "@/lib/frontPage/mend";
+import { mendQuotes, tidyQuotes } from "@/lib/frontPage/mend";
 import type { ServiceEvent, WriteEvent } from "@/lib/frontPage/printProgress";
 import { REPAIR_OUTPUT_TOKENS, applyRepair, smallRepair } from "@/lib/frontPage/repair";
 import { STYLE_FLOOR } from "@/lib/frontPage/styleFloor";
@@ -1264,9 +1265,13 @@ export async function printFrontPage({
       setNamedLinks(verdict.doc, corpus);
       setColumns(verdict.doc, corpus, context.clock, language);
       markPersonal(verdict.doc, corpus);
+      // The quotes are checked and placed by now, so their posts' marks can go (./mend).
+      tidyQuotes(verdict.doc);
       // The reader's weather is the app's to set, after the check: the service's own figures,
       // always under the nameplate, always marked as theirs. No model is sent where they are.
       setForecast(verdict.doc, context.forecast);
+      // So are their teams' scores (./scores), for the same reasons.
+      setScores(verdict.doc, context.scores, { clock, language, now: Date.now() / 1000 });
       // A column set across a width the house stylesheet has no rule for gets one (./grid).
       setGrid(verdict.doc);
       // The lead first, whoever wrote the page: order, columns and the lead's picture (./layout).

@@ -19,6 +19,7 @@ import { searchOnce, type SearchOnceOptions } from "@/lib/searchOnce";
 import type { Filter as NostrFilter } from "applesauce-core/helpers/filter";
 import { wantProfile } from "@/services/authorProfileQueue";
 import { CONTENT_RELAYS, PROFILE_RELAYS, SEARCH_RELAY } from "@/lib/relays";
+import { expectReadToken } from "@/lib/readToken";
 import { requestAll, requestAllByRelay, requestNewest, requestNewestWithReach, requestOne } from "@/lib/relayRequest";
 import { isBlankEvent } from "@/lib/blankEvent";
 import { PUBLICATION_INDEX_KIND } from "@/lib/publication";
@@ -48,6 +49,8 @@ if (!NIP85_RELAY_URL) {
       "Set VITE_NIP85_RELAY_URL at build time (see README and Dockerfile).",
   );
 }
+
+if (NIP85_RELAY_URL) expectReadToken(NIP85_RELAY_URL);
 
 export function getNip85RelayUrl(): string {
   if (!NIP85_RELAY_URL) {

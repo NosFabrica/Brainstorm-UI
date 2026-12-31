@@ -22,6 +22,7 @@ import { setSectionBar, takeOffSectionBar } from "./skin/sections";
 import { setGrid } from "./grid";
 import { setLayout } from "./layout";
 import { setLook, takeOffLook } from "./looks";
+import { tidyQuotes } from "./mend";
 import type { LookId } from "./readerSettings";
 import { PAPER_CSP, PAPER_FONTS_CSP, parsePage, serialize } from "./validate";
 import { restoreLinks, setLinks, type PaperApp } from "./skin/links";
@@ -92,6 +93,7 @@ export function dressPaper(
   // A paper printed before ./grid or ./layout, set as one printed now. Ahead of the look.
   setGrid(doc);
   setLayout(doc);
+  tidyQuotes(doc);
   restoreLinks(doc);
   if (look && look.id !== "brainstorm") {
     takeOffSectionBar(doc);

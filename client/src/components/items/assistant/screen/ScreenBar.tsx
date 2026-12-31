@@ -88,7 +88,7 @@ export function ScreenCards({
 }) {
   if (!actions.length) return null;
   return (
-    <div className="grid w-full max-w-md grid-cols-2 gap-2" role="group" aria-label={`With ${screenLabel(on)}`}>
+    <div className="grid grid-cols-2 gap-2" role="group" aria-label={`With ${screenLabel(on)}`}>
       {actions.map((action, n) => (
         <button
           key={action.label}
@@ -96,11 +96,11 @@ export function ScreenCards({
           onClick={() => onDo(action)}
           disabled={busy && "says" in action.does}
           aria-label={action.label}
-          className={`flex min-h-[4.5rem] items-start gap-2.5 rounded-2xl border border-border bg-background p-3 text-left hover:border-brand-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 disabled:opacity-60 ${n === actions.length - 1 && n % 2 === 0 ? "col-span-2" : ""}`}
+          className={`flex min-h-[4.5rem] items-start gap-2.5 rounded-2xl border border-border bg-card p-3 text-left hover:border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 disabled:opacity-60 dark:hover:border-slate-500 ${n === actions.length - 1 && n % 2 === 0 ? "col-span-2" : ""}`}
         >
           <span
             aria-hidden
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-primary/10 text-brand-primary dark:text-brand-link"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-900/[0.06] text-slate-700 dark:bg-white/10 dark:text-slate-200"
           >
             <action.icon className="h-4 w-4" />
           </span>

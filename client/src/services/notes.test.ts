@@ -49,6 +49,23 @@ describe("publishing a post", () => {
   });
 });
 
+describe("publishing a post with files", () => {
+  const photo = { kind: "photo" as const, url: "https://f.test/a", type: "image/jpeg", hash: "a".repeat(64), alt: "" };
+  it("needs no words, and is what it was made as", async () => {
+    expect((await publishNote({ text: "", files: [photo] })).content).toBe(photo.url);
+    expect((await publishNote({ text: "", files: [photo], as: "photos", title: "Trams" })).kind).toBe(20);
+  });
+  it("signs none that isn't whole", async () => {
+    await expect(publishNote({ text: "Hi", as: "photos", title: "Trams" })).rejects.toThrow("Add a photo first.");
+    await expect(publishNote({ text: "Hi", as: "photos", files: [photo] })).rejects.toThrow("Give it a title first.");
+    expect(h.sign).not.toHaveBeenCalled();
+  });
+  it("begins a thread with them, words or none", async () => {
+    const all = await publishThread({ text: "", then: ["And then."], files: [photo] }, undefined, () => {});
+    expect(all.map((e) => e.content)).toEqual([photo.url, "And then."]);
+  });
+});
+
 describe("publishing an article", () => {
   const article = { id: "k3x9", title: "Trams", subtitle: "", body: "Words.", topics: [], at: 1 };
   it("signs it as long-form writing, and sends it where a post goes", async () => {

@@ -204,7 +204,8 @@ lists, importing and combining sources) arrive as more things it can do, not as 
     says it is the signer it is waiting on (`SavedReading`; `opening` in `hooks/useAgentKeys`).
   - With a saved key and a model for it, the chat is ready when opened: no setup card. Beside the
     model it always says whose key is in use ("your saved OpenRouter key", or "a key for this
-    session" until 2026-12-18; Brainstorm AI's "counts toward your plan").
+    session" until 2026-12-18; Brainstorm AI's "counts toward your plan"). Since 2026-12-29 that is
+    in the one line under the message box (below), and the model's name is a press on it.
   - Of several saved, the first is used, as every app does, until the person picks another in
     setup. The pick is remembered in this browser per account by where the key is for and its last
     four characters, never the key. The model picked for each provider is remembered the same way:
@@ -250,8 +251,15 @@ lists, importing and combining sources) arrive as more things it can do, not as 
     sign" (the provider of the key in use; "your AI model key" before one is connected or for a
     route of the person's own; "Ollama, on this computer" for a model that takes no key). Pressing
     it spells out who pays, who signs and where it runs, with a link to the AI model settings where
-    the key is kept (`assistant/WhoRuns.tsx`). On a phone it steps aside with the line over it
-    while the keyboard is up. Every link from the chat to Settings closes the drawer: Settings is
+    the key is kept (`assistant/WhoRuns.tsx`). Since 2026-12-29 the header is one row and names no
+    lists (they are named under "List", for whoever wants one). The line is under the message box
+    and takes the model line in: "Brainstorm AI on your plan · You publish, never the AI" ("Your
+    OpenRouter key", "Ollama on this computer"). A press on it also names the model and changes it. On a phone it steps aside with the line over it
+    while the keyboard is up. On its own page the chat has no header (2026-12-29): the bar over the
+    page has the brand, and a side menu has a new chat, the drafts that wait and the chats. From a
+    tablet up it folds to a strip of its icons and is found as it was left in that browser
+    (`assistant/SideMenu.tsx`); a phone has the same buttons in one bar. Every link from the chat to
+    Settings closes the drawer: Settings is
     what the person asked to see.
   - The same three rows, answered for the other runner, are in the confirmation that "Give to
     Assistant" raises in the AI model settings: "Pays: This key. Signs: Your Brainstorm Assistant,
@@ -266,7 +274,8 @@ lists, importing and combining sources) arrive as more things it can do, not as 
     and offers Brainstorm AI beside a locked one.
   - The chat's welcome points to The Observer ("For today's paper from your web of trust, open
     The Observer."): the Observer is the other thing an AI does here and has a page of its own,
-    reached until now only from the account menu. A link, not a way to print from the chat.
+    reached until now only from the account menu. A link, not a way to print from the chat. Since
+    2026-12-29 it is a row under the welcome's tiles ("The Observer, today's paper").
   - Not done here: the open card at the Observer's "Who prints", which is a mock-up on
     /dev/who-runs (development builds only) with the other markers and names that were weighed
     (`prototype/whoRuns`, throwaway). Raised for the team and not built: what a message costs, and

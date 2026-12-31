@@ -35,9 +35,9 @@ export interface PaperRoom {
  */
 export const ROOM_CSS = `html {
   --bs-edge: 8px;
-  padding-top: calc(var(--bs-room-top, 105px) + var(--bs-edge));
+  padding-top: calc(var(--bs-room-top, 57px) + var(--bs-edge));
   padding-bottom: calc(var(--bs-room-bottom, 0px) + var(--bs-edge));
-  scroll-padding-top: var(--bs-room-top, 105px);
+  scroll-padding-top: var(--bs-room-top, 57px);
   scroll-padding-bottom: var(--bs-room-bottom, 0px);
 }
 @media (min-width: 600px) { html { --bs-edge: 16px; } }
@@ -45,7 +45,7 @@ export const ROOM_CSS = `html {
 @media (max-width: 720px) {
   /* Whole to its edges: faded out at the right, it let the story under it show through. The
      fade that says there is more to the right is laid over it instead. */
-  .bs-sections { top: var(--bs-bars, 105px); -webkit-mask-image: none; mask-image: none; transition: top 200ms ease-out; }
+  .bs-sections { top: var(--bs-bars, 57px); -webkit-mask-image: none; mask-image: none; transition: top 200ms ease-out; }
   .bs-sections::after {
     content: "";
     position: sticky;

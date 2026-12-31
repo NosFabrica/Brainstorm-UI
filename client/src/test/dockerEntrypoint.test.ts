@@ -21,6 +21,7 @@ const ENV = {
   VITE_API_URL: "https://api.example.test",
   VITE_SEARCH_RELAY_URL: "wss://search.example.test/",
   VITE_NIP85_RELAY_URL: "wss://scores.example.test",
+  VITE_NIP46_RELAY_URL: "wss://signers.example.test",
   // Everything an HTML parser could take for the end of the script, or a comment.
   VITE_HOUSE_OBSERVER: "</script><script>window.pwned=1</script><!-- & | /",
   VITE_MCP_URL: "https://staging.example.test/mcp",
@@ -74,6 +75,8 @@ describe("docker-entrypoint.sh's inline config", () => {
     const env = inlineEnv(html);
     expect(env.VITE_API_URL).toBe(ENV.VITE_API_URL);
     expect(env.VITE_SEARCH_RELAY_URL).toBe(ENV.VITE_SEARCH_RELAY_URL);
+    // The relay a remote signer is paired on, when it isn't the NIP-85 relay.
+    expect(env.VITE_NIP46_RELAY_URL).toBe(ENV.VITE_NIP46_RELAY_URL);
     // Staging names its own Brainstorm MCP (Settings › Connected apps says where to connect).
     expect(env.VITE_MCP_URL).toBe(ENV.VITE_MCP_URL);
     // Staging's observer-service falls back to Brainstorm's model (the morning card says so).

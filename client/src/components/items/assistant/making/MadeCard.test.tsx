@@ -131,6 +131,16 @@ describe("a drafted poll", () => {
     expect(now.makes).toEqual({ what: "poll", options: ["The 15", "The 12"], many: true });
   });
 
+  it("puts the cursor in an answer just added, and leaves it alone until then", async () => {
+    const user = show(poll());
+    await press(user, "Edit");
+    expect(screen.getByLabelText("Answer 2")).not.toHaveFocus();
+    await press(user, "Add an answer");
+    expect(screen.getByLabelText("Answer 3")).toHaveFocus();
+    await user.keyboard("A draw");
+    expect(now.makes).toMatchObject({ options: ["The 28", "The 15", "A draw"] });
+  });
+
   it("can't lose its last two answers", async () => {
     const user = show(poll());
     await press(user, "Edit");

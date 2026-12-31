@@ -541,3 +541,15 @@ figcaption .credit {
     display: block;
   }
 }
+
+/* The lead is set larger here than in the house look, and what stands beside it is not: the two
+ * come out level with a little more of the page under the lead. */
+@media (min-width: 1200px) {
+  .fold:not(.flowed):has(> .span-8 .lead-head):has(> .span-8 + .span-4:last-child) {
+    grid-template-columns: minmax(0, 8.25fr) minmax(0, 3.75fr);
+
+    > .col:nth-child(n) {
+      grid-column: auto;
+    }
+  }
+}

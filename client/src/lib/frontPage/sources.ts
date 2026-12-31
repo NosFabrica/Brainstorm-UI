@@ -196,7 +196,7 @@ const BYLINE = ".byline";
 const PROSE = "p, li, td, dd";
 /** Not the paper's own running text: headings, what someone else said, a link already. */
 const NOT_PROSE =
-  "a, q, blockquote, figure, h1, h2, h3, h4, h5, h6, .kicker, .dek, .note, .folio, .dateline, .forecast";
+  "a, q, blockquote, figure, h1, h2, h3, h4, h5, h6, .kicker, .dek, .note, .folio, .dateline, .forecast, [data-scores]";
 
 const MIN_NAME = 3;
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

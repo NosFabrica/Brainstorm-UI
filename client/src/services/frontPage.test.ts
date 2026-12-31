@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readSeason, teamFor } from "@/lib/scores/season";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Observable } from "rxjs";
 import type { NostrEvent } from "nostr-tools";
@@ -1229,6 +1230,41 @@ describe("printFrontPage", () => {
     for (const call of fetch.mock.calls) expect(JSON.stringify(bodyOf(call))).not.toContain("Lisbon,");
   });
 
+  it("heads the reader's teams with their scores on the page that passes, and tells the writer nothing of them", async () => {
+    const fetch = provider({ pages: [PAGE] });
+    stubWriter(fetch);
+    const { league, team } = teamFor("Liverpool")!;
+    const now = Date.now() / 1000;
+    const season = readSeason(
+      [
+        {
+          matchID: 1,
+          matchDateTimeUTC: new Date((now - 86_400) * 1000).toISOString(),
+          team1: { teamId: 8791 },
+          team2: { teamId: team.id },
+          matchIsFinished: true,
+          matchResults: [{ resultTypeID: 2, pointsTeam1: 2, pointsTeam2: 3 }],
+        },
+      ],
+      league,
+      now,
+    )!;
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "Reader",
+      relay: fakeRelay().relay as never,
+      context: { ...emptyContext(), scores: [{ league, team, season }] },
+    });
+    expect(result.status).toBe("printed");
+    if (result.status !== "printed") return;
+    const printed = new DOMParser().parseFromString(result.html, "text/html");
+    expect(printed.querySelector(".scores")?.textContent).toMatch(/Hull City 2 Liverpool 3/);
+    expect(printed.querySelector(".scores-credit")?.textContent).toContain("OpenLigaDB");
+    for (const call of fetch.mock.calls) expect(JSON.stringify(bodyOf(call))).not.toContain("Hull City");
+  });
+
   it("asks for the whole page again when a small fix can't be placed, up to three rounds, and prints the fixed one", async () => {
     const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted");
     const fetch = provider({ pages: [bad, fix("words the page doesn't have", "anything"), bad, PAGE] });
@@ -1403,6 +1439,25 @@ describe("printFrontPage", () => {
     expect(parsePage(result.html).querySelector("q")?.textContent).toBe(QUOTE);
     expect(pageCalls(fetch)).toHaveLength(1);
     expect(events.find((e) => e.type === "checked")).toMatchObject({ violations: 0, mended: 1 });
+  });
+
+  it("prints a post's bold as words, once the quote is checked with its asterisks", async () => {
+    const said = QUOTE.replace(/\w+$/, (word) => `**${word}**`);
+    const bold = ev({ id: NOTE_ID, content: `${said}, and then it didn't answer at all.` });
+    stubWriter(provider({ pages: [PAGE.replace(QUOTE, said)] }));
+    const events: ServiceEvent[] = [];
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay({ observedNotes: [bold, MINE] }).relay as never,
+      onEvent: (e) => events.push(e),
+    });
+    expect(result.status).toBe("printed");
+    if (result.status !== "printed") return;
+    expect(events.find((e) => e.type === "checked")).toMatchObject({ violations: 0 });
+    expect(parsePage(result.html).querySelector("q")?.textContent).toBe(QUOTE);
   });
 
   it("asks again for a page that stops partway, though the provider says it is done", async () => {

@@ -69,11 +69,10 @@ export const NSEC_APP_RELAY = "wss://relay.nsec.app";
 export const FALLBACK_NIP46_RELAY = "wss://relay.primal.net";
 
 /**
- * What the `nostrconnect://` URI names: this deployment's own relay, and nothing
- * else. It is the one we know is up, it carries no write policy and doesn't
- * store ephemeral events, and naming only it keeps a signer's traffic — which
- * relay operators can see as "this client pubkey is talking to this signer
- * pubkey, now" even though the payloads are encrypted — off third parties.
+ * What the `nostrconnect://` URI names: one relay, `VITE_NIP46_RELAY_URL`, else
+ * the NIP-85 relay, else `FALLBACK_NIP46_RELAY`. One, because whoever runs it can
+ * see "this client pubkey is talking to this signer pubkey, now" even though the
+ * payloads are encrypted; a deployment that names a public relay accepts that.
  *
  * Deliberately *not* `PROFILE_RELAYS`: five long-lived NIP-46 subscriptions is
  * heavier than the job needs, and a long URI makes a denser QR.
@@ -96,12 +95,41 @@ export const FALLBACK_NIP46_RELAY = "wss://relay.primal.net";
  * route needs nothing from this list.
  */
 export function advertisedRelays(): string[] {
-  const configured = env.VITE_NIP85_RELAY_URL.trim().replace(/\/+$/, "");
   // A deployment that configures `http://…` gets it back unchanged from
   // `RelayPool.relay()` — that only runs `normalizeURL`, never
   // `ensureWebSocketURL` — and `new WebSocket()` then throws on the scheme,
   // taking NIP-46 down with it. Fix the scheme here, where the value enters.
-  return [safeRelayURL(configured) ?? FALLBACK_NIP46_RELAY];
+  const configured = (value: string) => safeRelayURL(value.trim().replace(/\/+$/, ""));
+  return [configured(env.VITE_NIP46_RELAY_URL) ?? configured(env.VITE_NIP85_RELAY_URL) ?? FALLBACK_NIP46_RELAY];
+}
+
+/** The most relays a signer may move us onto: each is a subscription held for the session. */
+const MAX_SIGNER_RELAYS = 8;
+
+/** The relays a `switch_relays` answer names, as it spells them: an array, or the same as a JSON string. */
+export function relaysNamed(result: unknown): string[] | null {
+  let list: unknown = result;
+  if (typeof result === "string") {
+    try {
+      list = JSON.parse(result);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(list)) return null;
+  const seen = new Set<string>();
+  const relays: string[] = [];
+  for (const url of list) {
+    const key = typeof url === "string" ? safeRelayURL(url.trim()) : null;
+    if (!key || seen.has(key) || relays.length === MAX_SIGNER_RELAYS) continue;
+    seen.add(key);
+    relays.push((url as string).trim());
+  }
+  return relays.length ? relays : null;
+}
+
+function sameRelays(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((relay) => b.includes(relay));
 }
 
 /** `ws(s)://` or nothing. An unparseable configured value must not be advertised. */
@@ -353,9 +381,19 @@ export class RemoteSigner extends NostrConnectSigner {
    * precisely the signer the feature exists for.
    */
   override async switchRelays(): Promise<string[] | null> {
-    const result = await withTimeout(super.switchRelays(), REQUEST_TIMEOUT_MS);
+    const result: unknown = await withTimeout(super.switchRelays(), REQUEST_TIMEOUT_MS);
+    // The library moves on an array only, and to it as it came. Amber answers a JSON string.
+    const named = relaysNamed(result);
+    if (named) {
+      const moved = !sameRelays(named, this.relays);
+      this.relays = named;
+      if (moved && this.listening) {
+        await this.close();
+        await this.open();
+      }
+    }
     this.isConnected = true;
-    return result;
+    return named;
   }
 
   /**

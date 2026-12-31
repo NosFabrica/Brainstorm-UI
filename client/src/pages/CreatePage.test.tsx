@@ -1,14 +1,19 @@
 // @vitest-environment jsdom
 /** The Create page (/create): posts, threads and articles, kept as they are typed and published when their writer says. */
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
-import { AssistantContext, type Assistant } from "@/hooks/useAssistant";
+import { AssistantContext, type Assistant, type ChatDraft } from "@/hooks/useAssistant";
 import { newArticle, type ArticleDraft } from "@/lib/articles/article";
 import { articleDraft, articleDrafts, keepArticle, keepSyncRow } from "@/lib/articles/drafts";
 import { wordsOf } from "@/lib/articles/sync";
-import { keepPostDraft, postDrafts } from "@/lib/postDrafts";
+import { answerDrafts, keepAnswerDraft } from "@/lib/answerDrafts";
+import { closeAnswer, useOpenAnswer } from "@/lib/answerBox";
+import { keepPostDraft, keepPostsMet, postDraft, postDrafts } from "@/lib/postDrafts";
+import type { PostOffer } from "@/lib/postOffers";
+import { POST_RULES } from "@/lib/postSync";
+import { AssistantPageContext, type BesidePage } from "@/hooks/useAssistantPage";
 
 const h = vi.hoisted(() => ({
   publish: vi.fn(),
@@ -18,23 +23,32 @@ const h = vi.hoisted(() => ({
   outside: false,
   syncNow: vi.fn(),
   left: vi.fn(),
-  flags: { photos: true, chatThreads: true },
+  flags: { photos: true, chatThreads: true, articles: true, chatReplies: true, chatComments: true, chatQuotes: true },
   open: vi.fn(),
   send: vi.fn(),
+  recent: {} as Record<number, object[]>,
+  settled: true,
   photoProps: null as null | { send: (f: File) => Promise<string>; onSending: (n: number) => void },
 }));
 const me = "a".repeat(64);
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({
   useActiveAccountDisplay: () => ({ pubkey: "a".repeat(64), displayName: "Reader" }),
 }));
-vi.mock("@/services/articleSync", () => ({
-  useArticleSync: () => h.sync,
-  syncArticles: h.syncNow,
+vi.mock("@/services/draftSync", () => ({
+  useDraftSync: () => h.sync,
+  syncDrafts: h.syncNow,
   sendOnLeaving: h.left,
   beforeMeeting: () => () => {},
   asksOutside: () => h.outside,
 }));
 vi.mock("@/config/featureFlags", async (real) => ({ ...(await real<object>()), FEATURES: h.flags }));
+vi.mock("@/hooks/useRecentByKinds", () => ({
+  useRecentByKinds: (_: string, [kind]: number[]) => ({
+    events: h.recent[kind] ?? [],
+    loading: !h.settled && !h.recent[kind]?.length,
+    settled: h.settled,
+  }),
+}));
 vi.mock("@/services/photos", () => ({
   openPhoto: h.open,
   makePhoto: async (file: File, cover?: object) => ({ blob: file, size: { w: 1600, h: 900 }, cover }),
@@ -86,6 +100,8 @@ beforeEach(() => {
   h.left.mockReset();
   h.sync = { state: "synced", long: [] };
   h.outside = false;
+  h.recent = {};
+  h.settled = true;
   h.flags.photos = true;
   h.send.mockReset();
   h.open.mockReset().mockResolvedValue({ url: "blob:x", size: { w: 1600, h: 1600 }, close: () => {} });
@@ -107,7 +123,7 @@ describe("writing a post", () => {
     fireEvent.change(post(), { target: { value: "The last tram left at 12:52." } });
     expect(postDrafts(me)[0]).toMatchObject({ text: "The last tram left at 12:52." });
     expect(here()).toBe(`/create/${postDrafts(me)[0].id}`);
-    expect(screen.getByRole("status").textContent).toBe("Saved in this browser");
+    expect(screen.getByRole("status").textContent).toBe("Saved · only you can see this");
   });
 
   it("goes out in one press, and is shown; its draft is gone", async () => {
@@ -313,17 +329,12 @@ describe("drafts already begun", () => {
     fireEvent.click(screen.getByRole("link", { name: /First words/ }));
     expect(post().value).toBe("First words\nand more");
   });
-  it("offers to sync articles, and says that posts stay here", () => {
+  it("offers to sync them, posts too", () => {
     h.sync = { state: "off", long: [] };
-    draftPost("two", "Hello");
-    const page = open("/create/drafts");
-    expect(screen.getByRole("button", { name: "Sync my drafts" })).toBeTruthy();
-    expect(screen.getByText(/Posts stay in this browser until you publish them/)).toBeTruthy();
-    page.unmount();
     localStorage.clear();
     draftPost("two", "Hello");
     open("/create/drafts");
-    expect(screen.queryByRole("button", { name: "Sync my drafts" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Sync my drafts" })).toBeTruthy();
   });
   it("say what stays, where a thread partly out is discarded", async () => {
     draftPost("two", "One", { then: ["Two"], sent: { out: [sentPost("a")] } });
@@ -462,6 +473,167 @@ describe("with the assistant beside it", () => {
   });
 });
 
+describe("a post, with Brainstorm beside it", () => {
+  const offer = (offers: PostOffer[]) => act(() => void keepPostDraft(me, { ...postDraft(me, "one")!, offers }));
+  const one = (post: number, ...ways: string[]): PostOffer => ({ post, ways: ways.map((w) => [w]), people: [] });
+  const beside = (path: string) => {
+    const setOnScreen = vi.fn();
+    const room = vi.fn();
+    const assistant = { setOnScreen, open: () => (room.mock.lastCall![0] as BesidePage).open() };
+    at = memoryLocation({ path, record: true });
+    render(
+      <AssistantContext.Provider value={assistant as unknown as Assistant}>
+        <AssistantPageContext.Provider value={{ beside: room, hold: () => {} }}>
+          <Router hook={at.hook}>
+            <WritePage />
+          </Router>
+        </AssistantPageContext.Provider>
+      </AssistantContext.Provider>,
+    );
+    return { on: () => setOnScreen.mock.lastCall![0] };
+  };
+
+  it("offers other words under it, and leaves the writer's until one is used", () => {
+    draftPost("one", "The last tram left early.");
+    open("/create/one");
+    offer([one(0, "Early again.", "It left early.")]);
+    expect(post().value).toBe("The last tram left early.");
+    press(/It left early/);
+    expect(post().value).toBe("It left early.");
+    expect(postDraft(me, "one")).toMatchObject({ text: "It left early.", offers: [] });
+    expect(screen.queryByRole("button", { name: /Early again/ })).toBeNull();
+    press("Undo");
+    expect(post().value).toBe("The last tram left early.");
+    expect(screen.getByRole("button", { name: /Early again/ })).toBeTruthy();
+  });
+
+  it("leaves the keyboard up as something in it is pressed, so the phone's bar doesn't come back under the finger", () => {
+    draftPost("one", "One");
+    open("/create/one");
+    offer([one(0, "Uno")]);
+    for (const name of ["Keep mine", "Add another post"])
+      expect(fireEvent.mouseDown(screen.getByRole("button", { name }))).toBe(false);
+    expect(fireEvent.mouseDown(post())).toBe(true);
+  });
+
+  it("undoes without losing what was offered since", () => {
+    draftPost("one", "One");
+    open("/create/one");
+    offer([one(0, "Uno")]);
+    press(/Uno/);
+    offer([{ ways: [["First", "Second"]], people: [] }]);
+    press("Undo");
+    expect(post().value).toBe("One");
+    expect(screen.getByText("As a thread of 2")).toBeTruthy();
+  });
+
+  it("can't undo into a thread that is partly out", async () => {
+    draftPost("one", "One");
+    open("/create/one");
+    offer([{ ways: [["First", "Second"]], people: [] }]);
+    press(/Use this$/);
+    h.thread.mockImplementation(async (_: unknown, __: unknown, step: (now: object) => void) => {
+      step({ out: [sentPost("a")] });
+      throw new Error("No relay took the post.");
+    });
+    press(/Publish all/);
+    await screen.findByText(/1 of 2 published/);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("stays with its post as empty ones are dropped, and one that comes meanwhile is kept", async () => {
+    draftPost("one", "", { then: ["Two", "Three"], offers: [one(1, "2")] });
+    open("/create/one");
+    let fail = (_: Error) => {};
+    h.thread.mockImplementation(() => new Promise((_, no) => (fail = no)));
+    press(/Publish all/);
+    expect(postDraft(me, "one")).toMatchObject({ text: "Two", then: ["Three"], offers: [one(0, "2")] });
+    offer([one(0, "2"), one(1, "3")]);
+    await act(async () => fail(new Error("No relay took the post.")));
+    press(/^3/);
+    expect(postDraft(me, "one")).toMatchObject({ text: "Two", then: ["3"], offers: [one(0, "2")] });
+  });
+
+  it("is there again when an article it was looked at as is a post again", async () => {
+    draftPost("one", "One", { offers: [one(0, "Uno")] });
+    open("/create/one");
+    fireEvent.click(screen.getAllByRole("button", { name: "Article" })[0]);
+    await screen.findByLabelText("Your story");
+    fireEvent.click(screen.getAllByRole("button", { name: "Post" })[0]);
+    expect(screen.getByRole("button", { name: /Uno/ })).toBeTruthy();
+  });
+
+  it("has nothing to undo once it was written further on elsewhere", () => {
+    draftPost("one", "One");
+    open("/create/one");
+    offer([one(0, "Uno")]);
+    press(/Uno/);
+    act(() => void keepPostDraft(me, { ...postDraft(me, "one")!, text: "From the phone" }));
+    expect(post().value).toBe("From the phone");
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("keeps the writer's own, and what is typed meanwhile", () => {
+    draftPost("one", "One");
+    open("/create/one");
+    offer([one(0, "Uno")]);
+    fireEvent.change(post(), { target: { value: "One, and more" } });
+    expect(screen.getByRole("button", { name: /Uno/ })).toBeTruthy();
+    press("Keep mine");
+    expect(postDraft(me, "one")).toMatchObject({ text: "One, and more", offers: [] });
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("puts a thread in its place, whom it names with it", () => {
+    draftPost("one", "All of it");
+    open("/create/one");
+    const people = [{ name: "Maria", pubkey: "b".repeat(64), choices: [] }];
+    offer([{ ways: [["First @Maria", "Second"]], people }]);
+    expect(screen.getByText("As a thread of 2")).toBeTruthy();
+    press(/Use this$/);
+    expect(post(2).value).toBe("Second");
+    expect(postDraft(me, "one")).toMatchObject({ text: "First @Maria", then: ["Second"], people });
+  });
+
+  it("follows its post in a thread as another is taken out", () => {
+    draftPost("one", "One", { then: ["Two", "Three"] });
+    open("/create/one");
+    offer([one(2, "3")]);
+    press("Take out post 2");
+    press(/^3/);
+    expect(postDraft(me, "one")).toMatchObject({ text: "One", then: ["3"] });
+  });
+
+  it("shows what was drafted into an empty one, under its address, and says what is on screen", () => {
+    const { on } = beside("/create");
+    expect(on()).toMatchObject({ kind: "draft", begun: false, posts: 1 });
+    const { id } = on();
+    act(() => void draftPost(id, "Drafted.", { then: ["More."] }));
+    expect(post().value).toBe("Drafted.");
+    expect(here()).toBe(`/create/${id}`);
+    expect(on()).toEqual({ kind: "draft", id, begun: true, posts: 2 });
+  });
+
+  it("opens from Help, and stays open as the post becomes an article", async () => {
+    beside("/create");
+    press("Help");
+    expect(screen.getByRole("complementary", { name: "Help from Brainstorm" })).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "Article" })[0]);
+    await screen.findByLabelText("Your story");
+    expect(screen.getByRole("complementary", { name: "Help from Brainstorm" })).toBeTruthy();
+    // Gone from what is being written, the next one opens without it.
+    act(() => at.navigate("/create/drafts"));
+    act(() => at.navigate("/create"));
+    expect(post().value).toBe("");
+    expect(screen.queryByRole("complementary", { name: "Help from Brainstorm" })).toBeNull();
+  });
+
+  it("has no Help where there is no assistant", () => {
+    open("/create");
+    expect(screen.queryByRole("button", { name: "Help" })).toBeNull();
+  });
+});
+
 describe("on the writer's other devices", () => {
   const keep = () => keepArticle(me, { ...newArticle("one"), title: "Night trams", body: "Words." });
   const cloud = async (name: RegExp) => fireEvent.click(await screen.findByRole("button", { name }));
@@ -534,6 +706,186 @@ describe("on the writer's other devices", () => {
     expect(screen.getByText(/From your other device/)).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Discard Night trams" })[0]);
     expect(await screen.findByText(/deletes it from all your devices/)).toBeTruthy();
+  });
+});
+
+describe("one home for every draft", () => {
+  const trams = {
+    id: "c".repeat(64),
+    pubkey: "b".repeat(64),
+    kind: 1,
+    tags: [],
+    content: "Trams stop at one.",
+    created_at: 1,
+    sig: "s",
+  };
+  let waiting: ChatDraft[] = [];
+  let hear = (_: ChatDraft[]) => {};
+  /** What Brainstorm drafted: the page hears of it from the assistant, and never reads its chats. */
+  const drafted = (key: string, words: string, more: Partial<ChatDraft> = {}) => {
+    const gone = () => {
+      waiting = waiting.filter((d) => d.key !== key);
+      hear(waiting);
+    };
+    const draft: ChatDraft = { chat: "one", key, at: Date.now(), words, is: "post", discard: gone, ...more };
+    if (draft.is === "post")
+      draft.toCreate = () => (keepPostDraft(me, { id: "moved", text: words, people: [] }), gone(), "moved");
+    waiting = [draft, ...waiting];
+    hear(waiting);
+  };
+  beforeEach(() => {
+    waiting = [];
+    hear = () => {};
+  });
+  const withChat = (path: string) => {
+    const opened = vi.fn();
+    const watchDrafts = (told: typeof hear) => {
+      hear = told;
+      told(waiting);
+      return () => void (hear = () => {});
+    };
+    at = memoryLocation({ path, record: true });
+    render(
+      <AssistantContext.Provider value={{ open: opened, setOnScreen: vi.fn(), watchDrafts } as unknown as Assistant}>
+        <Router hook={at.hook}>
+          <WritePage />
+        </Router>
+      </AssistantContext.Provider>,
+    );
+    return opened;
+  };
+  const row = (words: RegExp) => screen.getAllByRole("listitem").find((r) => words.test(r.textContent ?? ""))!;
+
+  it("has those Brainstorm drafted, and one is taken here to go on with", async () => {
+    drafted("p", "From the chat", { then: 1 });
+    withChat("/create/drafts");
+    expect(row(/From the chat/).textContent).toMatch(/Thread of 2 · From Brainstorm/);
+    fireEvent.click(within(row(/From the chat/)).getByRole("button", { name: /Open in Create/ }));
+    expect(post().value).toBe("From the chat");
+    expect(waiting).toEqual([]);
+    expect(here()).toBe("/create/moved");
+  });
+
+  it("opens one it can't hold where it is published from: at its card in its chat", () => {
+    drafted("p", "Me too", { is: "reply", author: "Ana" });
+    const opened = withChat("/create/drafts");
+    expect(row(/Me too/).textContent).toMatch(/Reply to Ana · From Brainstorm/);
+    fireEvent.click(within(row(/Me too/)).getByRole("button", { name: /Open in chat/ }));
+    expect(opened).toHaveBeenCalledWith({ draft: { chat: "one", key: "p" } });
+    expect(waiting).toHaveLength(1);
+  });
+
+  it("has the answers begun under posts, each opening at its post", () => {
+    keepAnswerDraft(me, { as: "reply", on: { event: trams, author: "Ana" }, text: "until one", people: [] });
+    withChat("/create/drafts");
+    expect(row(/until one/).textContent).toMatch(/Reply to Ana/);
+    fireEvent.click(within(row(/until one/)).getByRole("button", { name: /Open the post/ }));
+    expect(here()).toMatch(/^\/e\//);
+    expect(renderHook(() => useOpenAnswer()).result.current).toEqual({ on: trams.id, as: "reply" });
+    act(() => closeAnswer());
+  });
+
+  it("discards either, saying it is only in this browser", async () => {
+    drafted("p", "From the chat");
+    keepAnswerDraft(me, { as: "reply", on: { event: trams, author: "Ana" }, text: "until one", people: [] });
+    withChat("/create/drafts");
+    press("Discard From the chat");
+    expect(await screen.findByText(/only saved in this browser/)).toBeTruthy();
+    press("Discard");
+    await waitFor(() => expect(waiting).toEqual([]));
+    await waitFor(() => expect(screen.queryByRole("alertdialog") ?? screen.queryByRole("dialog")).toBeNull());
+    press("Discard until one");
+    await screen.findByText(/only saved in this browser/);
+    press("Discard");
+    await waitFor(() => expect(answerDrafts(me)).toEqual([]));
+  });
+
+  it("counts them all beside what is being written, and hears of one drafted meanwhile", async () => {
+    drafted("p", "From the chat");
+    draftPost("two", "Hello");
+    withChat("/create");
+    expect(screen.getAllByRole("link", { name: "Drafts 2" }).length).toBeGreaterThan(0);
+    act(() => drafted("q", "Another"));
+    expect(screen.getAllByRole("link", { name: "Drafts 3" }).length).toBeGreaterThan(0);
+  });
+
+  it("says a post is on their other devices, and that discarding it takes it from them", async () => {
+    draftPost("two", "Hello");
+    keepPostsMet(me, { drafts: { two: { event: "e", at: 1, words: POST_RULES.wordsOf(postDraft(me, "two")!) } } });
+    const page = open("/create/two");
+    expect(screen.getByRole("button", { name: "On all your devices" })).toBeTruthy();
+    page.unmount();
+    expect(h.left).toHaveBeenCalledWith(me);
+    open("/create/drafts");
+    press("Discard Hello");
+    expect(await screen.findByText(/deletes it from all your devices/)).toBeTruthy();
+  });
+
+  it("takes in what another device wrote into the post on screen", () => {
+    draftPost("two", "Hello");
+    open("/create/two");
+    act(() => void draftPost("two", "Hello from the phone", { then: ["and more"] }));
+    expect(post().value).toBe("Hello from the phone");
+    expect(post(2).value).toBe("and more");
+    fireEvent.change(post(2), { target: { value: "and more here" } });
+    expect(postDraft(me, "two")).toMatchObject({ text: "Hello from the phone", then: ["and more here"] });
+  });
+});
+
+describe("what they published", () => {
+  const note = (id: string, content: string, created_at: number, tags: string[][] = []) => ({
+    ...sentPost(id),
+    content,
+    created_at,
+    tags,
+  });
+  const article = {
+    ...sentPost("d"),
+    kind: 30023,
+    content: "The 28 stops here.\n\n## Nights\n\n**Late.**",
+    created_at: 1_700_000_300,
+    tags: [
+      ["d", "night-trams"],
+      ["title", "Night trams"],
+    ],
+  };
+
+  it("is a tab beside the drafts: their posts and articles, the newest first, and no replies", () => {
+    h.recent = {
+      1: [
+        note("a", "The last tram left.\nMore", 1_700_000_400),
+        note("b", "A reply", 1_700_000_350, [["e", "f".repeat(64), "", "root"]]),
+      ],
+      30023: [article],
+    };
+    open("/create/drafts");
+    press("Published");
+    expect(here()).toBe("/create/published");
+    const rows = screen.getAllByRole("listitem").map((r) => r.textContent);
+    expect(rows).toEqual([
+      expect.stringMatching(/^The last tram left\.Post/),
+      expect.stringMatching(/^Night tramsArticle/),
+    ]);
+    expect(screen.getByRole("link", { name: /The last tram/ }).getAttribute("href")).toMatch(/^\/e\//);
+    expect(screen.queryByText(/Scheduled/)).toBeNull();
+  });
+
+  it("opens an article to be changed", () => {
+    h.recent = { 30023: [article] };
+    open("/create/published");
+    press("Edit Night trams");
+    expect(here()).toBe(`/create/${articleDrafts(me)[0].id}`);
+    expect(articleDrafts(me)[0]).toMatchObject({ title: "Night trams", published: { d: "night-trams" } });
+  });
+
+  it("says it is looking, and then that there is nothing", () => {
+    h.settled = false;
+    const page = open("/create/published");
+    expect(screen.getByText(/Looking for what you've published/)).toBeTruthy();
+    page.unmount();
+    h.settled = true;
+    open("/create/published");
+    expect(screen.getByText("Nothing published yet")).toBeTruthy();
   });
 });
 

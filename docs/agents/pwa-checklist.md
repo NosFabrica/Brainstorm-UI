@@ -6,7 +6,7 @@ real Android phone (Chrome), after a change to the manifest, `index.html`'s
 head, the service worker, notifications or the resume path.
 
 Install first: iPhone — Share → Add to Home Screen; Android — the account
-menu's "Install the app", or Chrome's ⋮ → Install app.
+menu's "Help & more" → "Install the app", or Chrome's ⋮ → Install app.
 
 | Check                | How                                                              | Expect                                                                                             |
 | -------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |

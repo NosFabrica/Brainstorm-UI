@@ -433,6 +433,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   // narrow one. Null until the page knows enough to say how it starts, or the reader says;
   // from then on it is the reader's, and never opens or shuts by itself.
   const narrow = useIsMobile(PANEL_BESIDE);
+  const phone = useIsMobile();
   const [panel, setPanel] = useState<boolean | null>(null);
   const [barOpen, setBarOpen] = useState<BarOpen>(null);
   const panelId = useId();
@@ -454,11 +455,18 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const [unsaved, setUnsaved] = useState(false);
   const leaveSettings = (then: () => void) => (settingsRef.current ? settingsRef.current.leave(then) : then());
   const shutPanel = () => leaveSettings(() => setPanel(false));
+  // Pressing for the panel is asking for what is in it: an account locked here is unlocked on the
+  // way, once for the settings and the AI key both, and a signer that didn't answer is asked again.
+  const openPanel = () => {
+    setPanel(true);
+    if (scheduleState.status === "locked" || scheduleState.status === "failed") scheduleState.reveal();
+    if (keys.status === "locked") keys.reveal();
+  };
   const askPrint = () =>
     leaveSettings(() => {
       settingsRef.current?.home();
       printWanted.current = true;
-      setPanel(true);
+      openPanel();
       setPrintAsked((n) => n + 1);
     });
   useEffect(() => {
@@ -818,6 +826,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       return {
         kind: run.settled ? "ready-now" : "turned-away",
         label: run.settled ? "Print today's" : "Not printed",
+        short: run.settled ? "Print" : undefined,
         state: run.settled ? "do" : "trouble",
         details: {
           title: run.settled ? "Your ranking is ready now" : "Not printed yet",
@@ -872,7 +881,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     if (onToday && justPublished) return { kind: "published", label: "Published", state: "done" };
     // Beside the open panel it would be a second Print.
     if (!today && sitesKnown && !checking && !(panelOpen && !narrow)) {
-      return { kind: "print", label: "Print today's", state: "do", icon: Printer, onPress: again };
+      return { kind: "print", label: "Print today's", short: "Print", state: "do", icon: Printer, onPress: again };
     }
     return null;
   })();
@@ -1139,6 +1148,26 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     );
   }
 
+  const bar = (
+    <PaperBar
+      narrow={narrow}
+      phone={phone}
+      papers={papers}
+      current={asked ?? latest?.day ?? TODAY}
+      onPick={openPaper}
+      // With no paper on the page there is room to say it there.
+      action={viewed || !action?.details ? action : null}
+      link={viewedLink}
+      onDownload={viewed?.html ? () => download(viewed) : null}
+      about={viewed && <AboutEdition page={pubkey ? withFacts(pubkey, viewed) : viewed} zone={when.zone} />}
+      open={barOpen}
+      onOpen={setBarOpen}
+      panelOpen={panelOpen}
+      panelId={panelId}
+      onTogglePanel={() => (panelOpen ? shutPanel() : openPanel())}
+    />
+  );
+
   return (
     <TooltipProvider delayDuration={300}>
       {/* One page in every state, and it reads like a reader: the paper has the whole window and
@@ -1151,16 +1180,16 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
         data-testid="front-page-view"
         data-reading={reading.away}
       >
-        {/* The page is all paper and panel, with no corner to spare for a floating button: it
-            stood over the text wherever the reader scrolled. It is given a place in the header. */}
+        {/* One bar, the app's with the page's in it. The page is all paper and panel, with no corner
+            to spare for the chat's floating button: it is given a place here too. */}
         <div
-          ref={reading.header}
-          className={cn("relative z-40 shrink-0 bg-background", SLIDE)}
+          ref={reading.bar}
+          className={cn("relative z-30 shrink-0 bg-background", SLIDE)}
           style={slid(reading.up)}
           // The Tab key gets to it while it is away: it comes back.
           onFocusCapture={showBars}
         >
-          {user && <AppHeader user={user} onLogout={() => logout()} cornerDock />}
+          {user ? <AppHeader user={user} onLogout={() => logout()} cornerDock page={bar} /> : bar}
         </div>
         <main
           className="flex min-h-0 flex-1 flex-col"
@@ -1173,36 +1202,13 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           }
           data-day={viewing?.day}
         >
-          <div
-            ref={reading.bar}
-            className={cn("relative z-30 shrink-0 border-b border-border bg-background", SLIDE)}
-            style={slid(reading.up)}
-            onFocusCapture={showBars}
-          >
-            <PaperBar
-              narrow={narrow}
-              title={
-                viewed
-                  ? editionFullDate(viewed.printedAt, when.zone)
-                  : askedMissing && asked
-                    ? editionFullDate(Date.parse(`${asked}T12:00:00Z`), when.zone)
-                    : "The Observer"
-              }
-              papers={papers}
-              current={asked ?? latest?.day ?? TODAY}
-              onPick={openPaper}
-              // With no paper on the page there is room to say it there.
-              action={viewed || !action?.details ? action : null}
-              link={viewedLink}
-              onDownload={viewed?.html ? () => download(viewed) : null}
-              about={viewed && <AboutEdition page={pubkey ? withFacts(pubkey, viewed) : viewed} zone={when.zone} />}
-              open={barOpen}
-              onOpen={setBarOpen}
-              panelOpen={panelOpen}
-              panelId={panelId}
-              onTogglePanel={() => (panelOpen ? shutPanel() : setPanel(true))}
-            />
-          </div>
+          <h1 className="sr-only" data-testid="front-page-day">
+            {viewed
+              ? editionFullDate(viewed.printedAt, when.zone)
+              : askedMissing && asked
+                ? editionFullDate(Date.parse(`${asked}T12:00:00Z`), when.zone)
+                : "The Observer"}
+          </h1>
           {/* The one line read out as a print goes on: the step, never the clock or the log. */}
           {run.state === "running" && <PrintStatus progress={job!.progress} />}
           {viewed && viewing ? (
@@ -1288,7 +1294,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       {narrow && (
         <Drawer
           open={panelOpen}
-          onOpenChange={(open) => (open ? setPanel(true) : shutPanel())}
+          onOpenChange={(open) => (open ? openPanel() : shutPanel())}
           // Pulled down it would be gone before it could ask: with changes not saved it stays.
           dismissible={!unsaved}
           shouldScaleBackground={false}
@@ -1349,8 +1355,8 @@ function useJustPublished(state: PublishState["state"]): boolean {
 const UNLOCK_GUARD_MS = 600;
 
 /**
- * Unlocking puts other controls where Unlock was: Print, and the switch that turns the mornings
- * off. The second click of a double-click would land on them, so for a moment after the
+ * Opening the settings puts other controls where its button was: Print, and the switch that turns
+ * the mornings off. The second click of a double-click would land on them, so for a moment after the
  * schedule opens the panel takes no click.
  */
 function useUnlockGuard(status: string): (e: React.MouseEvent) => void {

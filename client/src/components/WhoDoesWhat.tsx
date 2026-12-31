@@ -7,7 +7,7 @@
  * person who has read them once reads them everywhere: in the chat that adds to lists, and where
  * a key is given to the Assistant.
  */
-import { MonitorSmartphone, PenLine, Server, Wallet } from "lucide-react";
+import { Cpu, MonitorSmartphone, PenLine, Server, Wallet } from "lucide-react";
 
 /** Who an AI runs as. */
 export type Runner = "you" | "assistant";
@@ -23,10 +23,22 @@ const RUNS: Record<Runner, string> = {
 
 /**
  * `pays`: the key that is spent, as the place it's drawn would call it.
+ * `model`: the model that thinks, where one is chosen and it isn't said beside the rows.
  * `prefix`: what the rows' test ids start with, by where they're drawn.
  */
-export function WhoDoesWhat({ runner, pays, prefix }: { runner: Runner; pays: string; prefix: string }) {
+export function WhoDoesWhat({
+  runner,
+  pays,
+  model,
+  prefix,
+}: {
+  runner: Runner;
+  pays: string;
+  model?: string;
+  prefix: string;
+}) {
   const rows = [
+    ...(model ? [{ id: `${prefix}-who-model`, label: "Model", says: model, Icon: Cpu }] : []),
     { id: `${prefix}-who-pays`, label: "Pays", says: pays, Icon: Wallet },
     { id: `${prefix}-who-signs`, label: "Signs", says: SIGNS[runner], Icon: PenLine },
     {
@@ -42,7 +54,7 @@ export function WhoDoesWhat({ runner, pays, prefix }: { runner: Runner; pays: st
         <div key={id} className="flex items-start gap-2 text-left" data-testid={id}>
           <Icon className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
           <dt className="w-12 shrink-0 text-slate-500 dark:text-slate-400">{label}</dt>
-          <dd className="min-w-0 text-slate-800 dark:text-slate-100">{says}</dd>
+          <dd className="min-w-0 break-words text-slate-800 dark:text-slate-100">{says}</dd>
         </div>
       ))}
     </dl>

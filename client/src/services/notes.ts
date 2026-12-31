@@ -14,6 +14,7 @@ import type { ArticleDraft } from "@/lib/articles/article";
 import { articleTemplate } from "@/lib/articles/template";
 import { madeTemplate, type MadeWords } from "@/lib/making";
 import { addressOf, cantAnswer, postTemplate, textsOf, unpicked, type PostWords } from "@/lib/postTemplate";
+import { missing } from "@/lib/postFiles";
 import { reactionTemplate } from "@/lib/reactionTemplate";
 import { repostTemplate } from "@/lib/repostTemplate";
 import { outboxRelaysFromDb, relayHintFor, tagWithHint } from "@/lib/relayRouting";
@@ -21,7 +22,16 @@ import { publishToRelays } from "@/services/nostr";
 
 /** Signs and publishes a post. Throws when it isn't ready or isn't signed, or no relay takes it. */
 export async function publishNote(post: PostWords): Promise<NostrEvent> {
-  if (!post.text.trim()) throw new Error("There's nothing in this post to publish.");
+  const as = post.as ?? "post";
+  const needs = missing(as, post);
+  if (needs)
+    throw new Error(
+      needs === "words"
+        ? "There's nothing in this post to publish."
+        : needs === "title"
+          ? "Give it a title first."
+          : `Add ${as === "photos" ? "a photo" : as === "video" ? "a video" : "audio"} first.`,
+    );
   const who = unpicked(post)[0];
   if (who) throw new Error(`Pick which ${who.name} you mean first.`);
   const account = requireActiveAccount();
@@ -55,7 +65,9 @@ export async function publishThread(
   onStep: (now: ThreadSent) => void,
 ): Promise<NostrEvent[]> {
   const texts = textsOf(post);
-  if (texts.some((text) => !text.trim())) throw new Error("There's nothing in one of these posts to publish.");
+  // Its first can be files alone.
+  if (texts.some((text, i) => !text.trim() && (i > 0 || !post.files?.length)))
+    throw new Error("There's nothing in one of these posts to publish.");
   const who = unpicked(post)[0];
   if (who) throw new Error(`Pick which ${who.name} you mean first.`);
   const account = requireActiveAccount();

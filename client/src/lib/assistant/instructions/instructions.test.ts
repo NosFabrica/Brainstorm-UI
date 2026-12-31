@@ -12,7 +12,7 @@ import { assistantTurn } from "@/lib/assistant/turn";
 import type { ModelRequest, TurnDeps } from "@/lib/assistant/types";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import { LISTS } from "@/test/assistantEval/fixtures";
-import { evalDeps } from "@/test/assistantEval/toolHarness";
+import { evalDeps, writingNow } from "@/test/assistantEval/toolHarness";
 import { parseInstruction, problemsAcross } from "./format";
 import { readInstructions, SKILLS_DIR } from "./plugin";
 import { INSTRUCTIONS, libraryFor, readInstruction, slashMenu } from "./registry";
@@ -94,6 +94,7 @@ async function everyTool(): Promise<Set<string>> {
       write: { newest: async () => null, relay: (url) => url, held: () => undefined },
     },
     screen: { on: { kind: "topic", tag: "trams" }, read: async () => ({ found: [], total: 0 }) },
+    onPage: writingNow(["gm"]),
     tail: () => "t",
   };
   // A conversation that has worked with relays already is offered their tools whole.

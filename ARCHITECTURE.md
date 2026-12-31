@@ -117,7 +117,11 @@ Our search relay (`VITE_SEARCH_RELAY_URL`, `wss://search.brainstorm.world/`) is
 in both read floors (`PROFILE_RELAYS`, `CONTENT_RELAYS`): it indexes far more
 than the public relays. It refuses a plain read without sign-in, so the pool's
 relay adds the NIP-50 `include:spam` token to any filter sent there that has no
-`search` of its own (`withSearchToken`, `lib/relayPool.ts`). It is an index, not
+`search` of its own (`withSearchToken`, `lib/relayPool.ts`). A scores relay of the
+same kind gets it too: one whose NIP-11 document names the `include:spam` extension
+(`lib/readToken.ts`), which the pool waits on for the deployment's own
+(`VITE_NIP85_RELAY_URL`). A remote signer is paired on `VITE_NIP46_RELAY_URL`, else
+the NIP-85 relay (`accounts/remote-signer.ts`). The search relay is an index, not
 a publish target: publishes leave it out. One exception fills its gaps: an event
 page (`/e/…`) asks search and the pointer's relays (its first few hints beside
 the floor) at once, shows whichever answers first, and hands search a copy it
@@ -325,16 +329,22 @@ screen size. `scripts/pwa-assets.mjs` draws all the raster art from `favicon.svg
   published. It opens on an empty post (`components/write/WritePost`), which can go on into a thread and is
   published in one press; asked to, it turns into an article with its words kept (`lib/turnInto`). What the
   other kind can't hold (a title, formatting, photos, the people named) is never let go of: the first stays
-  among the drafts, listed at `/create/drafts`. Posts begun here are kept in the browser only
-  (`lib/postDrafts`). `/write`, where articles were written before, redirects.
+  among the drafts, listed at `/create/drafts`. That list is every draft the person has: the posts
+  (`lib/postDrafts`) and articles begun here, the answers begun under posts, and what waits in the chat.
+  The chat hands those over (`useAssistant().watchDrafts`), since a page can't read its store; a post
+  drafted there moves here with "Open in Create". Beside it, `/create/published` lists their own posts and
+  articles from the EventStore. **Events and polls** are under More (staging only, `FEATURES.chatEvents` and
+  `chatPolls`; `components/write/WriteMade`): each is a draft among the posts (`PostDraft.makes`), filled in
+  with the fields the chat's cards have (`components/share/MadeParts`) and looked over before it goes out. `/write`, where articles were written before, redirects.
 - **Articles** (on the same page): long-form content (kind 30023)
   written in place, set as the reader sets it. The editor is ProseMirror and loads with the page
   (`components/write`); what it holds, keeps and publishes is Markdown (`lib/articles`), and what it
   can't write (a table, HTML) it gives back letter for letter. Drafts are kept in the browser, per
-  account, and outlast signing out. Each also goes to the writer's own relays, encrypted to their key
-  (kind 31234, NIP-37; `services/articleSync`), for their other devices: by itself with a key held
+  account, and outlast signing out. Each, and each post begun here, also goes to the writer's own relays, encrypted to their key
+  (kind 31234, NIP-37; `services/draftSync`), for their other devices: by itself with a key held
   here, and with an outside signer only once they press for it. Written further on two devices, both
-  versions are kept (`lib/articles/sync`). A suggested change is kept beside the draft and drawn over the
+  versions are kept (`lib/draftMeet`). A thread that stopped partway stays on the device publishing it, so
+  it can't go out twice. A suggested change is kept beside the draft and drawn over the
   story: it becomes the words only when the writer keeps it. The chat plans and drafts one
   (`lib/assistant/articles`) and sits beside it on its page (`useAssistantPage` `beside`); the two
   meet only in the kept draft, so what is typed meanwhile is never written over.
@@ -343,6 +353,12 @@ screen size. `scripts/pwa-assets.mjs` draws all the raster art from `favicon.svg
   first, which turns it upright, sizes it and drops what the camera wrote in it. In the story one is a
   Markdown image, its title the caption; sizes travel as `imeta` tags (NIP-92), so a page holds each
   one's place before it loads. A photo is sent as it is added: its address works before the article is published.
+  The same switch adds photos, a video or audio to a post, and photo sets and videos as things of their own
+  (`lib/postFiles` holds the rules; `lib/postTemplate` makes kinds 1, 20, 21 and 22). They stay one post draft, its
+  `as` saying what it is made as, so switching loses nothing. `services/postUploads` cleans and sends each file apart
+  from the page, so leaving it doesn't stop them: photos are redrawn, and `lib/onlyMedia` keeps only the picture and
+  sound of a video or recording, turning down one it can't clean. A file taken out or discarded is asked to be
+  deleted, never one another draft holds or that was published from this device.
 - **Replies and mentions** (`/notifications`, the bell in the header; staging only,
   `FEATURES.notices`): replies, comments, quotes, mentions and reposts that `p`-tag the
   reader, read from their inbox relays (`services/notices`) and sorted by `lib/notices`:
@@ -361,7 +377,7 @@ screen size. `scripts/pwa-assets.mjs` draws all the raster art from `favicon.svg
   (`HeaderBar`; there is no browser toolbar), persistent storage asked for at
   sign-in (`lib/persistentStorage`), the main screens precached, and on iOS a note
   on `/login` that the app's sign-in is separate from Safari's.
-- **Install offer**: "Install the app" in the account menu, opening Chrome's
+- **Install offer**: "Install the app" in the account menu, under "Help & more", opening Chrome's
   prompt (`lib/installPrompt`) or the Share-sheet steps on iOS (`InstallApp`).
 - **Status bar**: `theme-color` follows the page's background (`lib/themeColor`).
 - **Fonts** are bundled (`@fontsource`), not fetched from Google, so an offline
@@ -413,8 +429,13 @@ Real-device checks before shipping a change here: `docs/agents/pwa-checklist.md`
   held to one request a second, which is that service's limit for an application.
   `/openlibrary/search.json` is Open Library's search, for the assistant's Books, held
   the same way. `/applepodcasts/search` and `/applepodcasts/lookup` are Apple's podcast
-  directory, for the assistant's Podcasts, held to about 20 requests a minute. The APK
-  has no such proxy.
+  directory, for the assistant's Podcasts, held to about 20 requests a minute.
+  `/wikidata/*` is four questions of Wikidata, for the assistant's News Outlets, Sports
+  Teams and Sports Leagues, held under Wikimedia's 200 requests a minute.
+  `/openligadb/<league>/<season>` is a league's results and fixtures, for a team's page and
+  the Observer's "Your teams" (`config/scores.config.json` names the leagues), kept five
+  minutes and asked again once for everybody; `X-Asked-At` says when the source was asked.
+  The APK has no such proxy.
 
 ## Accounts at rest
 

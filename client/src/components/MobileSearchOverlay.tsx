@@ -23,6 +23,9 @@ export function openMobileSearch() {
  * an inline input leaves ~200px and — the real problem — nowhere to put the recent
  * searches, which are the most useful thing here.
  *
+ * A wide screen reaches it from a header with no box of its own (HeaderBar `page`): there it is
+ * a panel over the page, which a press beside it goes back to.
+ *
  * Submitting hands off to the existing search page (`/?q=…`, which landing already
  * reads on mount) rather than re-implementing result ranking in a second place.
  *
@@ -67,10 +70,14 @@ export function MobileSearchOverlay() {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-white dark:bg-slate-950" data-testid="mobile-search-overlay">
+    <div
+      className="fixed inset-0 z-[60] flex flex-col bg-white dark:bg-slate-950 md:items-center md:bg-slate-950/40 md:p-2 dark:md:bg-slate-950/70"
+      onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}
+      data-testid="mobile-search-overlay"
+    >
       <SearchBox
         sheet
-        className="min-h-0 flex-1"
+        className="min-h-0 flex-1 md:max-h-[min(80vh,40rem)] md:w-full md:max-w-2xl md:flex-none md:overflow-hidden md:rounded-2xl md:border md:border-border md:bg-card md:shadow-2xl"
         // The input row mirrors the header height it replaces, so the transition reads
         // as the header expanding rather than a new screen appearing.
         rowClassName="border-b border-slate-200 px-3 py-2.5 dark:border-slate-800"

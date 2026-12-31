@@ -7,6 +7,7 @@
  * key: the entry says where its card stands, and the drawer holds the proposal's state.
  */
 import type { FeedRead, PostDraft, SearchShown } from "@/lib/assistant";
+import type { PostWritten } from "@/lib/assistant/posts/onPage";
 import type { FindRead } from "@/lib/assistant/find/find";
 import type { HealthRead } from "@/lib/accountHealth";
 import type { NoticesRead } from "@/lib/assistant/notices/notices";
@@ -25,7 +26,7 @@ import { healthEntries, type HealthEntry } from "./health/entries";
 import type { ResultsEntry } from "./lists/entries";
 import { keepNotices, noticesEntries, type NoticesEntry } from "./notices/entries";
 import { pageEntries, type PageEntry } from "./pages/entries";
-import { postEntries, type PostEntry } from "./posts/entries";
+import { postEntries, type PostEntry, type WrittenEntry } from "./posts/entries";
 import { relayEntries, type RelaysEntry } from "./relays/entries";
 import { keepSearches, searchEntries, type ChartEntry, type FeaturedEntry, type SearchEntry } from "./search/entries";
 import { keepScreens, screenEntries, type ScreenEntry } from "./screens/entries";
@@ -45,6 +46,7 @@ export type Entry =
   | { kind: "assistant"; text: string }
   | ResultsEntry
   | PostEntry
+  | WrittenEntry
   | ActEntry
   | EventEntry
   | ArticleEntry
@@ -64,6 +66,7 @@ export type Entry =
 /** What a turn made besides items, as the conversation shows it, in this order. */
 export interface TurnMade {
   posts: PostDraft[];
+  onPage: PostWritten | null;
   acts: Act[];
   proposals: EventProposal[];
   articles: ArticleMade[];
@@ -82,6 +85,7 @@ export interface TurnMade {
 
 export const turnEntries = ({
   posts,
+  onPage,
   acts,
   proposals,
   articles,
@@ -103,7 +107,7 @@ export const turnEntries = ({
   ...foundEntries(found),
   ...searchEntries(shown),
   ...screenEntries(screens),
-  ...postEntries(posts),
+  ...postEntries(posts, onPage),
   ...actEntries(acts),
   ...eventEntries(proposals),
   ...articleEntries(articles, plans),

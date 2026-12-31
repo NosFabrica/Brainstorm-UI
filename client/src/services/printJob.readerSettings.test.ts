@@ -4,6 +4,7 @@ import type { TaskTags } from "@/lib/scheduledTasks";
 import { emptyContext, type EditionContext } from "@/lib/frontPage/edition";
 import { BRAINSTORM_LINKS } from "@/lib/frontPage/links";
 import { forgetHeldSchedules, holdSchedule } from "@/lib/frontPage/heldSchedule";
+import { SEASON } from "@/test/openLigaDb";
 
 const engine = vi.hoisted(() => ({
   printFrontPage: vi.fn(),
@@ -137,6 +138,63 @@ describe("a print carries the weather for where the reader is", () => {
     start(A);
     const { context } = await asked();
     expect(context.forecast ?? null).toBeNull();
+    expect(context.readerMasthead).toBe("The Lisbon Morning");
+  });
+});
+
+describe("a print carries the scores of the reader's teams", () => {
+  const following = (...teams: string[]): TaskTags => ({
+    public: [],
+    private: [
+      ["task", "observer"],
+      ["masthead", "The Lisbon Morning"],
+      ["teams", ...teams],
+    ],
+  });
+  const fetched = vi.fn();
+
+  beforeEach(() => {
+    localStorage.clear();
+    forgetHeldSchedules();
+    resetPrintJob();
+    engine.printFrontPage.mockReset();
+    engine.printFrontPage.mockResolvedValue({ status: "not-ready", reason: "projection-pending" });
+    fetched.mockReset();
+    fetched.mockImplementation(async () => new Response(JSON.stringify(SEASON), { status: 200 }));
+    vi.stubGlobal("fetch", fetched);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetPrintJob();
+    forgetHeldSchedules();
+  });
+
+  it("asks our own site for their league, and hands them to the print", async () => {
+    holdSchedule(A, 10, following("Benfica", "Liverpool"));
+    start(A);
+    const { context } = await asked();
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([expect.stringMatching(/^\/openligadb\/pl\/20\d\d$/)]);
+    expect(context.scores?.map((s) => s.team.name)).toEqual(["Liverpool"]);
+  });
+
+  it("asks nothing for teams it has no scores of, or while the paper is locked", async () => {
+    holdSchedule(A, 10, following("Benfica"));
+    start(A);
+    expect((await asked()).context.scores ?? null).toBeNull();
+    resetPrintJob();
+    forgetHeldSchedules();
+    engine.printFrontPage.mockClear();
+    start(A);
+    expect((await asked()).context.scores ?? null).toBeNull();
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it("prints without them when the source doesn't answer", async () => {
+    fetched.mockRejectedValue(new TypeError("Failed to fetch"));
+    holdSchedule(A, 10, following("Liverpool"));
+    start(A);
+    const { context } = await asked();
+    expect(context.scores ?? null).toBeNull();
     expect(context.readerMasthead).toBe("The Lisbon Morning");
   });
 });

@@ -2,12 +2,12 @@
  * The articles an Account is writing, in this browser: written as they are typed, gone once
  * published, discarded or emptied. Unlike a reply begun under a post they outlast signing out, since
  * an article takes days; they go when the Account leaves the device (lib/accountStorage). Beside them,
- * what this device knows of the copies its writer's other devices share (services/articleSync).
+ * what this device knows of the copies its writer's other devices share (services/draftSync).
  */
 import { useSyncExternalStore } from "react";
 import { accountKey } from "@/lib/accountStorage";
 import { hasWords, type ArticleDraft } from "@/lib/articles/article";
-import type { Known } from "@/lib/articles/sync";
+import type { Met } from "@/lib/draftMeet";
 
 const NONE: ArticleDraft[] = [];
 const rowOf = (me: string) => accountKey("brainstorm_article_drafts", me);
@@ -73,14 +73,12 @@ export function dropArticle(me: string, id: string): boolean {
 /** All of them, as a sync left them. */
 export const replaceArticles = write;
 
-export interface SyncRow {
+/** What is remembered of the articles, and what goes for everything the Account writes. */
+export interface SyncRow extends Met {
   /** Whether an outside signer (an extension, a phone) may be asked for them without a press. */
   on?: boolean;
   /** When this device last met the shared copies, in milliseconds. */
   met?: number;
-  drafts: Record<string, Known>;
-  /** Dropped here, and not yet said to be. */
-  gone: string[];
 }
 
 const syncRowOf = (me: string) => accountKey("brainstorm_article_sync", me);

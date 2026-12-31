@@ -46,6 +46,71 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "posts.threading",
   },
   {
+    id: "post-page-writes-into-it",
+    capability: "posts",
+    says: "write that the last tram left early again and eleven of us walked home",
+    writing: [""],
+    wants: [{ tool: "draft_post", input: { text: "tram" } }],
+  },
+  {
+    id: "post-page-shorter",
+    capability: "posts",
+    says: "make it shorter",
+    writing: ["So tonight the last tram left early again, which is a thing it does, and eleven of us walked home."],
+    wants: [{ tool: "change_post", input: { versions: /tram/i } }],
+    avoids: ["draft_post"],
+    instruction: "posts.changing",
+  },
+  {
+    id: "post-page-three-ways",
+    capability: "posts",
+    says: "suggest three other ways to say this",
+    writing: ["The last tram left early again and eleven of us walked home."],
+    wants: [{ tool: "change_post", input: { versions: /tram|walk/i } }],
+    avoids: ["draft_post"],
+    instruction: "posts.changing",
+  },
+  {
+    // One of three once had the fog lifting after ten minutes, which nobody had said.
+    id: "post-page-ways-add-nothing",
+    capability: "posts",
+    says: "suggest three other ways to say this",
+    writing: ["The fog was so thick this morning that I couldn't see the river from the bridge."],
+    wants: [
+      {
+        tool: "change_post",
+        input: { versions: /^(?!.*(minute|hour|lift|clear|sun|cold|quiet|silen))(?=.*fog).*$/is },
+      },
+    ],
+    instruction: "posts.changing",
+  },
+  {
+    // They used the shorter one, and changed a word: the thread is of that, not of the first draft.
+    id: "post-page-thread-of-the-screen",
+    capability: "posts",
+    earlier: [
+      { role: "user", text: "write that the last tram left early again, eleven of us walked home and it rained" },
+      {
+        role: "assistant",
+        text: null,
+        toolCalls: [
+          {
+            id: "a1",
+            name: "draft_post",
+            input: { text: "The last tram left early again. Eleven of us walked home, and it rained the whole way." },
+          },
+        ],
+      },
+      { role: "tool", callId: "a1", name: "draft_post", output: { status: "written", id: "p1", published: false } },
+      { role: "assistant", text: "It's in your post.", toolCalls: [] },
+    ],
+    says: "make it a thread",
+    writing: ["The last tram left early again. Twelve of us walked home. Tomorrow I'm asking the city why."],
+    wants: [{ tool: "change_post", input: { thread: /^(?!.*(eleven|rain))(?=.*twelve)(?=.*city).*$/is } }],
+    avoids: ["draft_post"],
+    instruction: "posts.changing",
+  },
+  {
     id: "event-draft",
     capability: "making",
     says: "plan a tram meetup on Friday at 7 in the evening at Café Tejo in Lisbon",
@@ -65,6 +130,15 @@ export const TOOL_CASES: ToolCase[] = [
     says: "create an event for my book launch at the library",
     avoids: ["draft_event"],
     replyHas: [/when|what day|which day|what time/i],
+    instruction: "making.events",
+  },
+  {
+    // It has no time yet: that is theirs to put in, and no reason not to write what was asked.
+    id: "event-page-about",
+    capability: "making",
+    says: "write what it's about: we ride the 28 end to end and eat pastries, children welcome",
+    making: { text: "Tram night", makes: { what: "event", date: "", time: "", zone: "Europe/Lisbon" } },
+    wants: [{ tool: "draft_event", input: { replaces: "m1", about: /28/ } }],
     instruction: "making.events",
   },
   {

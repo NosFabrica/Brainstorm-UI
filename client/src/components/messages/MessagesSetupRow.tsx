@@ -1,7 +1,7 @@
 /**
  * The /setup checklist's optional step: private messages, turned on in place
  * with one signature. Not one of the counted steps — nothing nags about it;
- * the account menu's Account setup row only counts it, muted — but it is where
+ * Settings only counts it, muted (SetupLeftCard) — but it is where
  * a new account first meets messaging. It sits under /setup's "Optional"
  * heading below the counted steps, so their count plainly leaves it out.
  */

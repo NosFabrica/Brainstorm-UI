@@ -12,6 +12,7 @@ import {
   Compass,
   LayoutDashboard,
   FileText,
+  HeartPulse,
   ListPlus,
   MessageCircle,
   PenLine,
@@ -23,7 +24,8 @@ import {
   ScrollText,
   Search,
   Settings,
-  Sparkles,
+  SquareSlash,
+  UserPlus,
   Vote,
   type LucideIcon,
 } from "lucide-react";
@@ -31,7 +33,7 @@ import type { SlashItem } from "@/lib/assistant/instructions/format";
 import { cn } from "@/lib/utils";
 import { isTouchScreen } from "@/lib/touchScreen";
 
-/** A picture for those that have one here; a skill added later has the plain one until it's given its own. */
+/** Each skill's picture. One without has a /, and fails the test. */
 const ICONS: Record<string, LucideIcon> = {
   post: PenLine,
   article: FileText,
@@ -48,11 +50,13 @@ const ICONS: Record<string, LucideIcon> = {
   trending: BarChart3,
   feed: Rss,
   replies: Bell,
+  health: HeartPulse,
+  follow: UserPlus,
   summarize: ScrollText,
   setting: Settings,
   screen: LayoutDashboard,
 };
-export const slashIcon = (slash: string): LucideIcon => ICONS[slash] ?? Sparkles;
+export const slashIcon = (slash: string): LucideIcon => ICONS[slash] ?? SquareSlash;
 
 export interface SlashMenuState {
   open: boolean;
@@ -183,7 +187,13 @@ export function SlashMenu({ menu }: { menu: SlashMenuState }) {
                   i === at && "bg-slate-100 dark:bg-slate-800",
                 )}
               >
-                <Icon className="h-4 w-4 shrink-0 text-slate-600 dark:text-slate-300" aria-hidden />
+                <Icon
+                  className={cn(
+                    "h-4 w-4 shrink-0",
+                    i === at ? "text-brand-primary dark:text-brand-link" : "text-slate-600 dark:text-slate-300",
+                  )}
+                  aria-hidden
+                />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium text-slate-900 dark:text-slate-100">{item.title}</span>
                   <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{item.hint}</span>
@@ -214,7 +224,7 @@ export function SlashButton({ menu, disabled }: { menu: SlashMenuState; disabled
       aria-label="What I can do"
       aria-haspopup="listbox"
       aria-expanded={menu.open}
-      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100 md:h-9 md:w-9"
       data-testid="assistant-plus"
     >
       <Plus className={cn("h-5 w-5 transition-transform", menu.open && "rotate-45")} aria-hidden />

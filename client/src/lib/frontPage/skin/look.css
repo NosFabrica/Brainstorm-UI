@@ -301,7 +301,7 @@ blockquote::before {
   text-align: justify;
 }
 /* A lead set in two columns (../layout.css) has narrow ones. */
-@media (min-width: 1001px) {
+@media (min-width: 721px) {
   :root[lang] .fold:not(.flowed) > .col.span-8 > .story:has(> .lead-head) > p:not(.kicker):not(.byline):not(.dek) {
     text-align: start;
   }

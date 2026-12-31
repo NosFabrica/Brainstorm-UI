@@ -24,10 +24,13 @@ import {
 } from "@/lib/assistant";
 import type { FindWhat, FoundThing, ThingAct } from "@/lib/assistant/find/find";
 import type { NoticeShown } from "@/lib/assistant/notices/notices";
+import type { MadeOnPage } from "@/lib/assistant/making/making";
+import type { PageWords, PostOnPage } from "@/lib/assistant/posts/onPage";
 import type { ReadScreen } from "@/lib/assistant/screen/screen";
 import type { SettingValue } from "@/lib/assistant/settings/catalog";
 import type { EventBench } from "@/lib/assistant/events/events";
 import { RelayLab } from "@/services/assistant/relayLab";
+import type { MadeWords } from "@/lib/making";
 import { LISTS } from "./fixtures";
 
 type Listed = { id: string; tags: string[][] };
@@ -46,6 +49,12 @@ export interface ToolCase {
   says: string;
   /** For a case about what is on screen: which page they are on. A post's conversation, if not given. */
   screen?: Exclude<ReadScreen["kind"], "post">;
+  /** For a case beside the Create page: the post they are writing there, or each of a thread's. */
+  writing?: string[];
+  /** The same, for the event or the poll they are making there. */
+  making?: MadeWords;
+  /** What was said in the chat before it. */
+  earlier?: AgentMessage[];
   /** Calls a right turn makes, in any order, at any step. */
   wants?: Want[];
   /** Tools a right turn doesn't call. */
@@ -253,6 +262,25 @@ function evalEvents(): EventBench {
       held: () => undefined,
     },
   };
+}
+
+/** The post they are writing on the Create page, for as long as a turn has it. */
+export function writingNow(texts: string[]): PostOnPage {
+  let words: PageWords = { texts, people: [], fixed: 0, offers: [] };
+  return {
+    id: "p1",
+    now: () => words,
+    keep: (next) => {
+      words = { ...words, ...next };
+      return true;
+    },
+  };
+}
+
+/** The event or the poll they are making there, the same. */
+function makingNow(words: MadeWords): MadeOnPage {
+  let now = words;
+  return { id: "m1", now: () => now, write: (next) => ((now = next), true), suggest: () => true };
 }
 
 export function evalDeps(model: Model): TurnDeps<Listed> {
@@ -551,9 +579,11 @@ export async function runToolCase({
   });
   try {
     // Something is on screen in the cases about it, and in no other: it is part of what is asked.
-    const { screen, ...elsewhere } = evalDeps(counted);
-    const turn = await assistantTurn([], test.says, {
+    const { screen, making, ...elsewhere } = evalDeps(counted);
+    const turn = await assistantTurn(test.earlier ?? [], test.says, {
       ...elsewhere,
+      making: { ...making!, ...(test.making && { onPage: makingNow(test.making) }) },
+      ...(test.writing && { onPage: writingNow(test.writing) }),
       ...(test.capability === "screen" && { screen: test.screen ? onPage(test.screen) : screen }),
     });
     const why = [

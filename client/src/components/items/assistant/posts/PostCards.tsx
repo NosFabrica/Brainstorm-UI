@@ -7,7 +7,7 @@
 import { useId, useState, type MouseEvent } from "react";
 import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
-import { Check, ChevronDown, Globe, Loader2, Plus, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, Globe, Loader2, PenLine, Plus, Trash2, X } from "lucide-react";
 import type { HeldPost } from "@/components/items/assistant/conversationStore";
 import { Voiced } from "@/components/items/assistant/Voiced";
 import { MadeCard, PublishedMade } from "@/components/items/assistant/making/MadeCard";
@@ -287,6 +287,8 @@ export function PostCard({
   thread,
   deleted,
   publishing,
+  created,
+  onCreate,
   onPublish,
   onDiscard,
   onChange,
@@ -304,6 +306,10 @@ export function PostCard({
   deleted: boolean;
   /** What is being signed in the conversation, by its key. */
   publishing: string | null;
+  /** The draft on the Create page it was moved to. */
+  created?: string;
+  /** Moves it there: none, where there is no Create page. */
+  onCreate?: () => void;
   onPublish: () => void;
   onDiscard: () => void;
   onChange: (change: Partial<HeldPost>) => void;
@@ -337,11 +343,31 @@ export function PostCard({
         onOpen={onOpen}
       />
     );
+  if (!post && created)
+    return (
+      <Card className="flex items-center justify-between gap-3 px-3.5 py-2" data-testid="assistant-post-moved">
+        <p className="text-sm text-slate-600 dark:text-slate-300">Moved to Create</p>
+        <Link
+          href={`/create/${encodeURIComponent(created)}`}
+          onClick={onOpen}
+          className="flex min-h-9 items-center text-sm font-medium text-brand-link hover:underline"
+        >
+          Keep writing
+        </Link>
+      </Card>
+    );
   // Thrown away: nothing is left of it to show.
   if (!post) return null;
   if (isMade(post))
     return (
-      <MadeCard draft={post} publishing={publishing} onPublish={onPublish} onDiscard={onDiscard} onChange={onChange} />
+      <MadeCard
+        draft={post}
+        publishing={publishing}
+        onPublish={onPublish}
+        onDiscard={onDiscard}
+        onChange={onChange}
+        onCreate={onCreate}
+      />
     );
   const as = postKindOf(post);
   const texts = textsOf(post);
@@ -467,6 +493,16 @@ export function PostCard({
       <div className="border-t border-border px-3.5 py-2.5">
         <Voiced by={post} />
         <Goes post={post} as={as} />
+        {onCreate && as === "post" && (
+          <button
+            type="button"
+            onClick={onCreate}
+            disabled={publishing !== null}
+            className="flex min-h-8 items-center gap-1.5 text-xs font-medium text-brand-link hover:underline disabled:opacity-50"
+          >
+            <PenLine className="h-3.5 w-3.5" aria-hidden /> Open in Create
+          </button>
+        )}
         <div className="mt-1.5 flex items-center gap-2">
           <Button
             size="sm"

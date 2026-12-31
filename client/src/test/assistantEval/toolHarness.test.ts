@@ -8,7 +8,15 @@ import { assistantTurn, type Model, type ModelReply, type ModelRequest, type Too
 import { CAPABILITIES } from "@/lib/assistant/capabilities";
 import { readInstructions } from "@/lib/assistant/instructions/plugin";
 import { TOOL_CASES } from "./toolCases";
-import { evalDeps, runToolCase, runToolEval, toolTableOf, withheldTableOf, type ToolCase } from "./toolHarness";
+import {
+  evalDeps,
+  writingNow,
+  runToolCase,
+  runToolEval,
+  toolTableOf,
+  withheldTableOf,
+  type ToolCase,
+} from "./toolHarness";
 
 /** A model that says these, one a call, and records what it was asked. */
 function scripted(...replies: ModelReply[]): Model & { asked: ModelRequest[] } {
@@ -40,7 +48,7 @@ async function everyTool(): Promise<Set<string>> {
       { role: "tool", callId: "w", name: "work_with_screens", output: {} },
     ],
     "hi",
-    evalDeps(opened),
+    { ...evalDeps(opened), onPage: writingNow(["gm"]) },
   );
   return new Set([...first.asked, ...opened.asked].flatMap((r) => r.tools.map((t) => t.name)));
 }
@@ -152,6 +160,13 @@ describe("a behaviour case", () => {
     expect(await runToolCase({ model: held, test: none })).toMatchObject({ passed: true, calls: ["draft_post"] });
     const drafted = scripted(calls(["draft_post", { text: "I like trams." }]), says("Done."));
     expect(await runToolCase({ model: drafted, test: none })).toMatchObject({ passed: false, why: ["drafted a post"] });
+  });
+
+  it("carries on from what was said earlier, where a case has it", async () => {
+    const model = scripted(says("ok"));
+    const earlier = [{ role: "user" as const, text: "write about the tram" }];
+    await runToolCase({ model, test: { ...test, earlier } });
+    expect(model.asked[0].messages.slice(0, 2)).toMatchObject([earlier[0], { role: "user", text: test.says }]);
   });
 
   it("withholds its instruction from what the model is told, under `without`", async () => {

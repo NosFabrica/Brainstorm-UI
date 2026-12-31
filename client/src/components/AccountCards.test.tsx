@@ -9,7 +9,10 @@ import { AccountCards } from "./AccountCards";
 const deferredAccount = vi.fn<() => BrainstormAccount | null>();
 const activeAccount = vi.fn<() => { id: string } | null>();
 
+const needsPairing = vi.fn<() => boolean>();
+
 vi.mock("@/hooks/useDeferredSession", () => ({ useDeferredSession: () => deferredAccount() }));
+vi.mock("@/hooks/useSignerNeedsPairing", () => ({ useSignerNeedsPairing: () => needsPairing() }));
 vi.mock("applesauce-react/hooks", () => ({ useActiveAccount: () => activeAccount() }));
 vi.mock("@/services/api", () => ({ resumeSession: vi.fn() }));
 vi.mock("./BackupReminder", () => ({ BackupReminder: () => <div data-testid="backup-reminder" /> }));
@@ -19,7 +22,29 @@ const account = { id: "acc-1", pubkey: "a".repeat(64) } as unknown as Brainstorm
 beforeEach(() => {
   vi.clearAllMocks();
   deferredAccount.mockReturnValue(null);
+  needsPairing.mockReturnValue(false);
   activeAccount.mockReturnValue({ id: "acc-1" });
+});
+
+describe("a signer app that can't be reached", () => {
+  it("is offered a new sign-in before anything else, and gives way once dismissed", () => {
+    needsPairing.mockReturnValue(true);
+    deferredAccount.mockReturnValue(account);
+    renderWithProviders(<AccountCards />);
+
+    expect(screen.getByTestId("card-signer-pairing")).toBeInTheDocument();
+    expect(screen.queryByTestId("card-unlock-session")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("button-signer-pairing-dismiss"));
+    expect(screen.queryByTestId("card-signer-pairing")).not.toBeInTheDocument();
+    expect(screen.getByTestId("card-unlock-session")).toBeInTheDocument();
+  });
+
+  it("shows nothing of it for an account whose signer can be reached", () => {
+    renderWithProviders(<AccountCards />);
+    expect(screen.queryByTestId("card-signer-pairing")).not.toBeInTheDocument();
+    expect(screen.getByTestId("backup-reminder")).toBeInTheDocument();
+  });
 });
 
 /**

@@ -306,9 +306,10 @@ function publishTo(relays: string[], event: NostrEvent, need: (refusing: number)
  * when `change` refuses (it throws on a time that isn't one); and fails when fewer than half
  * took the write. Succeeds, signing nothing, when `change` hands back the tags it was
  * given, once the copy it read is on at least half of them (republished, as it is, to
- * those that lack it). `claim` and `ran` are only ever carried over; a public `client` tag is the one
- * tag dropped. Edits run one after another, never two at once, each as the account active
- * when it was asked: another one active at its turn writes nothing.
+ * those that lack it); that copy is then the `doc` it answers with, with no `id` when
+ * nothing was sent. `claim` and `ran` are only ever carried over; a public `client` tag is
+ * the one tag dropped. Edits run one after another, never two at once, each as the account
+ * active when it was asked: another one active at its turn writes nothing.
  *
  * `existingOnly`: a change to a schedule the account has, never a reason to make one. With
  * none on most write relays it succeeds as `absent`, asking the signer nothing (a choice the
@@ -437,7 +438,8 @@ async function updateNow(
       if (fresh && newest) return READ_AGAIN;
       if (!newest) return { success: true };
       const holding = (sentBy?.[newest.id] ?? []).filter((url) => reach.answered.includes(url));
-      if (holding.length >= need) return { success: true };
+      // No `id`: nothing was sent. The schedule it is, all the same, or a caller takes it for none.
+      if (holding.length >= need) return { success: true, doc };
       const missing = relays.filter((url) => !holding.includes(url));
       const { accepted, failed } = await publishTo(
         missing,

@@ -47,6 +47,7 @@ import { TrustCalcCard } from "./settings/TrustCalcCard";
 import { useTrustPresetChoice } from "./settings/useTrustPresetChoice";
 import { useScoreTuning } from "./settings/useScoreTuning";
 import { PresetsCard } from "./settings/PresetsCard";
+import { SetupLeftCard } from "@/components/settings/SetupLeftCard";
 import { PersonalizationCard } from "./settings/PersonalizationCard";
 import { NetworkAlertsCard, useNetworkAlertsSummary } from "./settings/NetworkAlertsCard";
 import { AdvancedSection } from "./settings/AdvancedSection";
@@ -317,6 +318,7 @@ export default function SettingsPage() {
           {/* Tab content */}
           {activeTab === "profile" && (
             <div className="space-y-6" data-testid="tab-content-profile">
+              <SetupLeftCard />
               {profileCard}
               {personalizationCard}
               {accountCard}

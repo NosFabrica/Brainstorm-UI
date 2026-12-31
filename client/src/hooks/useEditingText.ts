@@ -48,5 +48,13 @@ export function useEditingText(): boolean {
       document.removeEventListener("focusout", onOut);
     };
   }, []);
+  // Safari fires no focusout for a field taken away with the focus in it, as when Back leaves a page
+  // mid-sentence: whatever stepped aside for the keyboard would never come back.
+  useEffect(() => {
+    if (!editing) return;
+    const watch = new MutationObserver(() => setEditing(isTextEditing(document.activeElement)));
+    watch.observe(document.body, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, [editing]);
   return editing;
 }

@@ -4,7 +4,7 @@
  * conversation, and nothing is signed until the admin presses Publish.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { NostrEvent } from "nostr-tools";
 import { neventEncode } from "nostr-tools/nip19";
 import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
@@ -355,8 +355,46 @@ vi.mock("@/services/podcastDirectory", () => ({
   showById: async () => [],
   aboutShow: async () => "Trams, after dark.",
 }));
+vi.mock("@/services/wikidata", () => {
+  const said: Record<string, [string, string, Record<string, string[]>]> = {
+    Q1: [
+      "O Elétrico",
+      "Portuguese daily newspaper",
+      { P31: ["Q2"], P856: ["https://www.eletrico.example"], P17: ["Q45"] },
+    ],
+    Q3: ["S.C. Cais", "football club in Lisbon", { P31: ["Q4"], P641: ["Q5"], P17: ["Q45"], P118: ["Q7"] }],
+    Q6: ["Lisbon Cais", "baseball team", { P31: ["Q8"], P641: ["Q9"], P17: ["Q45"] }],
+    Q7: ["Night League", "football league in Portugal", { P31: ["Q10"], P641: ["Q5"], P17: ["Q45"] }],
+  };
+  const NAMES = {
+    Q2: "newspaper",
+    Q4: "association football club",
+    Q5: "association football",
+    Q7: "Night League",
+    Q8: "baseball team",
+    Q9: "baseball",
+    Q10: "association football league",
+    Q45: "Portugal",
+  };
+  const named = (words: string) => (/cais/i.test(words) ? ["Q3", "Q6"] : /league/i.test(words) ? ["Q7"] : ["Q1"]);
+  return {
+    searchThings: async (words: string) => named(words).map((id) => ({ id, description: said[id][1] })),
+    readThings: async (ids: string[]) =>
+      ids.map((id) => ({
+        id,
+        name: said[id][0],
+        description: said[id][1],
+        aliases: /Cais/.test(said[id][0]) ? ["Cais"] : [],
+        spot: null,
+        facts: (p: string) => said[id][2][p] ?? [],
+      })),
+    namesOf: async () => new Map(Object.entries(NAMES)),
+    logoOf: async () => null,
+  };
+});
 vi.mock("@/services/unfurl", async (original) => ({
   ...(await original<object>()),
+  whatAnswers: async () => "other",
   fetchUnfurl: async (url: string) =>
     url.includes("paper.example")
       ? {
@@ -428,8 +466,8 @@ import { closeAnswer, useOpenAnswer } from "@/lib/answerBox";
 import { newArticle } from "@/lib/articles/article";
 import { articleDrafts, keepArticle } from "@/lib/articles/drafts";
 import { keepAnswerDraft } from "@/lib/answerDrafts";
-import { keepPostDraft } from "@/lib/postDrafts";
-import { listChats, loadConversation } from "./conversationStore";
+import { keepPostDraft, postDrafts, usePostDrafts } from "@/lib/postDrafts";
+import { listChats, loadConversation, saveConversation } from "./conversationStore";
 
 const COMMUNITY = `39998:${CURATOR}:github-accounts`;
 const header = (pubkey: string, d: string, tags: string[][]): HeaderEvent => ({
@@ -479,10 +517,10 @@ const OPENROUTER_LIST = {
 };
 
 /** The assistant somewhere in the app that isn't a list's page. */
-const anywhere = () =>
+const anywhere = (beside?: ReactNode) =>
   renderWithProviders(
     <AssistantProvider>
-      <main>Some page</main>
+      <main>Some page{beside}</main>
     </AssistantProvider>,
   );
 /** The assistant on a list's own page. */
@@ -510,6 +548,12 @@ async function ask(text: string) {
 /** The opening screen's lists, behind its one way in to them. */
 const pickList = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole("button", { name: /Add to a list/ }));
+
+/** The model is changed from the line that says who runs the chat. */
+async function changeModel(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByTestId("assistant-who-runs"));
+  await user.click(await screen.findByTestId("assistant-change-model"));
+}
 
 async function say(user: ReturnType<typeof userEvent.setup>, text: string) {
   await user.type(screen.getByTestId("add-by-asking-input"), text);
@@ -613,8 +657,9 @@ describe("the Brainstorm Assistant", () => {
     expect(wayIn).toBe(screen.getByTestId("add-by-asking-open"));
     expect(within(wayIn).getByText("Brainstorm")).toHaveClass("sr-only");
     expect(wayIn).toHaveAttribute("title", "Brainstorm");
-    await open();
-    expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to GitHub accounts.");
+    const user = await open();
+    await pickList(user);
+    expect(screen.getAllByTestId("assistant-way").map((way) => way.textContent)).toEqual(["GitHub"]);
   });
 
   it("opens with something to say already in the message box, for the person to send or change", async () => {
@@ -683,7 +728,7 @@ describe("the Brainstorm Assistant", () => {
     const wayIn = await screen.findByTestId("add-by-asking-here");
     expect(wayIn).toHaveTextContent("Add to GitHub accounts with Brainstorm");
     await userEvent.setup().click(wayIn);
-    expect(await screen.findByTestId("assistant-list")).toHaveTextContent("Adding to GitHub accounts.");
+    expect(await screen.findByTestId("assistant-welcome")).toBeInTheDocument();
   });
 
   it("offers no way in on a list it can't add to", async () => {
@@ -700,7 +745,7 @@ describe("the Brainstorm Assistant", () => {
     expect(screen.getByTestId("add-by-asking-send")).toBeEnabled();
 
     // Where it's changed, it says what thinks and where a model of one's own goes: nowhere to type a key.
-    await user.click(screen.getByTestId("assistant-change-model"));
+    await changeModel(user);
     expect(screen.getByTestId("assistant-using-house")).toHaveTextContent(
       "You're using Brainstorm AI. It counts against your plan.",
     );
@@ -746,7 +791,7 @@ describe("the Brainstorm Assistant", () => {
     const openCard = async () => {
       anywhere();
       const user = await open();
-      await user.click(screen.getByTestId("assistant-change-model"));
+      await changeModel(user);
       return user;
     };
 
@@ -835,7 +880,7 @@ describe("the Brainstorm Assistant", () => {
     const user = await open();
     // Brainstorm AI thinks from the start: there is nothing to set up first.
     const welcome = within(screen.getByTestId("assistant-welcome"));
-    expect(welcome.getByRole("heading")).toHaveTextContent("What do you want to do?");
+    expect(welcome.getByRole("heading", { level: 2 })).toHaveTextContent("What do you want to do?");
     expect(welcome.getAllByTestId("assistant-make").map((w) => w.getAttribute("data-make"))).toEqual([
       "post",
       "answer",
@@ -843,7 +888,8 @@ describe("the Brainstorm Assistant", () => {
       "list",
       "screen",
     ]);
-    expect(screen.getByTestId("assistant-welcome")).toHaveTextContent("Nothing is published until you press Publish");
+    // Said once, at the foot, and still there when the welcome has gone.
+    expect(screen.getByTestId("assistant-who-runs")).toHaveTextContent("You publish, never the AI");
 
     await say(user, "add someone");
     await screen.findByText("Which account do you mean?");
@@ -851,16 +897,48 @@ describe("the Brainstorm Assistant", () => {
     expect(screen.queryByTestId("assistant-welcome")).toBeNull();
   });
 
-  it("keeps which model it's using out of the conversation, by the message box", async () => {
+  it("keeps which model it's using out of the conversation: named a press away, from under the message box", async () => {
     state.replies = [says("Which account do you mean?")];
     anywhere();
-    await ask("add someone");
+    const user = await ask("add someone");
     await screen.findByText("Which account do you mean?");
 
-    const change = screen.getByTestId("assistant-change-model");
-    expect(screen.getByTestId("add-by-asking")).not.toContainElement(change);
-    expect(screen.getByTestId("assistant-composer")).toContainElement(change);
-    expect(screen.getByTestId("assistant-composer")).toHaveTextContent("brainstorm-observer");
+    const line = screen.getByTestId("assistant-who-runs");
+    expect(screen.getByTestId("assistant-composer")).toContainElement(line);
+    expect(screen.getByTestId("assistant")).not.toHaveTextContent("brainstorm-observer");
+    await user.click(line);
+    expect(await screen.findByTestId("assistant-who-model")).toHaveTextContent("Modelbrainstorm-observer");
+  });
+
+  it("keeps its header to one row of marks, each named for a screen reader and a pointer's rest", async () => {
+    anywhere();
+    await open();
+    for (const [id, name] of [
+      ["assistant-new-chat", "New chat"],
+      ["assistant-chats", "Your chats"],
+      ["assistant-expand", "Open Brainstorm full size"],
+    ]) {
+      const mark = screen.getByTestId(id);
+      expect(mark).toHaveAccessibleName(name);
+      expect(mark).toHaveAttribute("title", name);
+      expect(mark).toHaveTextContent("");
+    }
+    // Nothing waits, so nothing counts it.
+    expect(screen.queryByTestId("assistant-drafts-open")).toBeNull();
+  });
+
+  it("offers to make and to find, each in its row, in a word said in full to a screen reader", async () => {
+    anywhere();
+    const user = await open();
+    const make = within(screen.getByRole("group", { name: "Create" })).getAllByRole("button");
+    expect(make.map((tile) => tile.textContent)).toEqual(["Post", "Reply", "Article", "List", "Screen"]);
+    expect(make[1]).toHaveAccessibleName("Reply or quote");
+    expect(make[3]).toHaveAccessibleName("Add to a list");
+    const find = within(screen.getByRole("group", { name: "Find" })).getAllByRole("button");
+    expect(find.map((tile) => tile.textContent)).toEqual(["Listen", "Watch", "Read", "Shop", "Apps"]);
+    // The rest of what it can do is one press on, from the same heading.
+    await user.click(screen.getByTestId("assistant-browse-more"));
+    expect(screen.getByTestId("assistant-browse-more")).toHaveAttribute("aria-expanded", "true");
   });
 
   it("sends on Enter and takes a new line on Shift+Enter, as a chat does", async () => {
@@ -1162,31 +1240,15 @@ describe("the Brainstorm Assistant", () => {
     afterEach(() => vi.unstubAllGlobals());
     const leave = () => act(() => (document.activeElement as HTMLElement | null)?.blur());
 
-    it("says which model is thinking, and where to change it, only once the keyboard has gone", async () => {
+    it("puts who runs it away while a phone's keyboard is up: the room is the conversation's", async () => {
       phone(true);
       anywhere();
       const user = await open();
       leave();
-      await screen.findByTestId("assistant-change-model");
+      await screen.findByTestId("assistant-who-runs");
 
       await user.click(screen.getByTestId("add-by-asking-input"));
-      await waitFor(() => expect(screen.queryByTestId("assistant-change-model")).toBeNull());
-      leave();
-      await screen.findByTestId("assistant-change-model");
-    });
-
-    it("keeps which lists it adds to for a screen reader, out of the room the conversation needs", async () => {
-      phone(true);
-      anywhere();
-      const user = await open();
-      leave();
-      await waitFor(() => expect(screen.getByTestId("assistant-list")).not.toHaveClass("sr-only"));
-
-      await user.click(screen.getByTestId("add-by-asking-input"));
-      await waitFor(() => expect(screen.getByTestId("assistant-list")).toHaveClass("sr-only"));
-      expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to");
-      // And who runs it steps aside with it: the line is for reading, not for the room over a keyboard.
-      expect(screen.queryByTestId("assistant-who-runs")).toBeNull();
+      await waitFor(() => expect(screen.queryByTestId("assistant-who-runs")).toBeNull());
       leave();
       await screen.findByTestId("assistant-who-runs");
     });
@@ -1231,7 +1293,7 @@ describe("the Brainstorm Assistant", () => {
       await screen.findByText("Here's octocat.");
       await user.click(screen.getByTestId("add-by-asking-input"));
       await new Promise((r) => setTimeout(r, 20));
-      expect(screen.getByTestId("assistant-change-model")).toBeInTheDocument();
+      expect(screen.getByTestId("assistant-who-runs")).toBeInTheDocument();
     });
   });
 
@@ -1245,14 +1307,14 @@ describe("the Brainstorm Assistant", () => {
     // Scrolled up to read, and then the model is to be changed.
     fireEvent.wheel(conversation);
     conversation.scrollTop = 0;
-    await user.click(screen.getByTestId("assistant-change-model"));
+    await changeModel(user);
 
     // After what was last said, and brought into sight: at the start it was a screen or more away.
     const setup = await screen.findByTestId("assistant-setup");
     expect(reply.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await waitFor(() => expect(conversation.scrollTop).toBe(900));
     // The greeting is for a first meeting.
-    expect(screen.queryByText(/Hi\. I add things to/)).toBeNull();
+    expect(screen.queryByText(/^Hi\. I can find/)).toBeNull();
     tall.mockRestore();
   });
 
@@ -1287,6 +1349,8 @@ describe("the Brainstorm Assistant", () => {
     await waitFor(() => expect(screen.getByTestId("bar")).toContainElement(screen.getByTestId("add-by-asking-open")));
     const docked = screen.getByTestId("add-by-asking-open");
     expect(docked.className).not.toContain("fixed");
+    // One of the bar's tools, and quiet: the bar's one filled button is the page's own.
+    expect(docked.className.split(" ")).not.toContain("bg-brand-primary");
     // What else floats in the corner (back to top) has nothing to stand over.
     expect(corner()).toBe("");
     // The same button, opened the same way.
@@ -1854,6 +1918,54 @@ describe("the Brainstorm Assistant", () => {
       await page.findByText("Here's octocat.");
       expect(page.getByTestId("draft-card")).toHaveTextContent("octocat");
       expect(page.getAllByTestId("assistant-chat-title").map((title) => title.textContent)).toEqual(["add octocat"]);
+    });
+
+    it("folds its side menu to a strip of icons and back, from one button that stays put, and is found as it was left", async () => {
+      localStorage.removeItem("brainstorm_chats_folded");
+      const first = onItsPage();
+      const user = userEvent.setup();
+      const menu = () => screen.findByTestId("assistant-side-menu");
+      expect(await menu()).not.toHaveAttribute("data-folded");
+      const fold = within(await menu()).getByRole("button", { name: "Hide chats" });
+
+      await user.click(fold);
+      expect(await menu()).toHaveAttribute("data-folded");
+      // The same button, now the way back, with the keyboard still on it.
+      expect(fold).toHaveAccessibleName("Show chats");
+      expect(fold).toHaveAttribute("title", "Show chats");
+      expect(fold).toHaveFocus();
+      // Folded, what is left is named on a pointer's rest.
+      expect(within(await menu()).getByRole("button", { name: "New chat" })).toHaveAttribute("title", "New chat");
+
+      // Left and come back to, in this browser.
+      first.unmount();
+      onItsPage();
+      await user.click(await screen.findByRole("button", { name: "Show chats" }));
+      expect(await menu()).not.toHaveAttribute("data-folded");
+    });
+
+    it("has a new chat and the drafts that wait at the top of its side menu, over the chats", async () => {
+      localStorage.removeItem("brainstorm_chats_folded");
+      state.replies = [drafts("octocat"), says("Here's octocat.")];
+      onItsPage();
+      const menu = within(await screen.findByTestId("assistant-side-menu"));
+      const user = userEvent.setup();
+      expect(menu.queryByRole("button", { name: /Drafts/ })).toBeNull();
+      await say(user, "add octocat");
+      await screen.findByText("Here's octocat.");
+
+      const waiting = await menu.findByRole("button", { name: "Drafts: 1 waiting" });
+      await user.click(waiting);
+      expect(waiting).toHaveAttribute("aria-pressed", "true");
+      await user.click(menu.getByRole("button", { name: "New chat" }));
+      expect(await screen.findByTestId("assistant-welcome")).toBeInTheDocument();
+      expect(menu.getAllByTestId("assistant-chat-title").map((title) => title.textContent)).toEqual(["add octocat"]);
+    });
+
+    it("leaves the brand to the bar over it: its own name is for a screen reader", async () => {
+      onItsPage();
+      const page = within(await screen.findByTestId("its-page"));
+      expect(page.getByRole("heading", { level: 1, name: "Brainstorm" })).toHaveClass("sr-only");
     });
 
     it("is the same conversation in the drawer, when the page is left", async () => {
@@ -3097,6 +3209,8 @@ const BOOKS = `39998:${LIBRARIAN}:books`;
 // The Books list's header, as it stood on 2026-12-01.
 const PODCASTS = conceptOfView("podcast")!;
 const URLS = conceptOfView("url")!;
+const OUTLETS = conceptOfView("outlet")!;
+const FEEDS = conceptOfView("feed")!;
 const listAt = (at: string, id: string, tags: string[][]): HeaderEvent => {
   const [, pubkey, d] = at.split(":");
   return { id: id.repeat(64), pubkey, kind: 39998, created_at: 1, tags: [["d", d], ...tags, ["b", at, "pointer"]] };
@@ -3118,6 +3232,43 @@ const urlsList = listAt(URLS, "8", [
   ...["description", "site-name", "i"].map((f) => ["recommended", f]),
   ...["image", "author"].map((f) => ["optional", f]),
   ["display", "title", "title"],
+]);
+
+const outletsList = listAt(OUTLETS, "5", [
+  ["names", "News Outlet", "News Outlets"],
+  ["required", "name"],
+  ...["description", "website", "country", "language"].map((f) => ["recommended", f]),
+  ["field-type", "website", "url"],
+  ...["type", "known-as", "image"].map((f) => ["optional", f]),
+  ["display", "title", "name"],
+]);
+const feedsList = listAt(FEEDS, "6", [
+  ["names", "News Feed", "News Feeds"],
+  ["required", "title"],
+  ["required", "feed-url"],
+  ["field-type", "feed-url", "url"],
+  ["recommended", "outlet"],
+  ["field-type", "outlet", "address"],
+  ...["site-name", "description", "language", "section", "country", "website", "image"].map((f) => ["optional", f]),
+  ["display", "title", "title"],
+]);
+
+const TEAMS = conceptOfView("team")!;
+const LEAGUES = conceptOfView("league")!;
+const teamsList = listAt(TEAMS, "3", [
+  ["names", "Sports Team", "Sports Teams"],
+  ["required", "name"],
+  ...["description", "sport", "league", "country"].map((f) => ["recommended", f]),
+  ["field-type", "league", "address"],
+  ...["city", "venue", "common-name", "known-as", "image", "website", "g"].map((f) => ["optional", f]),
+  ["display", "title", "name"],
+]);
+const leaguesList = listAt(LEAGUES, "2", [
+  ["names", "Sports League", "Sports Leagues"],
+  ["required", "name"],
+  ...["description", "sport", "country"].map((f) => ["recommended", f]),
+  ...["format", "known-as", "image", "website"].map((f) => ["optional", f]),
+  ["display", "title", "name"],
 ]);
 
 const booksList: HeaderEvent = {
@@ -3300,13 +3451,15 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
     };
   });
 
-  it("says which lists it adds to, with none to pick, and offers each as a way in", async () => {
+  it("names its lists only to whoever wants one, each as a way in", async () => {
     anywhere();
     const user = await open();
-    expect(screen.getByTestId("assistant-list")).toHaveTextContent(
-      "Adding to GitHub accounts, Food and Drink Places and Books.",
+    const panel = screen.getByTestId("assistant");
+    expect(panel).not.toHaveTextContent("Food and Drink Places");
+    // Said to a screen reader as it opens, in one breath.
+    expect(panel).toHaveAccessibleDescription(
+      "Ask, find or make something. You see a draft first, and publish it yourself.",
     );
-    expect(screen.queryByTestId("assistant-list-option")).toBeNull();
 
     await pickList(user);
     expect(screen.getAllByTestId("assistant-way").map((s) => s.textContent)).toEqual(["GitHub", "Places", "Books"]);
@@ -3393,6 +3546,148 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
       expect.stringContaining("Added to GitHub accounts"),
       expect.stringContaining("Added to Books"),
     ]);
+  });
+
+  it("adds a news outlet by its name and a feed by its address, each where the list's own items sit", async () => {
+    state.lists = {
+      "news-outlets": { header: outletsList, defs: defsOf(outletsList, OUTLETS) },
+      "news-feeds": { header: feedsList, defs: defsOf(feedsList, FEEDS) },
+    };
+    state.replies = [
+      {
+        text: null,
+        toolCalls: [
+          draftsOn("news-outlets", { name: "o eletrico" }, "call-1"),
+          draftsOn(
+            "news-feeds",
+            { "feed-url": "https://www.eletrico.example/world/rss", "site-name": "O Elétrico", section: "World" },
+            "call-2",
+          ),
+        ],
+      },
+      says("An outlet and its feed, both drafted."),
+    ];
+    anywhere();
+    const user = await ask("add o eletrico, and its world feed https://www.eletrico.example/world/rss");
+
+    expect(await screen.findByTestId("outlet-draft-facts")).toHaveTextContent("Newspaper · Portugal");
+    expect(await screen.findByTestId("feed-draft-title")).toHaveTextContent("O Elétrico: World");
+    expect(screen.getByText(/The feed itself couldn't be opened/)).toBeInTheDocument();
+    for (const card of screen.getAllByTestId("add-by-asking-draft"))
+      await user.click(within(card).getByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+    const filed = publish.mock.calls.map((c) => c[0].tags as string[][]);
+    const onto = (list: string) => filed.find((tags) => tags.some((t) => t[0] === "z" && t[1] === list))!;
+    expect(onto(OUTLETS)).toEqual(
+      expect.arrayContaining([
+        ["d", "eletrico-example"],
+        ["name", "O Elétrico"],
+        ["website", "https://www.eletrico.example"],
+      ]),
+    );
+    expect(onto(FEEDS)).toEqual(
+      expect.arrayContaining([
+        ["d", "https://www.eletrico.example/world/rss"],
+        ["feed-url", "https://www.eletrico.example/world/rss"],
+        ["section", "World"],
+        ["i", "https://www.eletrico.example/world/rss"],
+        ["k", "web"],
+      ]),
+    );
+  });
+
+  /** An outlet and its feed drafted in one turn, the feed first and nothing said of it but whose it is. */
+  async function feedThenOutlet() {
+    state.lists = {
+      "news-outlets": { header: outletsList, defs: defsOf(outletsList, OUTLETS) },
+      "news-feeds": { header: feedsList, defs: defsOf(feedsList, FEEDS) },
+    };
+    state.replies = [
+      {
+        text: null,
+        toolCalls: [
+          draftsOn(
+            "news-feeds",
+            { "feed-url": "https://www.eletrico.example/rss", "site-name": "O Elétrico" },
+            "call-1",
+          ),
+          draftsOn("news-outlets", { name: "o eletrico" }, "call-2"),
+        ],
+      },
+      says("A feed and its outlet, both drafted."),
+    ];
+    anywhere();
+    const user = await ask("add o eletrico, and its feed https://www.eletrico.example/rss");
+    await screen.findByTestId("outlet-draft-facts");
+    const cards = screen.getAllByTestId("add-by-asking-draft");
+    const card = (face: string) => cards.find((c) => within(c).queryByTestId(face))!;
+    return { user, feed: card("feed-draft-title"), outlet: card("outlet-draft-facts") };
+  }
+  const filedOnto = (list: string) =>
+    publish.mock.calls
+      .map((c) => c[0].tags as string[][])
+      .find((tags) => tags.some((t) => t[0] === "z" && t[1] === list))!;
+
+  it("fills a feed's draft from its outlet's draft, and publishes the outlet first so the feed links to it", async () => {
+    const { user, feed } = await feedThenOutlet();
+    expect(within(feed).getByTestId("feed-draft-facts")).toHaveTextContent("Portugal");
+    expect(feed).toHaveTextContent(/publish its draft first/i);
+
+    await user.click(screen.getByTestId("add-by-asking-publish-all"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+    expect(publish.mock.calls[0][0].tags).toContainEqual(["name", "O Elétrico"]);
+    expect(filedOnto(FEEDS)).toEqual(
+      expect.arrayContaining([
+        ["outlet", `39999:${ME}:eletrico-example`],
+        ["country", "Portugal"],
+        ["website", "https://www.eletrico.example"],
+      ]),
+    );
+  });
+
+  it("publishes a feed on its own without a link to an outlet that is still a draft", async () => {
+    const { user, feed } = await feedThenOutlet();
+    await user.click(within(feed).getByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+    expect(filedOnto(FEEDS)).toContainEqual(["country", "Portugal"]);
+    expect(filedOnto(FEEDS).map((t) => t[0])).not.toContain("outlet");
+  });
+
+  it("asks which team of a name, then links it to its league drafted beside it", async () => {
+    state.lists = {
+      "sports-teams": { header: teamsList, defs: defsOf(teamsList, TEAMS) },
+      "sports-leagues": { header: leaguesList, defs: defsOf(leaguesList, LEAGUES) },
+    };
+    state.replies = [
+      { text: null, toolCalls: [draftsOn("sports-teams", { name: "Cais" }, "call-1")] },
+      says("Which one?"),
+      {
+        text: null,
+        toolCalls: [
+          draftsOn("sports-teams", { name: "S.C. Cais", sport: "Football", country: "Portugal" }, "call-2"),
+          draftsOn("sports-leagues", { name: "Night League" }, "call-3"),
+        ],
+      },
+      says("The team and its league, both drafted."),
+    ];
+    anywhere();
+    const user = await ask("add cais and its league");
+    expect(await screen.findByRole("button", { name: /Lisbon Cais · Baseball · Portugal/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /S\.C\. Cais · Football · Portugal/ }));
+
+    expect(await screen.findByTestId("team-draft-facts")).toHaveTextContent("Football · Portugal");
+    expect(await screen.findByTestId("league-draft-facts")).toHaveTextContent("Football · League · Portugal");
+    expect(screen.getByText(/publish its draft first/i)).toBeInTheDocument();
+    await user.click(screen.getByTestId("add-by-asking-publish-all"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+    expect(filedOnto(LEAGUES)).toContainEqual(["d", "night-league-football-portugal"]);
+    expect(filedOnto(TEAMS)).toEqual(
+      expect.arrayContaining([
+        ["d", "sc-cais-football-portugal"],
+        ["common-name", "Cais"],
+        ["league", `39999:${ME}:night-league-football-portugal`],
+      ]),
+    );
   });
 
   it("adds a podcast by its name and a page by its link, each as the directory and the page have it", async () => {
@@ -3489,7 +3784,6 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
       await say(user, "add coque");
       await screen.findByText("Which place?");
 
-      expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to Food and Drink Places and Books.");
       // The model is told of those, and can draft for no other.
       const { system, tools } = state.asked[0] as {
         system: string;
@@ -3508,8 +3802,9 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
     it("leaves out the list on screen where the Dictionary doesn't hold it, and its page doesn't offer the assistant for it", async () => {
       state.dictionary = [PLACES, BOOKS];
       onListPage(community);
-      await open();
-      expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to Food and Drink Places and Books.");
+      const user = await open();
+      await pickList(user);
+      expect(screen.getAllByTestId("assistant-way").map((s) => s.textContent)).toEqual(["Places", "Books"]);
       expect(screen.queryByTestId("add-by-asking-here")).toBeNull();
     });
 
@@ -3517,8 +3812,8 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
       state.dictionary = [];
       anywhere();
       const user = await open();
-      expect(screen.getByTestId("assistant-list")).toHaveTextContent(
-        "The Dictionary couldn't be read just now. Reload to try again.",
+      expect(screen.getByTestId("assistant-lists-unread")).toHaveTextContent(
+        "I couldn't read Brainstorm's lists just now, so I can't add to them. Reload to try again.",
       );
       // Nothing to add to, but posting, the feed, pages and the rest still work.
       await user.type(screen.getByTestId("add-by-asking-input"), "add octocat");
@@ -3558,8 +3853,6 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
       state.dictionary = [PLACES, BOOKS];
       anywhere();
       const user = await open();
-      expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to Food and Drink Places and Books.");
-
       const card = within(await screen.findByTestId("add-by-asking-draft"));
       expect(screen.queryByTestId("add-by-asking-draft-waiting")).toBeNull();
       expect(card.getByTestId("add-by-asking-draft-off")).toHaveTextContent(
@@ -3573,23 +3866,22 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
       expect(publish).not.toHaveBeenCalled();
     });
 
-    it("waits for the Dictionary to be read before it says what it adds to", async () => {
+    it("says what it waits for only once there is something to send", async () => {
       state.dictionary = [];
       state.dictionaryKnown = false;
       anywhere();
       const user = await open();
-      expect(screen.getByTestId("assistant-list")).toHaveTextContent("Checking the Dictionary for lists to add to…");
+      expect(screen.queryByTestId("assistant-lists-reading")).toBeNull();
       await user.type(screen.getByTestId("add-by-asking-input"), "add octocat");
+      expect(screen.getByTestId("assistant-lists-reading")).toHaveTextContent("Reading Brainstorm's lists…");
       expect(screen.getByTestId("add-by-asking-send")).toBeDisabled();
     });
 
-    it("says so where the Dictionary holds none of the lists it can add to, and still talks", async () => {
+    it("offers no list where the Dictionary holds none it can add to, and still talks", async () => {
       state.dictionary = [`39998:${CURATOR}:divine-videos`];
       anywhere();
       const user = await open();
-      expect(screen.getByTestId("assistant-list")).toHaveTextContent(
-        "The Dictionary doesn't have any lists I can add to yet.",
-      );
+      expect(screen.queryByTestId("assistant-lists-unread")).toBeNull();
       expect(screen.getAllByTestId("assistant-make").map((w) => w.getAttribute("data-make"))).not.toContain("list");
       await user.type(screen.getByTestId("add-by-asking-input"), "add octocat");
       expect(screen.getByTestId("add-by-asking-send")).toBeEnabled();
@@ -3682,7 +3974,7 @@ describe("the Brainstorm Assistant, with a saved AI model key", () => {
     state.models = () => OPENROUTER_LIST;
     anywhere();
     const user = await open();
-    await user.click(screen.getByTestId("assistant-change-model"));
+    await changeModel(user);
     const card = screen.getByTestId("assistant-setup");
     expect(within(card).getByTestId("assistant-saved-key")).toHaveTextContent("OpenRouter");
     expect(within(card).getByTestId("assistant-saved-key")).toHaveTextContent("saved-…0001");
@@ -3699,17 +3991,18 @@ describe("the Brainstorm Assistant, with a saved AI model key", () => {
     expect(state.listed).toContainEqual({ url: "https://openrouter.ai/api/v1", key: "saved-key-0001" });
     await user.click(options[1]);
     await user.click(screen.getByTestId("assistant-setup-done"));
-    expect(screen.getByTestId("assistant-composer")).toHaveTextContent("anthropic/claude-haiku-5.5");
+    await user.click(screen.getByTestId("assistant-who-runs"));
+    expect(await screen.findByTestId("assistant-who-model")).toHaveTextContent("anthropic/claude-haiku-5.5");
   });
 
   it("says beside the model that the saved key is in use, and offers Brainstorm AI in its place", async () => {
     state.saved = { status: "ready", keys: [OPENROUTER_KEY] };
     anywhere();
     const user = await open();
-    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("your saved OpenRouter key");
+    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("Your OpenRouter key");
 
     // A different key is added in Settings, not here: the card offers none to type.
-    await user.click(screen.getByTestId("assistant-change-model"));
+    await changeModel(user);
     expect(screen.queryByTestId("assistant-own-key")).toBeNull();
     expect(screen.queryByLabelText("API key")).toBeNull();
     expect(screen.getByTestId("assistant-use-house")).toHaveTextContent("Use Brainstorm AI");
@@ -3747,7 +4040,7 @@ describe("the Brainstorm Assistant, with a saved AI model key", () => {
     state.replies = [says("Which account do you mean?")];
     anywhere();
     const user = await open();
-    await user.click(screen.getByTestId("assistant-change-model"));
+    await changeModel(user);
     const options = screen.getAllByTestId("assistant-saved-option");
     expect(options.map((o) => o.textContent)).toEqual(["OpenRouter saved-…0001", "Anthropic saved-…0002"]);
     // The first is the one in use until another is picked, as it is for every app.
@@ -3756,7 +4049,7 @@ describe("the Brainstorm Assistant, with a saved AI model key", () => {
     await user.click(options[1]);
     expect(screen.getByTestId("add-by-asking-model")).toHaveValue("claude-opus-5-5");
     await user.click(screen.getByTestId("assistant-setup-done"));
-    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("your saved Anthropic key");
+    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("Your Anthropic key");
 
     await say(user, "add someone");
     await screen.findByText("Which account do you mean?");
@@ -3796,11 +4089,8 @@ describe("the Brainstorm Assistant, with a saved AI model key", () => {
     anywhere();
     const user = await open();
     const way = within(screen.getByTestId("assistant-welcome")).getByTestId("assistant-observer-link");
-    expect(way).toHaveTextContent("The Observer");
     expect(way).toHaveAttribute("href", "/front-page");
-    expect(screen.getByTestId("assistant-welcome")).toHaveTextContent(
-      "For today's paper from your web of trust, open The Observer.",
-    );
+    expect(way).toHaveTextContent("The Observer, today's paper");
     // Followed, the drawer steps aside: the Observer is what the person asked to see.
     await user.click(way);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -3810,7 +4100,7 @@ describe("the Brainstorm Assistant, with a saved AI model key", () => {
     state.saved = { status: "ready", keys: [OPENROUTER_KEY] };
     anywhere();
     const user = await open();
-    await user.click(screen.getByTestId("assistant-change-model"));
+    await changeModel(user);
     await user.click(screen.getByTestId("assistant-saved-manage"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -3906,7 +4196,7 @@ describe("the Brainstorm Assistant, with a saved AI model key", () => {
     const skip = screen.getByTestId("assistant-saved-skip");
     expect(skip).toHaveTextContent("Use Brainstorm AI instead");
     await user.click(skip);
-    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("counts toward your plan");
+    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("Brainstorm AI on your plan");
   });
 
   it("offers no way on while the saved keys are being read where Brainstorm AI isn't offered", async () => {
@@ -3936,8 +4226,10 @@ describe("the Brainstorm Assistant, thinking with Brainstorm AI", () => {
     expect(screen.queryByTestId("assistant-setup")).toBeNull();
     expect(screen.queryByTestId("assistant-own-model")).toBeNull();
     expect(screen.getByTestId("assistant-welcome")).toBeInTheDocument();
-    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("counts toward your plan");
-    expect(screen.getByTestId("assistant-who-runs")).toHaveTextContent("Runs in this tab · Brainstorm AI · you sign");
+    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("Brainstorm AI on your plan");
+    expect(screen.getByTestId("assistant-who-runs")).toHaveTextContent(
+      "Brainstorm AI on your plan · You publish, never the AI",
+    );
 
     state.replies = [says("Hello.")];
     const user = userEvent.setup();
@@ -3966,36 +4258,36 @@ describe("the Brainstorm Assistant, thinking with Brainstorm AI", () => {
 
     await user.click(within(card).getByTestId("assistant-use-house"));
     expect(screen.queryByTestId("assistant-setup")).toBeNull();
-    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("counts toward your plan");
+    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("Brainstorm AI on your plan");
   });
 
   it("thinks with a saved key over Brainstorm AI", async () => {
     state.saved = { status: "ready", keys: [OPENROUTER_KEY] };
     anywhere();
     await open();
-    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("your saved OpenRouter key");
+    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("Your OpenRouter key");
   });
 
   it("thinks with Brainstorm AI over a saved key once it's asked for by name, and goes back to the key when asked", async () => {
     state.saved = { status: "ready", keys: [OPENROUTER_KEY] };
     anywhere();
     const user = await open();
-    await user.click(screen.getByTestId("assistant-change-model"));
+    await changeModel(user);
     // Offered beside the saved key, not only to a person with none.
     await user.click(screen.getByTestId("assistant-use-house"));
-    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("counts toward your plan");
+    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("Brainstorm AI on your plan");
 
     state.replies = [says("Hello.")];
     await say(user, "hi");
     expect(state.keys.at(-1)).toEqual({ url: HOUSE_URL, key: "", model: "brainstorm-observer" });
 
-    await user.click(screen.getByTestId("assistant-change-model"));
+    await changeModel(user);
     expect(screen.getByTestId("assistant-setup")).toHaveTextContent(
       "You're using Brainstorm AI instead of your saved key. It counts against your plan.",
     );
     await user.click(screen.getByTestId("assistant-back-to-saved"));
     await user.click(screen.getByTestId("assistant-setup-done"));
-    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("your saved OpenRouter key");
+    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("Your OpenRouter key");
   });
 });
 
@@ -4009,17 +4301,15 @@ describe("The chat, named Brainstorm: its name, and who runs it", () => {
     await open();
     const chat = screen.getByRole("dialog");
     expect(chat).toHaveAccessibleName("Brainstorm");
-    expect(screen.getByText(/Hi\. I add things to/)).toBeInTheDocument();
+    expect(screen.getByText(/^Hi\. I can find/)).toBeInTheDocument();
     expect(chat).not.toHaveTextContent(/assistant/i);
   });
 
-  it("says in view that it runs as the person: in this tab, on their key, signed by them", async () => {
+  it("says in view whose key it thinks with, and that only the person publishes", async () => {
     state.house = { status: "off" };
     anywhere();
     await open();
-    expect(screen.getByTestId("assistant-who-runs")).toHaveTextContent(
-      "Runs in this tab · your AI model key · you sign",
-    );
+    expect(screen.getByTestId("assistant-who-runs")).toHaveTextContent("Your AI model key · You publish, never the AI");
   });
 
   it("names the provider of the saved key it thinks with", async () => {
@@ -4027,7 +4317,7 @@ describe("The chat, named Brainstorm: its name, and who runs it", () => {
     anywhere();
     await open();
     expect(screen.getByTestId("assistant-who-runs")).toHaveTextContent(
-      "Runs in this tab · your OpenRouter key · you sign",
+      "Your OpenRouter key · You publish, never the AI",
     );
   });
 
@@ -4039,9 +4329,9 @@ describe("The chat, named Brainstorm: its name, and who runs it", () => {
     await user.type(screen.getByTestId("add-by-asking-model"), "llama3");
     await user.click(screen.getByTestId("assistant-setup-done"));
     expect(screen.getByTestId("assistant-who-runs")).toHaveTextContent(
-      "Runs in this tab · Ollama, on this computer · you sign",
+      "Ollama on this computer · You publish, never the AI",
     );
-    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("no key needed");
+    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("Ollama on this computer");
     await user.click(screen.getByTestId("assistant-who-runs"));
     expect(screen.getByTestId("assistant-who-pays")).toHaveTextContent("PaysNo one: Ollama runs on this computer");
   });
@@ -4508,6 +4798,7 @@ describe("the Brainstorm Assistant, besides lists", () => {
     // What to make was picked at the post: the opening screen asks for the words, and offers nothing else.
     expect(screen.getByTestId("assistant-welcome")).toHaveTextContent("What do you want to say?");
     expect(screen.queryByTestId("assistant-make")).toBeNull();
+    expect(screen.queryByTestId("assistant-observer-link")).toBeNull();
     await user.click(within(chip).getByRole("button", { name: "Take it off" }));
     expect(screen.queryByTestId("assistant-attached")).toBeNull();
     expect(screen.getByTestId("assistant-welcome")).toHaveTextContent("What do you want to do?");
@@ -4543,6 +4834,10 @@ describe("the Brainstorm Assistant, besides lists", () => {
       const card = await waiting();
       expect(card).toHaveTextContent("Waiting for you");
       expect(card).toHaveTextContent("Is it the 28?");
+      expect(within(card).getByRole("link", { name: "See all notifications" })).toHaveAttribute(
+        "href",
+        "/notifications",
+      );
       expect(feedRead).not.toHaveBeenCalled();
       await user.click(within(card).getByRole("button", { name: "Reply to Ana" }));
       expect(screen.getByTestId("assistant-attached")).toHaveTextContent("Replying to Ana");
@@ -4555,7 +4850,7 @@ describe("the Brainstorm Assistant, besides lists", () => {
       anywhere();
       const user = await open();
       const card = await waiting();
-      expect(card).toHaveTextContent("Your unfinished reply to Ana");
+      expect(card).toHaveTextContent("Finish your reply to Ana");
       await user.click(within(card).getByRole("button", { name: /It is, until one/ }));
       expect(screen.queryByTestId("assistant-welcome")).toBeNull();
       localStorage.clear();
@@ -4720,6 +5015,92 @@ describe("the Brainstorm Assistant, besides lists", () => {
       const [draft] = articleDrafts(state.me);
       expect(draft).toMatchObject({ body: "One.\n\nTwo.", changes: [{ was: ["Two."], text: "Too." }] });
       await userEvent.click(screen.getByRole("button", { name: "See it in your article" }));
+      expect(show).toHaveBeenCalledOnce();
+    });
+
+    it("sits beside a post being written: into an empty one, and only offered under one with words", async () => {
+      const show = vi.fn();
+      const Room = () => {
+        const [draft] = usePostDrafts(state.me);
+        const begun = !!draft;
+        useOnScreen(useMemo(() => ({ kind: "draft", id: "p1", begun, posts: 1 }), [begun]));
+        const page = useAssistantPage();
+        const [element, setElement] = useState<HTMLElement | null>(null);
+        const room = useMemo(() => ({ element, open: vi.fn(), close: vi.fn(), show }), [element]);
+        useEffect(() => page?.beside(room), [page, room]);
+        return <aside ref={setElement} />;
+      };
+      state.replies = [
+        { text: null, toolCalls: [{ id: "d1", name: "draft_post", input: { text: "The last tram left early." } }] },
+        says("It's in your post."),
+        {
+          text: null,
+          toolCalls: [{ id: "c1", name: "change_post", input: { versions: ["Early again.", "It left early."] } }],
+        },
+        says("Shorter."),
+      ];
+      renderWithProviders(
+        <AssistantProvider>
+          <Room />
+        </AssistantProvider>,
+      );
+      const panel = await screen.findByTestId("assistant-beside");
+      expect(offered()).toEqual(["Help me start", "Find something to say"]);
+      await userEvent.type(within(panel).getByTestId("add-by-asking-input"), "say the last tram left early{Enter}");
+      await screen.findByText("It's in your post.");
+      expect(systemOf(0)).toContain("a new post of theirs on the Create page");
+      expect(postDrafts(state.me)[0]).toMatchObject({ id: "p1", text: "The last tram left early." });
+      // It is on the page, so no card of the chat's own to publish it from.
+      expect(within(panel).queryByRole("button", { name: /Publish/ })).toBeNull();
+      await userEvent.click(within(panel).getByText("Make it shorter"));
+      await screen.findByText("Shorter.");
+      expect(postDrafts(state.me)[0]).toMatchObject({
+        text: "The last tram left early.",
+        offers: [{ post: 0, ways: [["Early again."], ["It left early."]] }],
+      });
+      expect(within(panel).getByText("2 suggestions to look at")).toBeTruthy();
+      await userEvent.click(screen.getByRole("button", { name: "See it in your post" }));
+      expect(show).toHaveBeenCalledOnce();
+    });
+
+    it("sits beside an event being made, and suggests beside what they have", async () => {
+      const makes = { what: "event" as const, date: "2027-06-12", time: "21:30", zone: "Europe/Lisbon" };
+      keepPostDraft(state.me, { id: "m1", text: "Tram night", people: [], makes });
+      const show = vi.fn();
+      const on: OnScreen = { kind: "making", what: "event", id: "m1", title: "Tram night", begun: true };
+      const Room = () => {
+        useOnScreen(on);
+        const page = useAssistantPage();
+        const [element, setElement] = useState<HTMLElement | null>(null);
+        const room = useMemo(() => ({ element, open: vi.fn(), close: vi.fn(), show }), [element]);
+        useEffect(() => page?.beside(room), [page, room]);
+        return <aside ref={setElement} />;
+      };
+      state.replies = [
+        {
+          text: null,
+          toolCalls: [{ id: "d1", name: "draft_event", input: { replaces: "m1", title: "Riding the 28 at night" } }],
+        },
+        says("Here's one."),
+      ];
+      renderWithProviders(
+        <AssistantProvider>
+          <Room />
+        </AssistantProvider>,
+      );
+      const panel = await screen.findByTestId("assistant-beside");
+      expect(
+        await within(panel).findByText(/suggestions in your event. Nothing changes until you use one/),
+      ).toBeTruthy();
+      await userEvent.click(within(panel).getByText("A better title"));
+      await screen.findByText("Here's one.");
+      expect(postDrafts(state.me)[0]).toMatchObject({
+        text: "Tram night",
+        suggested: { text: "Riding the 28 at night" },
+      });
+      expect(within(panel).queryByRole("button", { name: /Publish/ })).toBeNull();
+      expect(within(panel).getByText("1 suggestion to look at")).toBeTruthy();
+      await userEvent.click(within(panel).getByRole("button", { name: "See it in your event" }));
       expect(show).toHaveBeenCalledOnce();
     });
 
@@ -5165,6 +5546,39 @@ describe("the Brainstorm Assistant, besides lists", () => {
     expect(screen.getByTestId("assistant-post-says")).toHaveTextContent("first words");
   });
 
+  it("takes a post it drafted to the Create page, and stops counting it", async () => {
+    state.replies = [drafting({ text: "first words" }), says("One.")];
+    anywhere();
+    const user = await ask("post one");
+    await screen.findByText("One.");
+    await user.click(screen.getByRole("button", { name: "Open in Create" }));
+    const [draft] = postDrafts(ME);
+    expect(draft.text).toBe("first words");
+    expect(window.location.pathname).toBe(`/create/${draft.id}`);
+    const [chat] = listChats(ME);
+    expect(loadConversation(ME, chat.id).posts ?? []).toEqual([]);
+  });
+
+  it("opens at a draft asked for from elsewhere, in the chat it is in", async () => {
+    saveConversation(ME, "older", {
+      entries: [
+        { kind: "you", text: "say hi" },
+        { kind: "post", key: "p9" },
+      ],
+      messages: [],
+      drafts: [],
+      posts: [{ key: "p9", text: "waiting words" }],
+      added: {},
+    });
+    const Ask = () => {
+      const assistant = useAssistant();
+      return <button onClick={() => assistant?.open({ draft: { chat: "older", key: "p9" } })}>there</button>;
+    };
+    anywhere(<Ask />);
+    await userEvent.click(await screen.findByRole("button", { name: "there" }));
+    expect(await screen.findByTestId("assistant-post-says")).toHaveTextContent("waiting words");
+  });
+
   it("has what was begun on the Create page in the tray too, each opening there", async () => {
     keepPostDraft(ME, { id: "one", text: "until one", then: ["and why"], people: [] });
     anywhere();
@@ -5232,15 +5646,8 @@ describe("the Brainstorm Assistant, besides lists", () => {
       state.replies = [says("It's his newest.")];
       anywhere();
       const user = await open();
-      const row = within(screen.getByRole("group", { name: "Find something" }));
-      expect(row.getAllByRole("button").map((b) => b.textContent)).toEqual([
-        "Listen",
-        "Watch",
-        "Read",
-        "Shop",
-        "Apps",
-        "More",
-      ]);
+      const row = within(screen.getByRole("group", { name: "Find" }));
+      expect(row.getAllByRole("button").map((b) => b.textContent)).toEqual(["Listen", "Watch", "Read", "Shop", "Apps"]);
       await user.click(row.getByRole("button", { name: "Listen" }));
       expect(await screen.findByRole("button", { name: "Play Swamp" })).toBeInTheDocument();
       expect(screen.getByText("Something to listen to")).toBeInTheDocument();
@@ -5268,9 +5675,7 @@ describe("the Brainstorm Assistant, besides lists", () => {
     it("has the rest of what it can do under More", async () => {
       anywhere();
       const user = await open();
-      await user.click(
-        within(screen.getByRole("group", { name: "Find something" })).getByRole("button", { name: "More" }),
-      );
+      await user.click(within(screen.getByTestId("assistant-welcome")).getByRole("button", { name: "More" }));
       expect(within(screen.getByTestId("assistant-slash")).getByText("My feed")).toBeInTheDocument();
     });
   });

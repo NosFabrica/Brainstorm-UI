@@ -40,11 +40,10 @@ import {
   Lightbulb,
   Loader2,
   Maximize2,
-  MessageSquarePlus,
-  MoreHorizontal,
   Newspaper,
   Plus,
   Square,
+  SquarePen,
   FilePen,
   ThumbsUp,
   Trash2,
@@ -71,8 +70,6 @@ import { useHouseModel } from "@/hooks/useHouseModel";
 import { HOUSE_NAME } from "@/lib/houseModel";
 import { maskKey, providerName, type AgentKey } from "@/lib/agentKeys";
 import { AI_MODEL_SETTINGS_PATH } from "@/lib/openRouterOAuth";
-// PROTOTYPE, throwaway (prototype/whoRuns): nothing of it runs outside a development build.
-import { PrototypeSwitcher, WhoRuns as TriedWhoRuns, usePrototype } from "@/prototype/whoRuns/WhoRuns";
 import { CHAT_NAME } from "./chatName";
 import { SavedReading } from "./SavedReading";
 import { WhoRuns } from "./WhoRuns";
@@ -110,6 +107,9 @@ import { PostCard } from "@/components/items/assistant/posts/PostCards";
 import { SettingCard } from "@/components/items/assistant/settings/SettingCards";
 import { turnEntries } from "@/components/items/assistant/entries";
 import { FIND_ICONS } from "./find/FoundCards";
+import { HeadMark } from "./HeadMark";
+import { Tile, Tiles } from "./opening/Tiles";
+import { SideMenu } from "./SideMenu";
 import { listedOf } from "./find/listed";
 import { ShownEntry } from "@/components/items/assistant/EntryCard";
 import { HealthCard } from "@/components/items/assistant/health/HealthCard";
@@ -157,6 +157,8 @@ import { choicesIn, pickedBy, type Choices } from "@/lib/assistant/choices";
 import { DRAFT_ARTICLE } from "@/lib/assistant/articles/articles";
 import { useArticleDrafts } from "@/lib/articles/drafts";
 import { articlesOf, beginArticle } from "@/services/assistant/articles";
+import { madeOnPage, postOnPage } from "@/services/assistant/postOnPage";
+import { WrittenCard } from "@/components/items/assistant/posts/WrittenCard";
 import type { BesidePage } from "@/hooks/useAssistantPage";
 import { SaidSkill, SkillBox, useSkillTag } from "@/components/items/assistant/SkillTag";
 import { SlashButton, slashIcon, SlashMenu, useSlashMenu } from "@/components/items/assistant/SlashMenu";
@@ -168,6 +170,7 @@ import { answerWays } from "@/lib/answerWays";
 import { openAnswer } from "@/lib/answerBox";
 import { firstWords, useAnswerDrafts, type AnswerDraft } from "@/lib/answerDrafts";
 import { usePostDrafts } from "@/lib/postDrafts";
+import { toCreate } from "./posts/chatDrafts";
 import { FEATURES } from "@/config/featureFlags";
 import { CHECK_ACCOUNT } from "@/lib/assistant/health/health";
 import { INSTRUCTIONS, slashMenu } from "@/lib/assistant/instructions/registry";
@@ -176,6 +179,7 @@ import { READ_NOTIFICATIONS } from "@/lib/assistant/notices/notices";
 import { READ_POST } from "@/lib/assistant/posts/posts";
 import { kindLabel } from "@/lib/kindLabel";
 import { isMade, myZone } from "@/lib/making";
+import { besideOthers, linkedFirst } from "@/components/items/assistant/lists/alongside";
 import { READY_LISTS, readyFor, type ReadyList } from "@/components/items/assistant/lists/readyLists";
 import { tierThreeFor } from "@/components/items/itemViews";
 import type { Voice } from "@/components/items/WhoStandsBehindIt";
@@ -197,7 +201,14 @@ import { useListDefinitions } from "@/hooks/useListDefinitions";
 import { useLinkTemplates } from "@/hooks/useLinkTemplates";
 import { useListHeader } from "@/hooks/useListHeader";
 import { assistantTurn, type AddList, type AddOutcome, type TurnStep, type AgentMessage } from "@/lib/assistant";
-import { screenKey, screenLabel, screenTold, type OnScreen, type ScreenRead } from "@/lib/assistant/screen/screen";
+import {
+  isRead,
+  screenKey,
+  screenLabel,
+  screenTold,
+  type OnScreen,
+  type ScreenRead,
+} from "@/lib/assistant/screen/screen";
 import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
 import { coordinateOf } from "@/lib/dlistFields";
 import { cn } from "@/lib/utils";
@@ -477,6 +488,9 @@ const MAKES: SlashItem[] = [
   ...SLASH.filter((item) => ["article", "list", "screen"].includes(item.slash)),
 ];
 
+/** Those whose title is longer than a tile, in the one word of it that says it. */
+const MAKE_IN_A_WORD: Record<string, string> = { answer: "Reply", list: "List" };
+
 type Browsed = (typeof BROWSED)[number];
 /** Each kind of thing the opening screen has a button to browse: what pressing it says, and is told. */
 const BROWSE: Record<
@@ -641,7 +655,6 @@ function Conversation({
   // A draft is judged by its list's definitions, so nothing is sent until every list's are in hand.
   // With none to add to, the chat still posts and reads the feed: once it is known there are none.
   const settled = lists.every((l) => l.settled) && (lists.length > 0 || without === "none" || without === "unread");
-  const adding = allOf(lists.map((l) => l.list.plural));
   // A draft's fields are changed by hand here; which thing it is, is asked for again. A list whose
   // things are looked up says, draft by draft, which fields are a person's to change and what is
   // said of the rest (readyLists `editing`).
@@ -744,6 +757,7 @@ function Conversation({
   const [tray, setTray] = useState(false);
   useEffect(() => {
     if (!say) return;
+    if (say.draft) return openDraft(say.draft.chat, say.draft.key);
     if (say.about) {
       // Asked about, and not attached: what was being typed stays as it is.
       setAskedAbout(say.about);
@@ -766,6 +780,7 @@ function Conversation({
     setBrowsing(false);
     cursorToBox.current = true;
     saying.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each time it is opened with something to say
   }, [say]);
   // Opened beside a page's work, the cursor is in the message box; not on a phone, whose keyboard would cover it all.
   const besideNow = !!beside && !!slot;
@@ -863,28 +878,30 @@ function Conversation({
   );
   // Each draft's item, written from what is held of it by its list's rules as they are now. One
   // whose list isn't in hand yet waits for it.
-  const drafts = useMemo(
-    () =>
-      held.flatMap((h): Draft[] => {
-        const l = byAt.get(h.list);
-        return l
-          ? [
-              {
-                ...h,
-                draft: draftItem(l.header, h.values, {
-                  tail: h.tail,
-                  governing: l.list,
-                  known: l.known,
-                  also: l.ready.also,
-                  address: l.ready.address,
-                  templates: l.templates,
-                }),
-              },
-            ]
-          : [];
-      }),
-    [held, byAt],
+  const readyAt = useCallback((list: string) => byAt.get(list)?.ready, [byAt]);
+  /** Draws a draft up as it stands beside the others, given what the conversation has published. */
+  const drawUp = useCallback(
+    (one: HeldDraft, out: Record<string, NostrEvent>): Draft[] => {
+      const l = byAt.get(one.list);
+      if (!l) return [];
+      const h = besideOthers(one, held, out, readyAt);
+      return [
+        {
+          ...h,
+          draft: draftItem(l.header, h.values, {
+            tail: h.tail,
+            governing: l.list,
+            known: l.known,
+            also: l.ready.also,
+            address: l.ready.address,
+            templates: l.templates,
+          }),
+        },
+      ];
+    },
+    [held, byAt, readyAt],
   );
+  const drafts = useMemo(() => held.flatMap((h) => drawUp(h, added)), [held, added, drawUp]);
   // What was changed by hand since the model last heard, by the draft it is, to tell it with the next
   // thing said. By the draft and not by its name: a name is a field too, and changes as it's typed.
   const [edits, setEdits] = useState<Record<string, ItemValues>>({});
@@ -985,19 +1002,6 @@ function Conversation({
         : undefined;
   // A model that runs on this computer takes no key: nobody pays, and no key is named.
   const noKey = source.using.from === "saved" && !source.using.key.key;
-  // PROTOTYPE: another marker or name to try in place of the chat's own, asked for in the address.
-  const proto = usePrototype();
-  const tried = proto && <TriedWhoRuns variant={proto.variant} runner="you" provider={thinksWith} />;
-  // C sits in the title row, beside the name; the others under what the chat adds to.
-  const whoRunsInTitle = proto?.variant === "C" && tried;
-  // Who runs it (WhoRuns), which steps aside with the line over it while a phone's keyboard is up.
-  const whoRunsBelow = proto
-    ? proto.variant !== "C" && tried
-    : // Not said while it is asked whether Brainstorm AI thinks here: it would name a key for a moment.
-      !typing &&
-      !checkingHouse && (
-        <WhoRuns provider={thinksWith} keyless={noKey} house={source.using.from === "house"} onManage={stepAside} />
-      );
   // A press on a button would take focus from the box, and the hold over the keyboard lets go with
   // it: everything moves under the finger and the press lands on nothing. The box keeps focus, as
   // messages/Composer has it. What was said is no button: a press there still puts the keyboard away.
@@ -1451,11 +1455,13 @@ function Conversation({
           zone: myZone(),
           now: () => Math.floor(Date.now() / 1000),
           held: (key) => posts.find((p) => p.key === key),
+          ...(about?.kind === "making" && { onPage: madeOnPage(me, about) }),
         },
         pages: true,
         ...(FEATURES.articles && { articles: articlesOf(me, about?.kind === "article" ? about.id : null) }),
+        ...(about?.kind === "draft" && { onPage: postOnPage(me, about.id) }),
         ...(about &&
-          about.kind !== "article" && {
+          isRead(about) && {
             screen: {
               on: about,
               // One ask a window for the same thing, as a page's.
@@ -1829,13 +1835,13 @@ function Conversation({
     });
   }, [held, posts]);
 
-  /** Publishes one draft, and says whether it was: a signer that says no leaves it a draft. */
-  const publish = async (draft: Draft): Promise<boolean> => {
+  /** Publishes one draft, and hands back what was: a signer that says no leaves it a draft. */
+  const publish = async (draft: Draft): Promise<NostrEvent | null> => {
     // The conversation the draft is in: where it is recorded as published, whichever is open by then.
     const asked = chatId;
     // One at a time in a conversation; whoever shows it hears which (`watchWorking`).
     const done = draft.draft.item ? holdSigning(me, asked, draft.key) : null;
-    if (!draft.draft.item || !done) return false;
+    if (!draft.draft.item || !done) return null;
     // An error put away is one that needn't be read again. What the model never heard is still unheard.
     setError(null);
     setFailed(null);
@@ -1859,7 +1865,7 @@ function Conversation({
           true,
         );
       }
-      return true;
+      return event;
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       if (onScreen(asked)) setError(why);
@@ -1875,7 +1881,7 @@ function Conversation({
             variant: "destructive",
           });
       }
-      return false;
+      return null;
     } finally {
       done();
     }
@@ -1884,7 +1890,14 @@ function Conversation({
   // going on. So does leaving the conversation: each card was to be signed seen.
   const publishAll = async (all: Draft[]) => {
     const asked = chatId;
-    for (const draft of all) if (!onScreen(asked) || !(await publish(draft))) return;
+    let out = added;
+    for (const one of linkedFirst(all, readyAt)) {
+      // Drawn up again, from the draft as it is kept: it may link to one that has just gone out.
+      const [draft] = drawUp(held.find((h) => h.key === one.key) ?? one, out);
+      const event = draft && onScreen(asked) ? await publish(draft) : null;
+      if (!event) return;
+      out = { ...out, [one.key]: event };
+    }
   };
 
   const discard = (draft: Draft) => {
@@ -2107,8 +2120,10 @@ function Conversation({
 
   // An article's card is one too: earlier ones would say the same of it as it stands now.
   const lastArticleTurnOf = new Map<string, number>();
+  const lastWrittenTurnOf = new Map<string, number>();
   entries.forEach((entry, i) => {
     if (entry.kind === "article") lastArticleTurnOf.set(entry.id, i);
+    if (entry.kind === "written") lastWrittenTurnOf.set(entry.id, i);
   });
 
   // A field changed by hand: the same draft, written again by the list's rules, at the same address.
@@ -2135,23 +2150,6 @@ function Conversation({
       : [],
   );
 
-  // Which lists, said once. Which of them a thing is for, each draft says for itself.
-  const addingTo = lists.length ? (
-    <>
-      Adding to <span className="font-medium text-slate-700 dark:text-slate-200">{adding}</span>.
-    </>
-  ) : without === "unread" ? (
-    "The Dictionary couldn't be read just now. Reload to try again."
-  ) : without === "none" ? (
-    "The Dictionary doesn't have any lists I can add to yet."
-  ) : without === "reading" ? (
-    "Checking the Dictionary for lists to add to…"
-  ) : (
-    "Finding the lists to add to…"
-  );
-  // Small to read, and tall enough for a finger: the room it takes in its row is the text's.
-  const quiet =
-    "-my-1 flex min-h-8 items-center gap-1 whitespace-nowrap text-xs text-slate-500 hover:text-slate-900 dark:hover:text-slate-100";
   // Told again each time a conversation is written, this one among them.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `chats` is how it hears that one was
   const waiting = useMemo(() => waitingDrafts(me), [me, chats]);
@@ -2163,44 +2161,35 @@ function Conversation({
   const postsBegun = usePostDrafts(me);
   const created = FEATURES.articles ? postsBegun : [];
   const unpublished = waiting.length + answers.length + articles.length + created.length;
-  const startNew = (
-    <button type="button" onClick={newChat} className={quiet} data-testid="assistant-new-chat">
-      <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden />
-      {/* A phone's row holds two of the three in words; with drafts waiting, this one is its icon. */}
-      <span className={cn((unpublished > 0 || tray) && "sr-only sm:not-sr-only")}>New chat</span>
-    </button>
-  );
+  const startNew = <HeadMark label="New chat" icon={SquarePen} onClick={newChat} testId="assistant-new-chat" />;
   /** The Account's other conversations, in place of this one: on the page they have a column of their own. */
-  const seeChats = (className = "") => (
-    <button
-      type="button"
+  const seeChats = (
+    <HeadMark
+      label="Your chats"
+      icon={History}
+      pressed={browsing}
       onClick={() => {
         setTray(false);
         setBrowsing((was) => !was);
       }}
-      aria-pressed={browsing}
-      className={`${quiet} ${className}`}
-      data-testid="assistant-chats"
-    >
-      <History className="h-3.5 w-3.5" /> Chats
-    </button>
+      testId="assistant-chats"
+    />
   );
+  const turnTray = () => {
+    setBrowsing(false);
+    setChoosing(false);
+    setTray((was) => !was);
+  };
   /** The drafts that wait, in every conversation: there while there are any. */
   const seeDrafts = (unpublished > 0 || tray) && (
-    <button
-      type="button"
-      onClick={() => {
-        setBrowsing(false);
-        setChoosing(false);
-        setTray((was) => !was);
-      }}
-      aria-pressed={tray}
-      aria-label={`Drafts: ${unpublished} waiting`}
-      className={quiet}
-      data-testid="assistant-drafts-open"
-    >
-      <FilePen className="h-3.5 w-3.5" aria-hidden /> Drafts {unpublished}
-    </button>
+    <HeadMark
+      label={`Drafts: ${unpublished} waiting`}
+      icon={FilePen}
+      count={unpublished}
+      pressed={tray}
+      onClick={turnTray}
+      testId="assistant-drafts-open"
+    />
   );
   const openDraft = (chat: string, key: string) => {
     openChat(chat);
@@ -2218,6 +2207,12 @@ function Conversation({
     onOpenChange(false);
     setTray(false);
     navigate(`/create/${encodeURIComponent(id)}`);
+  };
+  /** A post drafted here, taken there to go on with. */
+  const moveToCreate = (key: string) => {
+    const id = toCreate(me, chatId, key);
+    if (id) openCreated(id);
+    else setError("This browser's storage is full, so it can't be moved to Create. It's still here.");
   };
   /** The draft left last, for the opening screen: under its post, in a conversation, or an article. */
   const leftDraft = ((): LeftDraft | null => {
@@ -2295,7 +2290,9 @@ function Conversation({
     <>
       {/* The greeting is for a first meeting. */}
       {entries.length === 0 && (
-        <Bubble>Hi. I add things to {adding || "Brainstorm's lists"} for you to publish.</Bubble>
+        <Bubble>
+          Hi. I can find things, write with you and add to Brainstorm&apos;s lists. You publish it yourself.
+        </Bubble>
       )}
       {readingSaved && (
         <SavedReading
@@ -2358,8 +2355,10 @@ function Conversation({
     ? screenActions(lookingAt, answered).filter((a) => source.connected || "answers" in a.does)
     : [];
   // What was picked for its page isn't offered over again as something else to make.
-  // Beside an article, the article is what there is to do.
-  const writing = lookingAt?.kind === "article";
+  // Beside what is being written, that is what there is to do.
+  const writing = !!lookingAt && !isRead(lookingAt);
+  const writingWhat =
+    lookingAt?.kind === "making" ? lookingAt.what : lookingAt?.kind === "article" ? "article" : "post";
   const AttachedIcon = slashIcon(attached?.as ?? "");
   const otherMakes = lookingAt?.kind === "post" ? makes.filter((m) => m.slash === "post" || m.slash === "list") : makes;
   const talking = (
@@ -2383,9 +2382,9 @@ function Conversation({
 
         {/* Nothing said yet: not an empty transcript, a way in. */}
         {!settingUp && source.connected && entries.length === 0 && (
-          <div className="flex flex-col items-center gap-3 px-2 pb-2 pt-4 text-center" data-testid="assistant-welcome">
+          <div className="space-y-5 pb-2 pt-1" data-testid="assistant-welcome">
             <h2
-              className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
+              className="text-[22px] font-bold leading-tight tracking-tight text-slate-900 dark:text-slate-100"
               style={{ fontFamily: "var(--font-display)" }}
             >
               {attached ? "What do you want to say?" : "What do you want to do?"}
@@ -2394,22 +2393,24 @@ function Conversation({
             {!attached && !lookingAt && (
               <Opening waiting={answersToMe} feed={feedNow} draft={leftDraft} onPick={attach} onOpen={stepAside} />
             )}
+            {(writing || attached) && (
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                {writing
+                  ? `You'll see my suggestions in your ${writingWhat}. Nothing changes until you ${writingWhat === "article" ? "keep" : "use"} one.`
+                  : "You'll see a draft first. Nothing is published until you press Publish."}
+              </p>
+            )}
             {!attached && !writing && (
-              <div
-                className="flex flex-wrap items-center justify-center gap-2"
-                role="group"
-                aria-label={lookingAt ? "Make something else" : "Make something"}
-              >
-                {lookingAt && <span className="text-xs text-slate-500 dark:text-slate-400">Make something else:</span>}
+              <Tiles title={lookingAt ? "Make something else" : "Create"} across={otherMakes.length}>
                 {otherMakes.map((item) => {
-                  const Icon = slashIcon(item.slash);
                   const lists = item.slash === "list";
                   return (
-                    <Button
+                    <Tile
                       key={item.slash}
-                      type="button"
-                      variant="outline"
-                      size="sm"
+                      label={MAKE_IN_A_WORD[item.slash] ?? item.title}
+                      name={item.title}
+                      hint={item.hint}
+                      icon={slashIcon(item.slash)}
                       onClick={() =>
                         lists
                           ? setPicking((was) => !was)
@@ -2417,98 +2418,84 @@ function Conversation({
                             ? setChoosing(true)
                             : slash.pick(item)
                       }
-                      aria-expanded={lists ? picking : undefined}
-                      className="gap-1 rounded-full"
-                      data-make={item.slash}
-                      data-testid="assistant-make"
-                    >
-                      <Icon aria-hidden />
-                      {item.title}
-                    </Button>
+                      expanded={lists ? picking : undefined}
+                      make={item.slash}
+                      testId="assistant-make"
+                    />
                   );
                 })}
-              </div>
+              </Tiles>
             )}
             {!attached && picking && ways.length > 0 && (
-              <div className="flex flex-wrap justify-center gap-2" role="group" aria-label="Which list?">
-                {ways.map((l) => (
-                  <Button
-                    key={l.at}
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => begin(l)}
-                    className="gap-1 rounded-full"
-                    data-testid="assistant-way"
-                  >
-                    <Plus aria-hidden />
-                    {l.ready.way.chip}
-                  </Button>
-                ))}
-              </div>
-            )}
-            <p className="max-w-[20rem] text-sm text-slate-600 dark:text-slate-300">
-              {writing
-                ? "You'll see my suggestions in your article. Nothing changes until you keep one."
-                : "You'll see a draft first. Nothing is published until you press Publish."}
-            </p>
-            {!attached && !writing && (
-              <div
-                className="mt-3 flex flex-wrap items-center justify-center gap-2"
-                role="group"
-                aria-label="Find something"
-              >
-                <span className="basis-full text-xs text-slate-500 dark:text-slate-400">Or find something:</span>
-                {BROWSED.map((what) => {
-                  const Icon = FIND_ICONS[what];
-                  return (
+              <div role="group" aria-label="Which list?">
+                <p className="pb-2 text-sm text-slate-600 dark:text-slate-300">Which list?</p>
+                <div className="flex flex-wrap gap-2">
+                  {ways.map((l) => (
                     <Button
-                      key={what}
+                      key={l.at}
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => void browse(what)}
-                      disabled={busy}
+                      onClick={() => begin(l)}
                       className="gap-1 rounded-full"
-                      data-testid={`assistant-browse-${what}`}
+                      data-testid="assistant-way"
                     >
-                      <Icon aria-hidden />
-                      {BROWSE[what].title}
+                      <Plus aria-hidden />
+                      {l.ready.way.chip}
                     </Button>
-                  );
-                })}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={slash.toggle}
-                  aria-expanded={slash.open}
-                  className="gap-1 rounded-full"
-                  data-testid="assistant-browse-more"
-                >
-                  <MoreHorizontal aria-hidden />
-                  More
-                </Button>
+                  ))}
+                </div>
               </div>
+            )}
+            {without === "unread" && !writing && (
+              <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="assistant-lists-unread">
+                I couldn&apos;t read Brainstorm&apos;s lists just now, so I can&apos;t add to them. Reload to try again.
+              </p>
+            )}
+            {!attached && !writing && (
+              <Tiles
+                title="Find"
+                across={BROWSED.length}
+                more={
+                  <button
+                    type="button"
+                    onClick={slash.toggle}
+                    aria-expanded={slash.open}
+                    className="-my-2 -mr-2 min-h-10 rounded-md px-2 text-xs font-medium text-brand-link hover:underline"
+                    data-testid="assistant-browse-more"
+                  >
+                    More
+                  </button>
+                }
+              >
+                {BROWSED.map((what) => (
+                  <Tile
+                    key={what}
+                    label={BROWSE[what].title}
+                    icon={FIND_ICONS[what]}
+                    onClick={() => void browse(what)}
+                    disabled={busy}
+                    testId={`assistant-browse-${what}`}
+                  />
+                ))}
+              </Tiles>
             )}
             {/* The other thing an AI does here has a page of its own, with one way in from the account
                 menu: said once, quietly, where a person is looking for what an AI can do. */}
-            {!writing && (
-              <p className="mt-4 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                <Newspaper className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                <span>
-                  For today&apos;s paper from your web of trust, open{" "}
-                  <Link
-                    href={OBSERVER_PATH}
-                    onClick={stepAside}
-                    className="text-brand-link hover:underline"
-                    data-testid="assistant-observer-link"
-                  >
-                    The Observer
-                  </Link>
-                  .
+            {!attached && !writing && (
+              <Link
+                href={OBSERVER_PATH}
+                onClick={stepAside}
+                className="-mx-2 flex min-h-11 items-center gap-3 rounded-xl px-2 text-sm text-slate-600 hover:bg-slate-900/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 dark:text-slate-300 dark:hover:bg-white/5"
+                data-testid="assistant-observer-link"
+              >
+                <Newspaper className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} aria-hidden />
+                <span className="flex-1">
+                  <span className="font-medium text-slate-900 dark:text-slate-100">The Observer</span>, today&apos;s
+                  paper
                 </span>
-              </p>
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+              </Link>
             )}
           </div>
         )}
@@ -2554,6 +2541,8 @@ function Conversation({
                 thread={threads[entry.key]}
                 deleted={deleted.includes(entry.key)}
                 publishing={publishing}
+                created={entry.created}
+                onCreate={FEATURES.articles ? () => moveToCreate(entry.key) : undefined}
                 onPublish={() => {
                   const post = posts.find((p) => p.key === entry.key);
                   if (post) void publishPost(post);
@@ -2623,6 +2612,20 @@ function Conversation({
                 entry={entry}
                 onOpen={stepAside}
                 onShow={beside && pageOn?.kind === "article" && pageOn.id === entry.id ? beside.show : undefined}
+              />
+            )
+          ) : entry.kind === "written" ? (
+            lastWrittenTurnOf.get(entry.id) === i && (
+              <WrittenCard
+                key={i}
+                me={me}
+                entry={entry}
+                onOpen={stepAside}
+                onShow={
+                  beside && (pageOn?.kind === "draft" || pageOn?.kind === "making") && pageOn.id === entry.id
+                    ? beside.show
+                    : undefined
+                }
               />
             )
           ) : entry.kind === "setting" ? (
@@ -2811,6 +2814,16 @@ function Conversation({
 
       <div className="border-t border-border px-4 pb-2 pt-3" data-testid="assistant-composer">
         <SlashMenu menu={slash} />
+        {/* Why what is typed can't be sent yet. */}
+        {source.connected && !settled && said.trim() && (
+          <p
+            className="pb-2 text-xs text-slate-500 dark:text-slate-400"
+            role="status"
+            data-testid="assistant-lists-reading"
+          >
+            Reading Brainstorm&apos;s lists…
+          </p>
+        )}
         {!attached && !skill && isPostLink(said) && (
           <LinkedPost
             link={said.trim()}
@@ -2845,7 +2858,7 @@ function Conversation({
           </div>
         )}
         <form
-          className="flex items-end gap-2 rounded-2xl border border-input bg-background px-1.5 py-1.5 focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-brand-primary/20"
+          className="flex items-end gap-1 rounded-[22px] border border-input bg-card p-1 shadow-sm focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-brand-primary/20"
           onSubmit={(e) => {
             e.preventDefault();
             void send();
@@ -2887,7 +2900,7 @@ function Conversation({
               }
               aria-label="Message the assistant"
               className={cn(
-                "max-h-[132px] min-h-0 flex-1 resize-none border-0 bg-transparent px-0 py-1.5 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0",
+                "max-h-[132px] min-h-0 flex-1 resize-none border-0 bg-transparent px-0 py-2 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0",
                 // Beside a tag the hint keeps to its line, so picking one doesn't move the box.
                 skill && "placeholder:truncate",
               )}
@@ -2903,7 +2916,7 @@ function Conversation({
               aria-label="Think longer"
               title="Think longer: slower answers, and may use more of your plan"
               className={cn(
-                "flex h-8 w-8 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 disabled:opacity-50",
+                "flex h-10 w-10 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 disabled:opacity-50 md:h-9 md:w-9",
                 source.thinking.on
                   ? "bg-brand-primary/10 text-brand-deep dark:bg-brand-primary/25 dark:text-brand-link"
                   : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100",
@@ -2916,7 +2929,7 @@ function Conversation({
           <Button
             type="submit"
             size="icon"
-            className="h-8 w-8 shrink-0 rounded-full"
+            className="h-10 w-10 shrink-0 rounded-full md:h-9 md:w-9"
             disabled={!source.connected || !settled || busy || !(said.trim() || skill?.says)}
             aria-label="Send"
             data-testid="add-by-asking-send"
@@ -2924,33 +2937,17 @@ function Conversation({
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
           </Button>
         </form>
-        {/* Which model is thinking, kept out of the conversation: said small, where it's changed. */}
-        {!settingUp && !typing && (
-          <p className="flex items-center justify-center gap-1.5 pt-1.5 text-[11px] text-slate-400 dark:text-slate-500">
-            {source.model}
-            <span aria-hidden>·</span>
-            {/* Whose key pays for what is said: never left to be guessed. */}
-            {source.connected && (
-              <>
-                <span data-testid="assistant-key-in-use">
-                  {source.using.from === "house"
-                    ? "counts toward your plan"
-                    : noKey
-                      ? "no key needed"
-                      : source.using.from === "saved" && `your saved ${providerName(source.using.key.url)} key`}
-                </span>
-                <span aria-hidden>·</span>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => setSettingUp(true)}
-              className="hover:text-brand-link hover:underline"
-              data-testid="assistant-change-model"
-            >
-              Change
-            </button>
-          </p>
+        {/* Not while a phone's keyboard is up: the room is the conversation's. Nor while it is asked
+            whether Brainstorm AI thinks here: it would name a key for a moment. */}
+        {!typing && !checkingHouse && (
+          <WhoRuns
+            provider={thinksWith}
+            keyless={noKey}
+            house={source.using.from === "house"}
+            model={source.connected ? source.model : undefined}
+            onChange={settingUp ? undefined : () => setSettingUp(true)}
+            onManage={stepAside}
+          />
         )}
       </div>
       {signAct.dialog}
@@ -2974,30 +2971,18 @@ function Conversation({
       slot &&
       createPortal(
         <div className="flex h-full min-h-0 w-full flex-col" onMouseDown={keepTyping} data-testid="assistant-beside">
-          <header className="space-y-1 border-b border-border px-4 py-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="flex min-w-0 items-center gap-2 text-base font-semibold">
-                <span aria-hidden className="flex">
-                  <BrainLogo size={18} />
-                </span>
-                <span className="truncate">{proto?.name ?? CHAT_NAME}</span>
-              </h2>
-              <div className="flex shrink-0 items-center gap-2">
-                {whoRunsInTitle}
-                {seeChats()}
-                {startNew}
-                <button
-                  type="button"
-                  onClick={beside.close}
-                  aria-label={`Close ${CHAT_NAME}`}
-                  className={`${quiet} min-w-8 justify-center`}
-                  data-testid="assistant-beside-close"
-                >
-                  <X className="h-4 w-4" aria-hidden />
-                </button>
-              </div>
+          <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border pl-4 pr-1.5 sm:pr-2.5">
+            <h2 className="flex min-w-0 items-center gap-2 text-base font-semibold">
+              <span aria-hidden className="flex">
+                <BrainLogo size={20} />
+              </span>
+              <span className="truncate">{CHAT_NAME}</span>
+            </h2>
+            <div className="flex shrink-0 items-center sm:gap-0.5">
+              {startNew}
+              {seeChats}
+              <HeadMark label={`Close ${CHAT_NAME}`} icon={X} onClick={beside.close} testId="assistant-beside-close" />
             </div>
-            {whoRunsBelow}
           </header>
           {browsing ? history : chooser || drafted || talking}
         </div>,
@@ -3008,42 +2993,27 @@ function Conversation({
   // On its own page: the conversations beside the one that's open, which has the room to read in.
   if (slot)
     return createPortal(
-      <div className="flex h-full min-h-0 w-full" onMouseDown={keepTyping} data-testid="assistant-page">
-        <aside
-          className={`${browsing ? "flex" : "hidden"} min-h-0 w-full shrink-0 flex-col border-r border-border md:flex md:w-72`}
-          aria-label="Your conversations"
-        >
-          <div className="flex items-center justify-between border-b border-border px-4 py-3">
-            <h2 className="text-sm font-semibold">Chats</h2>
-            {seeChats("md:hidden")}
+      <div
+        className="flex h-full min-h-0 w-full flex-col md:flex-row"
+        onMouseDown={keepTyping}
+        data-testid="assistant-page"
+      >
+        {/* The bar over the page has the brand: this names the page for a screen reader. */}
+        <h1 className="sr-only">{CHAT_NAME}</h1>
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-border px-1.5 md:hidden">
+          <div className="flex min-w-0 items-center gap-1">
+            {seeChats}
+            {browsing && <span className="text-sm font-semibold">Chats</span>}
           </div>
+          <div className="flex shrink-0 items-center">
+            {seeDrafts}
+            {startNew}
+          </div>
+        </header>
+        <SideMenu browsing={browsing} waiting={unpublished} tray={tray} onNew={newChat} onDrafts={turnTray}>
           {history}
-        </aside>
+        </SideMenu>
         <section className={`${browsing ? "hidden" : "flex"} min-h-0 min-w-0 flex-1 flex-col md:flex`}>
-          <header className="space-y-1 border-b border-border px-4 py-3">
-            <div className="flex items-center justify-between gap-3">
-              <h1 className="flex items-center gap-2 text-base font-semibold">
-                <span aria-hidden className="flex">
-                  <BrainLogo size={18} />
-                </span>
-                {proto?.name ?? CHAT_NAME}
-              </h1>
-              <div className="flex items-center gap-3">
-                {whoRunsInTitle}
-                {seeChats("md:hidden")}
-                {seeDrafts}
-                {startNew}
-              </div>
-            </div>
-            <p
-              className={cn("text-xs text-slate-500 dark:text-slate-400", typing && "sr-only")}
-              data-testid="assistant-list"
-            >
-              {addingTo}
-            </p>
-            {whoRunsBelow}
-            {proto && <PrototypeSwitcher fixed={false} />}
-          </header>
           {/* A column to read in. The message box needs no rule over it here: the room around it sets it apart. */}
           <div
             className={cn(
@@ -3069,7 +3039,9 @@ function Conversation({
           ref={drawer}
           side="right"
           // At its foot the message box clears a phone's home indicator, until the keyboard covers it.
-          className="flex w-full flex-col gap-0 p-0 sm:max-w-md [&>[data-testid=assistant-composer]]:pb-[max(0.5rem,var(--bs-bottom-inset,env(safe-area-inset-bottom,0px)))]"
+          // Its ✕ is the drawer's own (ui/sheet): sized and placed as the last of the header's marks, and
+          // ringed for a keyboard only, as focus lands on it each time the drawer opens.
+          className="flex w-full flex-col gap-0 p-0 sm:max-w-md [&>[data-testid=assistant-composer]]:pb-[max(0.5rem,var(--bs-bottom-inset,env(safe-area-inset-bottom,0px)))] [&>button:hover]:bg-slate-900/[0.06] dark:[&>button:hover]:bg-white/10 [&>button:not(:focus-visible)]:ring-0 [&>button:not(:focus-visible)]:ring-offset-0 [&>button]:right-1.5 [&>button]:top-1.5 [&>button]:flex [&>button]:h-11 [&>button]:w-10 [&>button]:items-center [&>button]:justify-center [&>button]:rounded-xl [&>button]:text-slate-600 [&>button]:opacity-100 dark:[&>button]:text-slate-300 sm:[&>button]:right-2.5 sm:[&>button]:top-2.5 sm:[&>button]:h-9 sm:[&>button]:w-9"
           data-testid="assistant"
           onMouseDown={keepTyping}
           // The / menu is what is over everything while it's open: Escape puts that away first.
@@ -3086,41 +3058,32 @@ function Conversation({
             saying.current?.focus();
           }}
         >
-          <SheetHeader className="space-y-2 border-b border-border px-4 py-3 text-left">
-            <div className="flex items-center justify-between gap-3 pr-8">
-              <SheetTitle className="flex items-center gap-2 whitespace-nowrap text-base">
-                <span aria-hidden className="flex">
-                  <BrainLogo size={18} />
-                </span>
-                <span>{proto?.name ?? CHAT_NAME}</span>
-              </SheetTitle>
-              <div className="flex items-center gap-2 sm:gap-3">
-                {whoRunsInTitle}
-                {seeChats()}
-                {seeDrafts}
-                {startNew}
-                {/* The same conversation with room around it, and the others beside it. */}
-                <Link
-                  href="/assistant"
-                  onClick={() => onOpenChange(false)}
-                  className={`${quiet} min-w-8 justify-center`}
-                  aria-label={`Open ${CHAT_NAME} full size`}
-                  data-testid="assistant-expand"
-                >
-                  <Maximize2 className="h-3.5 w-3.5" />
-                </Link>
-              </div>
+          <SheetHeader className="h-14 shrink-0 flex-row items-center justify-between gap-2 space-y-0 border-b border-border pl-4 pr-12 text-left">
+            <SheetTitle className="flex items-center gap-2 whitespace-nowrap text-base">
+              <span aria-hidden className="flex">
+                <BrainLogo size={20} />
+              </span>
+              <span>{CHAT_NAME}</span>
+            </SheetTitle>
+            <div className="flex shrink-0 items-center sm:gap-0.5">
+              {startNew}
+              {seeChats}
+              {seeDrafts}
+              {/* The same conversation with room around it, and the others beside it. A phone's drawer has all the room there is. */}
+              <HeadMark
+                label={`Open ${CHAT_NAME} full size`}
+                icon={Maximize2}
+                href="/assistant"
+                onClick={() => onOpenChange(false)}
+                className="hidden sm:flex"
+                testId="assistant-expand"
+              />
             </div>
-            <SheetDescription
-              className={cn("text-xs", (typing || lookingAt) && "sr-only")}
-              data-testid="assistant-list"
-            >
-              {addingTo}
+            <SheetDescription className="sr-only">
+              Ask, find or make something. You see a draft first, and publish it yourself.
             </SheetDescription>
-            {whoRunsBelow}
           </SheetHeader>
           {browsing ? history : chooser || drafted || talking}
-          {proto && <PrototypeSwitcher fixed={false} />}
         </SheetContent>
       </Sheet>
     </>
@@ -4019,8 +3982,9 @@ function DraftCard({
           </div>
         </>
       )}
-      {/* One row at the drawer's width: the list is named at the top of the card, and to a screen reader here. */}
-      <div className="flex items-center gap-2">
+      {/* One row at the drawer's width: the list is named at the top of the card, and to a screen reader here.
+          On the narrowest phones the last of it takes a line of its own, inside the card. */}
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
           onClick={onPublish}

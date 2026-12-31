@@ -5,13 +5,16 @@
  */
 import {
   AtSign,
+  CalendarDays,
   Filter,
+  ListChecks,
   ListPlus,
   ListTree,
   MessageCircle,
   MessagesSquare,
   PenLine,
   Scissors,
+  SpellCheck,
   Type,
   Quote,
   Reply,
@@ -70,6 +73,65 @@ function onPost(on: PostOn, answered: boolean): ScreenAction[] {
     ...answers,
     { label: "Explain this", hint: "What it means", icon: Lightbulb, does: { says: "Explain this post" } },
   ];
+}
+
+const SPELLING = (what: string): ScreenAction => ({
+  label: "Check the spelling",
+  hint: "Only the mistakes",
+  icon: SpellCheck,
+  does: { says: `Fix the spelling and grammar in this ${what}, and change nothing else` },
+});
+
+function onMaking(what: "event" | "poll", begun: boolean): ScreenAction[] {
+  if (what === "event")
+    return begun
+      ? [
+          {
+            label: "Write about it",
+            hint: "Say what people should know",
+            icon: PenLine,
+            does: { starts: "Write what this event is about: " },
+          },
+          {
+            label: "A better title",
+            hint: "Shown for you to use or not",
+            icon: Type,
+            does: { says: "Suggest a better title for this event" },
+          },
+          SPELLING(what),
+        ]
+      : [
+          {
+            label: "Fill it in for me",
+            hint: "Say what, when and where",
+            icon: CalendarDays,
+            does: { starts: "Make an event for ", skill: "event" },
+          },
+        ];
+  return begun
+    ? [
+        {
+          label: "Suggest answers",
+          hint: "Shown for you to use or not",
+          icon: Lightbulb,
+          does: { says: "Suggest answers for this poll" },
+        },
+        {
+          label: "A fairer question",
+          hint: "One that doesn't lean",
+          icon: Type,
+          does: { says: "Suggest a clearer, fairer way to ask this poll's question" },
+        },
+        SPELLING(what),
+      ]
+    : [
+        {
+          label: "Write it for me",
+          hint: "Say what you want to know",
+          icon: ListChecks,
+          does: { starts: "Make a poll asking ", skill: "poll" },
+        },
+      ];
 }
 
 /** `answered`: whether a post on screen has replies to be caught up on. */
@@ -133,6 +195,76 @@ export function screenActions(on: OnScreen, answered: boolean): ScreenAction[] {
           does: { says: "What's on this list?" },
         },
       ];
+    case "draft":
+      if (!on.begun)
+        return [
+          {
+            label: "Help me start",
+            hint: "Say what it's about and get a draft",
+            icon: PenLine,
+            does: { starts: "Write a post that says " },
+          },
+          {
+            label: "Find something to say",
+            hint: "Name a subject and get three ideas",
+            icon: Lightbulb,
+            does: { starts: "Give me three ideas for a post about " },
+          },
+        ];
+      return on.posts > 1
+        ? [
+            {
+              label: "A better first post",
+              hint: "Three to pick from",
+              icon: Type,
+              does: { says: "Suggest three other ways to say the first post" },
+            },
+            {
+              label: "Tighten it",
+              hint: "The same thread, shorter",
+              icon: Scissors,
+              does: { says: "Make this thread shorter, with the same points" },
+            },
+            {
+              label: "Check the spelling",
+              hint: "Only the mistakes",
+              icon: SpellCheck,
+              does: { says: "Fix the spelling and grammar in this thread, and change nothing else" },
+            },
+          ]
+        : [
+            {
+              label: "Other ways to say it",
+              hint: "Three to pick from",
+              icon: Type,
+              does: { says: "Suggest three other ways to say this post" },
+            },
+            {
+              label: "Make it shorter",
+              hint: "The same point, fewer words",
+              icon: Scissors,
+              does: { says: "Make this post shorter" },
+            },
+            {
+              label: "Check the spelling",
+              hint: "Only the mistakes",
+              icon: SpellCheck,
+              does: { says: "Fix the spelling and grammar in this post, and change nothing else" },
+            },
+            // Words with photos, a video or audio are one text.
+            ...(on.as
+              ? []
+              : [
+                  {
+                    label: "Make it a thread",
+                    hint: "Split over a few posts",
+                    icon: ListTree,
+                    does: { says: "Turn this post into a thread" },
+                  },
+                ]),
+          ];
+    case "making":
+      return onMaking(on.what, on.begun);
     case "article":
       return on.begun
         ? [

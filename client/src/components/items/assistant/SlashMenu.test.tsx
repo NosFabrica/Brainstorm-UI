@@ -4,6 +4,7 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { renderWithProviders } from "@/test/utils";
+import { INSTRUCTIONS, slashMenu, type SlashItem } from "@/lib/assistant/instructions/registry";
 import { SlashButton, SlashMenu, useSlashMenu } from "./SlashMenu";
 
 // jsdom scrolls nothing.
@@ -15,10 +16,10 @@ const ITEMS = [
   { slash: "search", title: "Search", hint: "Find posts and people", prompt: "What are you looking for?" },
 ];
 
-function Box() {
+function Box({ items = ITEMS }: { items?: SlashItem[] }) {
   const [said, setSaid] = useState("");
   const [picked, setPicked] = useState("");
-  const slash = useSlashMenu(ITEMS, said, setSaid, (item) => setPicked(item.slash));
+  const slash = useSlashMenu(items, said, setSaid, (item) => setPicked(item.slash));
   return (
     <>
       <output>{picked}</output>
@@ -34,14 +35,41 @@ function Box() {
     </>
   );
 }
-const show = () => {
-  renderWithProviders(<Box />);
+const show = (items?: SlashItem[]) => {
+  renderWithProviders(<Box items={items} />);
   return { user: userEvent.setup(), box: screen.getByLabelText("box") };
 };
 const pickedIs = (slash: string) => expect(screen.getByRole("status")).toHaveTextContent(slash);
 const titles = () => screen.queryAllByRole("option").map((o) => o.getAttribute("data-slash"));
 
+/** What is drawn beside each, by its name in the menu. */
+const pictures = () =>
+  new Map(screen.getAllByRole("option").map((o) => [o.getAttribute("data-slash"), o.querySelector("svg")!.innerHTML]));
+
 describe("the / menu", () => {
+  it("has a picture of its own for every skill there is", async () => {
+    // Every skill with a line in the menu, and one that has been given no picture.
+    const every = slashMenu(new Set(INSTRUCTIONS.flatMap((i) => i.tools)));
+    const { user, box } = show([...every, { slash: "new", title: "New", hint: "Added later", prompt: "What?" }]);
+    await user.type(box, "/");
+    const drawn = pictures();
+    expect(drawn.size).toBe(every.length + 1);
+    const alike = [...drawn].filter(([slash, picture]) =>
+      [...drawn].some(([other, theirs]) => other !== slash && theirs === picture),
+    );
+    expect(alike.map(([slash]) => slash)).toEqual([]);
+    // A sparkle says nothing of what a thing does, on the one with no picture of its own either.
+    expect(document.querySelector(".lucide-sparkles")).toBeNull();
+  });
+
+  it("draws following as the Follow button does, and trending as a chart", async () => {
+    const { user, box } = show(slashMenu(new Set(INSTRUCTIONS.flatMap((i) => i.tools))));
+    await user.type(box, "/");
+    const row = (slash: string) => screen.getAllByRole("option").find((o) => o.dataset.slash === slash)!;
+    expect(row("follow").querySelector(".lucide-user-plus")).not.toBeNull();
+    expect(row("trending").querySelector(".lucide-chart-column")).not.toBeNull();
+  });
+
   it("lists what can be done at a /, and narrows as a name is typed", async () => {
     const { user, box } = show();
     expect(screen.queryByRole("listbox")).toBeNull();

@@ -1,8 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MutableRefObject } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type MutableRefObject,
+} from "react";
 import { Loader2 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useDmBadge } from "@/hooks/useDirectMessages";
 import type { AccountDisplay } from "@/accounts/display";
 import type { AppKey } from "@/components/AppsLauncher";
 import { queryClient } from "@/lib/queryClient";
@@ -13,6 +22,24 @@ interface AccountMenuProps {
   onLogout: () => void;
   /** Highlights the matching nav tile (Search/Dashboard/Network). */
   active?: AppKey;
+  /** In a header with no Messages button of its own: new ones are said here, and beside Messages in the menu. */
+  newMessages?: boolean;
+}
+
+/** A dot on the picture; how many is in the menu. */
+function NewMessages({ id }: { id: string }) {
+  const { count, sealed } = useDmBadge();
+  if (!count && !sealed) return null;
+  return (
+    <span
+      className="absolute right-0 top-0 h-3 w-3 rounded-full bg-brand-primary ring-2 ring-background"
+      data-testid="account-new-messages"
+    >
+      <span id={id} className="sr-only">
+        New messages
+      </span>
+    </span>
+  );
 }
 
 /**
@@ -93,7 +120,8 @@ function useMenuModule(wanted: boolean): MenuModule | null {
  * sheet ({@link MobileTabBar}) own the account surface there. The menu contents
  * are the shared {@link AccountMenuBody}, so both stay in lockstep.
  */
-export function AccountMenu({ user, onLogout, active }: AccountMenuProps) {
+export function AccountMenu({ user, onLogout, active, newMessages = false }: AccountMenuProps) {
+  const saysNew = useId();
   const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
@@ -118,7 +146,8 @@ export function AccountMenu({ user, onLogout, active }: AccountMenuProps) {
           <button
             type="button"
             aria-label="Account menu"
-            className="group shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/50"
+            aria-describedby={newMessages ? saysNew : undefined}
+            className="group relative shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/50"
             data-testid="button-user-menu"
             onPointerEnter={warmMenuAndSupport}
             onFocus={warmMenuAndSupport}
@@ -135,27 +164,33 @@ export function AccountMenu({ user, onLogout, active }: AccountMenuProps) {
                 </AvatarFallback>
               </Avatar>
             </span>
+            {newMessages && <NewMessages id={saysNew} />}
           </button>
         </PopoverTrigger>
         <PopoverContent
           align="end"
           sideOffset={10}
+          collisionPadding={8}
           className="relative w-[360px] overflow-hidden rounded-2xl border border-brand-accent/25 bg-white/[0.82] p-0 shadow-[0_16px_50px_rgba(20,18,45,0.22)] backdrop-blur-xl backdrop-saturate-150 dark:border-white/10 dark:bg-slate-950/[0.85] dark:shadow-[0_16px_50px_rgba(0,0,0,0.55)]"
           data-testid="menu-user"
         >
           {/* Soft brand-tint wash over the frosted surface (deep → cyan). */}
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-brand-deep/[0.05] to-brand-accent/[0.07]" />
           {mod ? (
-            <mod.AccountMenuBody
-              user={user}
-              isAdmin={isAdmin}
-              active={active}
-              onNavigate={(path) => handlers.current?.onNavigate(path)}
-              onInvite={() => handlers.current?.onInvite()}
-              onRequestLogout={() => handlers.current?.onRequestLogout()}
-              onRequestRemove={(account, isActive) => handlers.current?.onRequestRemove(account, isActive)}
-              close={close}
-            />
+            // On a phone held sideways it is taller than what is left under the header: it scrolls.
+            <div className="relative max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain">
+              <mod.AccountMenuBody
+                user={user}
+                isAdmin={isAdmin}
+                active={active}
+                newMessages={newMessages}
+                onNavigate={(path) => handlers.current?.onNavigate(path)}
+                onInvite={() => handlers.current?.onInvite()}
+                onRequestLogout={() => handlers.current?.onRequestLogout()}
+                onRequestRemove={(account, isActive) => handlers.current?.onRequestRemove(account, isActive)}
+                close={close}
+              />
+            </div>
           ) : (
             <p
               className="relative flex items-center justify-center gap-2 px-3 py-10 text-sm text-slate-500 dark:text-slate-400"

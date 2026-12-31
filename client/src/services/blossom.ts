@@ -48,10 +48,10 @@ export function serverScopeTags(servers: string[]): string[][] {
   return domains.map((domain) => ["server", domain]);
 }
 
-/** Leave to upload or delete one file, at `servers` and nowhere else, for ten minutes: a header, signed. */
+/** Leave to upload or delete a file, or several at once, at `servers` and nowhere else, for ten minutes: a header, signed. */
 export const blossomAuth = (
   verb: "upload" | "delete",
-  hash: string,
+  hash: string | string[],
   description: string,
   servers: string[],
   account?: BrainstormAccount,
@@ -63,7 +63,7 @@ export const blossomAuth = (
       kind: 24242,
       tags: [
         ["t", verb],
-        ["x", hash],
+        ...[hash].flat().map((one) => ["x", one]),
         ...serverScopeTags(servers),
         ["expiration", String(Math.floor(Date.now() / 1000) + 600)],
       ],
@@ -72,8 +72,8 @@ export const blossomAuth = (
     account,
   );
 
-/** Leave to upload one file (`blossomAuth`). */
-export const uploadAuth = (hash: string, description: string, servers: string[]): Promise<string> =>
+/** Leave to upload (`blossomAuth`). */
+export const uploadAuth = (hash: string | string[], description: string, servers: string[]): Promise<string> =>
   blossomAuth("upload", hash, description, servers);
 
 /**

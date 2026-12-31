@@ -47,8 +47,8 @@ import { activationOf } from "@/lib/nip85Declaration";
  *
  * /setup also offers optional extras outside the count: handing that rank duty
  * to their Brainstorm Assistant, and turning on private messages
- * (MessagesSetupRow). Only the account menu counts what's left of those, and
- * quietly.
+ * (MessagesSetupRow). Only Settings counts what's left of those (SetupLeftCard),
+ * and quietly.
  *
  * Two flavours of "not done", deliberately:
  *
@@ -130,7 +130,7 @@ export interface FinishSetupState {
   allDone: boolean;
   /** Private messages once the engine has looked — "off" is an optional extra. Unknown while it starts. */
   messages?: "on" | "off";
-  /** Optional extras not done yet — what the account menu's row counts. Never nags. */
+  /** Optional extras not done yet — what Settings counts (SetupLeftCard). Never nags. */
   optionalRemaining: number;
 }
 

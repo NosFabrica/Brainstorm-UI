@@ -120,6 +120,14 @@ describe("the copy of a paper that is published", () => {
   });
 });
 
+describe("a paper printed with a post's marks in its quotes", () => {
+  it("is published without them, though nothing in it is private", () => {
+    const { html, removed } = publishedCopy('<!doctype html><body><blockquote>"It is **open**"</blockquote>', []);
+    expect(html).toContain("<blockquote>It is open</blockquote>");
+    expect(removed).toEqual([]);
+  });
+});
+
 describe("the front page where a private section was taken out beside the lead", () => {
   const LONG = "The harbour bridge opens on Friday after two years of work, and the trams go back to their old line. ";
   const outlets = (words: string) =>

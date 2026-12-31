@@ -138,6 +138,18 @@ const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
   ],
   ["Everything but lists (the Dictionary holds none)", { ...EVERYTHING, lists: [] }],
   ["Lists alone", { lists: LISTS }],
+  // Beside a post being written on the Create page (lib/assistant/posts/onPage).
+  [
+    "A post being written on screen, and posting",
+    {
+      posting: true,
+      onPage: {
+        id: "p1",
+        now: () => ({ texts: ["The last tram left early."], people: [], fixed: 0, offers: [] }),
+        keep: () => true,
+      },
+    },
+  ],
   // Over a page that says what it shows (lib/assistant/screen): what every other offer gains by it.
   [
     "A topic's page on screen, and posting",

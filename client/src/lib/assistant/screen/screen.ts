@@ -28,10 +28,19 @@ export type OnScreen =
   /** One of the house dictionary's lists, by its name. */
   | { kind: "list"; name: string }
   /** An article of their own being written (/create), by its draft: read and changed by lib/assistant/articles. */
-  | { kind: "article"; id: string; title: string; begun: boolean };
+  | { kind: "article"; id: string; title: string; begun: boolean }
+  /** A post or a thread of theirs being written there: read and changed by lib/assistant/posts/onPage. */
+  | { kind: "draft"; id: string; begun: boolean; posts: number; as?: WithFiles }
+  /** An event or a poll of theirs being made there: read and changed by lib/assistant/making. */
+  | { kind: "making"; what: "event" | "poll"; id: string; title: string; begun: boolean };
 
-/** What the screen capability reads. An article being written has a capability of its own. */
-export type ReadScreen = Exclude<OnScreen, { kind: "article" }>;
+/** What a post of theirs is made as, where its files are what it is and its words go with them. */
+export type WithFiles = "photos" | "video" | "audio";
+
+/** What the screen capability reads. What is being written is read by the capability that writes it. */
+export type ReadScreen = Exclude<OnScreen, { kind: "article" | "draft" | "making" }>;
+export const isRead = (on: OnScreen): on is ReadScreen =>
+  on.kind !== "article" && on.kind !== "draft" && on.kind !== "making";
 
 /** What was read of it. */
 export interface ScreenRead {
@@ -95,12 +104,17 @@ export function screenLabel(on: OnScreen): string {
       return on.name;
     case "article":
       return on.begun ? "Your article" : "Your new article";
+    case "making":
+      return `Your ${on.begun ? "" : "new "}${on.what}`;
+    case "draft":
+      if (on.as) return `Your ${on.begun ? "" : "new "}${on.as}`;
+      return on.posts > 1 ? "Your thread" : on.begun ? "Your post" : "Your new post";
   }
 }
 
 /** How a post on screen starts, to tell it from another of theirs; nothing for the rest, whose name says it. */
 export function screenStarts(on: OnScreen): string {
-  if (on.kind === "article") return on.title;
+  if (on.kind === "article" || on.kind === "making") return on.title;
   if (on.kind !== "post") return "";
   const { title, text } = saidIn(on.on.event);
   return cut((title || text).replace(/\s+/g, " "), 120);
@@ -121,6 +135,10 @@ export function screenKey(on: OnScreen): string {
       return `list ${on.name}`;
     case "article":
       return `article ${on.id}`;
+    case "making":
+      return `making ${on.id}`;
+    case "draft":
+      return `draft ${on.id}`;
   }
 }
 
@@ -142,6 +160,10 @@ export function screenTold(on: OnScreen): string {
       return `the list ${what}`;
     case "article":
       return `the article they are writing, ${JSON.stringify(on.title || "Untitled")}, id ${on.id}`;
+    case "making":
+      return `the ${on.what} they are making, ${JSON.stringify(on.title || "Untitled")}, id ${on.id}`;
+    case "draft":
+      return `the ${on.as ? `words with the ${on.as}` : "post"} they are ${on.as ? "publishing" : "writing"}, id ${on.id}`;
   }
 }
 

@@ -1,6 +1,6 @@
 /**
- * The schedule's decrypt asks the user (an extension prompt, a bunker round trip), so it
- * happens once per event and only when they ask, and a signer that failed can be asked
+ * The schedule's decrypt asks the signer (an extension prompt, a bunker round trip), so it
+ * happens once per event and only while the page is shown, and one that failed can be asked
  * again. Reviewers' repro: the ask settling while the first decrypt was out started a
  * second one, with nobody having asked for either.
  */
@@ -12,6 +12,7 @@ import * as nip44 from "nostr-tools/nip44";
 const SECRET = new Uint8Array(32).fill(7);
 const PUBKEY = getPublicKey(SECRET);
 const ck = nip44.getConversationKey(SECRET, PUBKEY);
+const silently = vi.fn();
 const unasked = vi.fn();
 let decryptCalls = 0;
 let failNext = false;
@@ -37,6 +38,7 @@ vi.mock("applesauce-react/hooks", async (o) => ({
 }));
 vi.mock("@/accounts/signing", async (o) => ({
   ...(await o<typeof import("@/accounts/signing")>()),
+  canSignSilently: (...a: unknown[]) => silently(...a),
   canSignUnasked: (...a: unknown[]) => unasked(...a),
 }));
 let held: { event: unknown; loading: boolean; settled: boolean } = { event: undefined, loading: true, settled: false };
@@ -105,20 +107,16 @@ beforeEach(async () => {
 });
 
 describe("useObserverSchedule", () => {
-  it("decrypts nothing for an extension or bunker until asked, then once, even as the ask settles", async () => {
-    unasked.mockResolvedValue(false);
+  it("opens by itself for an extension or bunker, once, even as the ask settles", async () => {
+    silently.mockResolvedValue(true);
     const ev = event();
     const { result, rerender } = renderHook(() => useObserverSchedule());
     expect(result.current.status).toBe("loading");
     held = { event: ev, loading: false, settled: false };
     rerender();
     await flush();
-    expect(result.current.status).toBe("locked");
-    expect(decryptCalls).toBe(0);
-
-    act(() => result.current.reveal());
-    await flush();
-    // EOSE while the decrypt is still out (the extension prompt is open).
+    // Still being opened (the extension's prompt may be up): never said to be locked.
+    expect(result.current.status).toBe("loading");
     held = { event: ev, loading: false, settled: true };
     rerender();
     await flush();
@@ -127,8 +125,48 @@ describe("useObserverSchedule", () => {
     expect(decryptCalls).toBe(1);
   });
 
-  it("decrypts a key held here once on load, even when the ask settles while it is out", async () => {
+  it("waits to be asked where opening it would raise our own unlock", async () => {
+    silently.mockResolvedValue(false);
+    held = { event: event(2_000_000_020), loading: false, settled: true };
+    const { result } = renderHook(() => useObserverSchedule());
+    await flush();
+    expect(result.current.status).toBe("locked");
+    expect(decryptCalls).toBe(0);
+
+    act(() => result.current.reveal());
+    await flush();
+    await releaseAll();
+    expect(result.current.status).toBe("ready");
+    expect(decryptCalls).toBe(1);
+  });
+
+  it("on a page that isn't about the paper, asks no extension or bunker until it is pressed", async () => {
+    silently.mockResolvedValue(true);
+    unasked.mockResolvedValue(false);
+    held = { event: event(2_000_000_021), loading: false, settled: true };
+    const { result } = renderHook(() => useObserverSchedule({ mayAsk: false }));
+    await flush();
+    expect(result.current.status).toBe("locked");
+    expect(decryptCalls).toBe(0);
+
+    act(() => result.current.reveal());
+    await flush();
+    await releaseAll();
+    expect(result.current.status).toBe("ready");
+  });
+
+  it("on such a page, still opens by itself where nobody would be asked", async () => {
     unasked.mockResolvedValue(true);
+    held = { event: event(2_000_000_022), loading: false, settled: true };
+    const { result } = renderHook(() => useObserverSchedule({ mayAsk: false }));
+    await flush();
+    await releaseAll();
+    expect(result.current.status).toBe("ready");
+    expect(decryptCalls).toBe(1);
+  });
+
+  it("decrypts a key held here once on load, even when the ask settles while it is out", async () => {
+    silently.mockResolvedValue(true);
     const ev = event(2_000_000_001);
     const { result, rerender } = renderHook(() => useObserverSchedule());
     held = { event: ev, loading: false, settled: false };
@@ -143,7 +181,7 @@ describe("useObserverSchedule", () => {
   });
 
   it("offers a retry when the signer fails, and asks again only then", async () => {
-    unasked.mockResolvedValue(true);
+    silently.mockResolvedValue(true);
     failNext = true;
     const ev = event(2_000_000_002);
     const { result, rerender } = renderHook(() => useObserverSchedule());
@@ -165,7 +203,7 @@ describe("useObserverSchedule", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(Date.UTC(2026, 10, 11, 22));
-      unasked.mockResolvedValue(true);
+      silently.mockResolvedValue(true);
       held = { event: undefined, loading: false, settled: true };
       const { result } = renderHook(() => useObserverSchedule());
       await flush();
@@ -223,49 +261,30 @@ describe("useObserverSchedule", () => {
     }
   });
 
-  it("an Unlock is for the event it was given for: a newer one later asks again (audit, 2026-11-12)", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      vi.setSystemTime(Date.UTC(2026, 10, 11, 22));
-      unasked.mockResolvedValue(false);
-      held = { event: event(2_000_000_010), loading: false, settled: true };
-      const { result, rerender } = renderHook(() => useObserverSchedule());
-      await flush();
-      expect(result.current.status).toBe("locked");
-      act(() => result.current.reveal());
-      await flush();
-      await releaseAll();
-      expect(result.current.status).toBe("ready");
-      expect(decryptCalls).toBe(1);
+  it("asks nothing of a signer while the page is hidden: a newer one is opened when it is shown again", async () => {
+    silently.mockResolvedValue(true);
+    held = { event: event(2_000_000_010), loading: false, settled: true };
+    const { result, rerender } = renderHook(() => useObserverSchedule());
+    await flush();
+    await releaseAll();
+    expect(result.current).toMatchObject({ status: "ready", createdAt: 2_000_000_010 });
 
-      // A device's edit lands right after, while they're looking: read too, in the same breath.
-      held = { event: event(2_000_000_011), loading: false, settled: true };
-      rerender();
-      await flush();
-      await releaseAll();
-      expect(result.current).toMatchObject({ status: "ready", createdAt: 2_000_000_011 });
-      expect(decryptCalls).toBe(2);
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    held = { event: event(2_000_000_011), loading: false, settled: true };
+    rerender();
+    await flush();
+    expect(decryptCalls).toBe(1);
+    // What was open stays open meanwhile.
+    expect(result.current).toMatchObject({ status: "ready", createdAt: 2_000_000_010 });
 
-      // Tomorrow's: nobody asked for it.
-      vi.setSystemTime(Date.UTC(2026, 10, 12, 9));
-      held = { event: event(2_000_000_012), loading: false, settled: true };
-      rerender();
-      await flush();
-      await releaseAll();
-      expect(result.current.status).toBe("locked");
-      expect(decryptCalls).toBe(2);
-      act(() => result.current.reveal());
-      await flush();
-      await releaseAll();
-      expect(result.current).toMatchObject({ status: "ready", createdAt: 2_000_000_012 });
-      expect(decryptCalls).toBe(3);
-    } finally {
-      vi.useRealTimers();
-    }
+    await shownAfter(0);
+    await releaseAll();
+    expect(result.current).toMatchObject({ status: "ready", createdAt: 2_000_000_011 });
+    expect(decryptCalls).toBe(2);
   });
 
   it("keeps its answer's identity until something in it changes", async () => {
-    unasked.mockResolvedValue(true);
+    silently.mockResolvedValue(true);
     held = { event: event(), loading: false, settled: true };
     const { result, rerender } = renderHook(() => useObserverSchedule());
     await flush();

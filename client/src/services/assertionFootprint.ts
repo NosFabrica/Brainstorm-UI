@@ -10,6 +10,7 @@
  */
 import { pool } from "@/lib/relayPool";
 import { searchOnce } from "@/lib/searchOnce";
+import { scoreCardFilter } from "@/lib/readToken";
 
 export const FOOTPRINT_CAP = 200;
 
@@ -38,10 +39,10 @@ export async function fetchAssertionFootprint(
   } catch {
     relay = null;
   }
-  const { events } = await searchOnce(
-    { kinds: [30382], authors: [providerPubkey], limit: FOOTPRINT_CAP },
-    { relay, timeoutMs },
-  );
+  const { events } = await searchOnce(await scoreCardFilter(providerPubkey, relayUrl, { limit: FOOTPRINT_CAP }), {
+    relay,
+    timeoutMs,
+  });
   const people = new Set<string>();
   let updatedAt = 0;
   for (const event of events) {

@@ -8,6 +8,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { describe, expect, it } from "vitest";
+import { SCORED_LEAGUES } from "@/config/scores";
 import { locationBody, nginxConf } from "./nginxConf";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -146,6 +147,83 @@ describe("nginx /openlibrary/search.json", () => {
     expect(body()).toMatch(/proxy_cache_use_stale error timeout http_403 http_429[^;]*;/);
     expect(body()).not.toMatch(/proxy_cache_use_stale [^;]*updating/);
     expect(body()).toContain('add_header Cache-Control "private, max-age=300";');
+  });
+});
+
+describe("nginx /wikidata/", () => {
+  const body = () => locationBody("^~ /wikidata/");
+
+  it("proxies four questions to Wikidata, and nothing else", () => {
+    expect(body()).toContain('if ($uri !~ "^/wikidata/(?:search|things|names|picture)$") { return 404; }');
+    expect(body()).toContain("set $wikidata_upstream www.wikidata.org;");
+    expect(body().indexOf("set $wikidata_upstream")).toBeLessThan(body().indexOf("rewrite "));
+    expect(body()).toContain("limit_except GET { deny all; }");
+    expect(body()).toContain('proxy_set_header Cookie "";');
+  });
+
+  it("fixes what is asked: a caller gives words, ids or a file's name, and no other part of the question", () => {
+    const asked = [...body().matchAll(/rewrite \^\/wikidata\/(\w+)\$ \/w\/api\.php\?(\S+)\? break;/g)];
+    expect(asked.map(([, which]) => which)).toEqual(["search", "things", "names", "picture"]);
+    for (const [, , query] of asked) {
+      expect(query).toContain("format=json&formatversion=2");
+      expect(query.match(/\$\w+/g)).toHaveLength(1);
+    }
+    expect(body()).toContain('proxy_cache_key "wikidata$uri$is_args$args";');
+    expect(body()).not.toContain("$request_uri");
+  });
+
+  it("is held under Wikimedia's 200 requests a minute for a caller that says who it is, and keeps an answer for a day", () => {
+    const [, aSecond] = /limit_req_zone \$server_name zone=wikidata:\S+ rate=(\d+)r\/s;/.exec(nginxConf)!;
+    expect(Number(aSecond) * 60).toBeLessThan(200);
+    // Saying who it is takes a page or an address in the name; without one the limit is 10.
+    expect(body()).toMatch(/User-Agent "BrainstormBot\/1\.0 \(\+https:\S+\)"/);
+    expect(body()).toMatch(/limit_req zone=wikidata burst=\d+;/);
+    expect(body()).toMatch(/proxy_cache_valid 200 1d;/);
+  });
+});
+
+describe("nginx /openligadb/", () => {
+  const body = () => locationBody("^~ /openligadb/");
+  const allowed = () => new RegExp(/if \(\$uri !~ "([^"]+)"\) \{ return 404; \}/.exec(body())![1]);
+
+  it("proxies one league's season from OpenLigaDB, and nothing else of its API", () => {
+    expect(allowed().test("/openligadb/pl/2026")).toBe(true);
+    for (const other of [
+      "/openligadb/pl/2025",
+      "/openligadb/bl1/2026",
+      "/openligadb/pl/2026/3",
+      "/openligadb/getavailableleagues",
+    ])
+      expect(allowed().test(other)).toBe(false);
+    expect(body()).toContain("set $scores_upstream api.openligadb.de;");
+    expect(body()).toContain("rewrite ^/openligadb/(.+)$ /getmatchdata/$1? break;");
+    expect(body().indexOf("set $scores_upstream")).toBeLessThan(body().indexOf("rewrite "));
+    expect(body()).toContain("proxy_pass https://$scores_upstream;");
+    expect(body()).toContain("limit_except GET { deny all; }");
+    expect(body()).toContain('proxy_set_header Cookie "";');
+    expect(body()).toContain('proxy_set_header Authorization "";');
+  });
+
+  it("covers every league the app shows scores for", () => {
+    for (const { source } of SCORED_LEAGUES) expect(allowed().test(`/openligadb/${source}/2026`)).toBe(true);
+  });
+
+  it("asks once in five minutes however many read it, and says who it is", () => {
+    expect(body()).toMatch(/User-Agent "BrainstormBot\/1\.0 \(\+https:\S+\)"/);
+    expect(body()).toContain("proxy_cache lookups;");
+    expect(body()).toContain("proxy_cache_valid 200 5m;");
+    expect(body()).toContain("proxy_cache_lock on;");
+    expect(body()).toContain("proxy_cache_background_update on;");
+    expect(body()).toMatch(/proxy_cache_use_stale error timeout updating http_\S+/);
+    // What a caller adds to the address asks for no other copy.
+    expect(body()).toContain('proxy_cache_key "openligadb$uri";');
+    // A limit is counted before the cache is looked in, so one for the whole app would refuse readers a kept copy.
+    expect(body().match(/limit_req zone=(\w+)/g)).toEqual(["limit_req zone=scores_client"]);
+    expect(nginxConf).toMatch(/limit_req_zone \$binary_remote_addr zone=scores_client:/);
+  });
+
+  it("says when the source was asked, so an old copy never passes for a new one", () => {
+    expect(body()).toContain("add_header X-Asked-At $upstream_http_date;");
   });
 });
 
